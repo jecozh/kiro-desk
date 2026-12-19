@@ -17,13 +17,14 @@ import { config } from '../config.js';
  */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS chats (
-  chat_id    TEXT PRIMARY KEY,
-  session_id TEXT UNIQUE,
-  title      TEXT,
-  cwd        TEXT,
-  pinned     INTEGER NOT NULL DEFAULT 0,
-  project_id TEXT,
-  source     TEXT
+  chat_id         TEXT PRIMARY KEY,
+  session_id      TEXT UNIQUE,
+  title           TEXT,
+  cwd             TEXT,
+  pinned          INTEGER NOT NULL DEFAULT 0,
+  project_id      TEXT,
+  source          TEXT,
+  permission_mode TEXT NOT NULL DEFAULT 'auto'
 );
 CREATE TABLE IF NOT EXISTS projects (
   project_id   TEXT PRIMARY KEY,
@@ -67,6 +68,32 @@ CREATE TABLE IF NOT EXISTS kiro_models (
   recommended TEXT,
   effort_key  TEXT
 );
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  endpoint   TEXT PRIMARY KEY,
+  p256dh     TEXT NOT NULL,
+  auth       TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS app_kv (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS turn_usage (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id    TEXT NOT NULL,
+  project_id TEXT,
+  model_id   TEXT,
+  credits    REAL NOT NULL DEFAULT 0,
+  elapsed_ms INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS turn_usage_created ON turn_usage (created_at);
+CREATE VIRTUAL TABLE IF NOT EXISTS transcript_fts USING fts5(chat_id UNINDEXED, role UNINDEXED, content);
+CREATE TABLE IF NOT EXISTS transcript_fts_meta (
+  chat_id    TEXT PRIMARY KEY,
+  indexed_at INTEGER NOT NULL,
+  item_count INTEGER NOT NULL
+);
 `;
 
 let handle: DatabaseSync | undefined;
@@ -96,6 +123,9 @@ function open(): DatabaseSync {
   if (!columns('chats').includes('pinned')) d.exec('ALTER TABLE chats ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
   if (!columns('chats').includes('project_id')) d.exec('ALTER TABLE chats ADD COLUMN project_id TEXT');
   if (!columns('chats').includes('source')) d.exec('ALTER TABLE chats ADD COLUMN source TEXT');
+  if (!columns('chats').includes('permission_mode')) {
+    d.exec("ALTER TABLE chats ADD COLUMN permission_mode TEXT NOT NULL DEFAULT 'auto'");
+  }
   // Set explicitly on every open: the logins table holds auth hashes, and this
   // also repairs a database created before the restriction existed.
   restrict(config.kiroDeskDataDir, 0o700);

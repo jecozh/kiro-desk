@@ -1,6 +1,6 @@
 /** REST DTOs: request/response shapes for the HTTP API. */
 
-import type { AgentMode, PromptContentBlock } from './acp.js';
+import type { AgentMode, PermissionOption, PromptContentBlock } from './acp.js';
 import type { ObservabilitySnapshot } from './observability.js';
 
 /** Mapped from `kiro-cli chat --list-models -f json`. */
@@ -34,6 +34,16 @@ export interface AgentsResponse {
 
 export type SessionLiveness = 'live' | 'dormant';
 
+export type PermissionMode = 'auto' | 'ask_shell' | 'ask_all';
+
+export interface PendingPermission {
+  requestId: string;
+  toolCallId?: string;
+  title: string;
+  kind?: string;
+  options: PermissionOption[];
+}
+
 export interface ChatSummary {
   chatId: string;
   /** The project the chat belongs to; absent for a Scratch chat. */
@@ -52,6 +62,9 @@ export interface ChatSummary {
   /** Set when the chat adopted a session another program made. */
   source?: 'external';
   contextUsagePercentage?: number;
+  permissionMode?: PermissionMode;
+  waitingFor?: 'choice' | 'permission';
+  lastTurnStatus?: 'ok' | 'failed' | 'interrupted';
 }
 
 export interface ChatListResponse {
@@ -413,4 +426,77 @@ export interface ExternalTranscriptResponse {
   total: number;
   /** A program holds the session open, so this snapshot may lag behind it. */
   live: boolean;
+}
+
+export interface SetPermissionModeRequest {
+  mode: PermissionMode;
+}
+
+export interface RevertCheckpointRequest {
+  messageId: string;
+}
+
+export interface WorkspaceFileListResponse {
+  files: string[];
+  truncated: boolean;
+}
+
+export interface PushConfigResponse {
+  supported: boolean;
+  publicKey: string;
+  subscribed: boolean;
+}
+
+export interface PushSubscriptionInput {
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+}
+
+export interface TranscriptSearchHit {
+  chatId: string;
+  title: string;
+  projectId?: string;
+  role: 'user' | 'assistant';
+  snippet: string;
+  updatedAt: string;
+}
+
+export interface TranscriptSearchResponse {
+  hits: TranscriptSearchHit[];
+}
+
+export interface UsageAnalyticsDaily {
+  date: string;
+  credits: number;
+  turns: number;
+  elapsedMs: number;
+}
+
+export interface UsageAnalyticsModel {
+  modelId: string;
+  credits: number;
+  turns: number;
+}
+
+export interface UsageAnalyticsProject {
+  projectId?: string;
+  name: string;
+  credits: number;
+  turns: number;
+}
+
+export interface UsageAnalyticsResponse {
+  days: number;
+  totals: {
+    credits: number;
+    turns: number;
+    elapsedMs: number;
+    activeChats: number;
+  };
+  daily: UsageAnalyticsDaily[];
+  byModel: UsageAnalyticsModel[];
+  byProject: UsageAnalyticsProject[];
 }

@@ -1,4 +1,5 @@
 import type { ContextBreakdown } from './acp.js';
+import type { PendingPermission } from './rest-dto.js';
 
 /** The folded state Kiro Desk derives from kiro's context-usage and compaction events. */
 
@@ -16,6 +17,8 @@ export interface ObservabilitySnapshot {
   compacting: boolean;
   /** The id of the show_choice call the running turn is waiting on the user to answer. */
   waitingChoice?: string;
+  /** A pending permission prompt waiting on the user's decision. */
+  waitingPermission?: PendingPermission;
 }
 
 export function emptyObservabilitySnapshot(): ObservabilitySnapshot {
