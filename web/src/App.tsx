@@ -7,11 +7,22 @@ import { useDraftProjectSync } from './state/useDraftProjectSync.js';
 import { useShellRoute } from './state/useShellRoute.js';
 import { Sidebar } from './components/layout/Sidebar.js';
 import { ChatsPage } from './components/layout/ChatsPage.js';
+import { ActivityPage } from './components/layout/ActivityPage.js';
+import { AnalyticsPage } from './components/layout/AnalyticsPage.js';
 import { ExternalSessionsPage } from './components/layout/ExternalSessionsPage.js';
 import { ExternalSessionView } from './components/layout/ExternalSessionView.js';
 import { ChatPane } from './components/layout/ChatPane.js';
 import { TokenGate } from './components/common/TokenGate.js';
-import { CHAT_ROUTE, CHATS_PAGE, DRAFT_PATH, EXTERNAL_PAGE, EXTERNAL_ROUTE, PROJECT_DRAFT_ROUTE } from './util/route.js';
+import {
+  ACTIVITY_PAGE,
+  ANALYTICS_PAGE,
+  CHAT_ROUTE,
+  CHATS_PAGE,
+  DRAFT_PATH,
+  EXTERNAL_PAGE,
+  EXTERNAL_ROUTE,
+  PROJECT_DRAFT_ROUTE,
+} from './util/route.js';
 
 type AuthState = 'checking' | 'gate' | 'ready';
 
@@ -42,6 +53,8 @@ export function App() {
           <Route path={DRAFT_PATH} element={null} />
           <Route path={PROJECT_DRAFT_ROUTE} element={null} />
           <Route path={CHATS_PAGE} element={null} />
+          <Route path={ACTIVITY_PAGE} element={null} />
+          <Route path={ANALYTICS_PAGE} element={null} />
           <Route path={EXTERNAL_PAGE} element={null} />
           <Route path={EXTERNAL_ROUTE} element={null} />
           <Route path={CHAT_ROUTE} element={null} />
@@ -65,7 +78,8 @@ function Shell({ onLock }: { onLock: () => void }) {
   const loadingChatId = useStore((s) => s.loadingChatId);
   const projects = useStore((s) => s.projects);
   const navigate = useNavigate();
-  const { matchedId, projectId, onChatsPage, onExternalList, externalId, isDraft } = useShellRoute();
+  const { matchedId, projectId, onChatsPage, onActivityPage, onAnalyticsPage, onExternalList, externalId, isDraft } =
+    useShellRoute();
 
   // Re-attached rather than set once: navigate's identity changes with router state.
   useEffect(() => {
@@ -153,6 +167,14 @@ function Shell({ onLock }: { onLock: () => void }) {
         />
       ) : onExternalList ? (
         <ExternalSessionsPage navOpen={navOpen} onToggleNav={() => setNavOpen((o) => !o)} />
+      ) : onActivityPage ? (
+        <ActivityPage
+          sessions={sessions}
+          navOpen={navOpen}
+          onToggleNav={() => setNavOpen((o) => !o)}
+        />
+      ) : onAnalyticsPage ? (
+        <AnalyticsPage navOpen={navOpen} onToggleNav={() => setNavOpen((o) => !o)} />
       ) : onChatsPage ? (
         <ChatsPage
           chats={sessions}

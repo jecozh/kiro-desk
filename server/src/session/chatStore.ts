@@ -1,7 +1,7 @@
-import type { MessageAttachment, StoredTurnEnding, TranscriptItem, TurnEnding } from '@kiro-desk/shared';
+import type { MessageAttachment, PermissionMode, StoredTurnEnding, TranscriptItem, TurnEnding } from '@kiro-desk/shared';
 import { db } from './db.js';
 
-type ChatColumn = 'title' | 'cwd' | 'session_id';
+type ChatColumn = 'title' | 'cwd' | 'session_id' | 'permission_mode';
 
 export interface ChatRow {
   chatId: string;
@@ -12,9 +12,10 @@ export interface ChatRow {
   projectId: string | null;
   /** 'external' for a session adopted from another program; null when Kiro Desk made it. */
   source: 'external' | null;
+  permissionMode: PermissionMode;
 }
 
-const COLUMNS = 'chat_id, session_id, title, cwd, pinned, project_id, source';
+const COLUMNS = 'chat_id, session_id, title, cwd, pinned, project_id, source, permission_mode';
 
 interface RawRow {
   chat_id: string;
@@ -24,7 +25,11 @@ interface RawRow {
   pinned: number;
   project_id: string | null;
   source: string | null;
+  permission_mode: string | null;
 }
+
+const toPermissionMode = (v: string | null): PermissionMode =>
+  v === 'ask_shell' || v === 'ask_all' ? v : 'auto';
 
 const rowOf = (r: RawRow): ChatRow => ({
   chatId: r.chat_id,
@@ -34,6 +39,7 @@ const rowOf = (r: RawRow): ChatRow => ({
   pinned: r.pinned === 1,
   projectId: r.project_id,
   source: r.source === 'external' ? 'external' : null,
+  permissionMode: toPermissionMode(r.permission_mode),
 });
 
 /**
@@ -99,6 +105,10 @@ export class ChatStore {
 
   setCwd(chatId: string, cwd: string): void {
     this.write(chatId, 'cwd', cwd);
+  }
+
+  setPermissionMode(chatId: string, mode: PermissionMode): void {
+    this.write(chatId, 'permission_mode', mode);
   }
 
   /** Returns false when there is no such chat. */
@@ -200,6 +210,14 @@ export class ChatStore {
       }
     }
     return out;
+  }
+
+  lastTurnEnding(chatId: string): { kind: 'failed' | 'interrupted'; endedAt: number } | undefined {
+    const row = db()
+      .prepare('SELECT kind, ended_at FROM turn_endings WHERE chat_id = ? ORDER BY id DESC LIMIT 1')
+      .get(chatId) as { kind: string; ended_at: number } | undefined;
+    if (!row) return undefined;
+    return { kind: row.kind === 'interrupted' ? 'interrupted' : 'failed', endedAt: row.ended_at };
   }
 
   /**

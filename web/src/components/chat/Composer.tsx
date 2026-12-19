@@ -1,14 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PromptContentBlock, UploadedFile } from '@kiro-desk/shared';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PermissionMode, PromptContentBlock, SkillInfo, UploadedFile } from '@kiro-desk/shared';
 import { ATTACHMENTS_PREFIX } from '@kiro-desk/shared';
 import { useStore } from '../../state/store.js';
 import { sessionController } from '../../state/sessionController.js';
 import { api } from '../../api/rest.js';
 import type { ConnStatus } from '../../api/SessionSocket.js';
+import { fuzzyScore } from '../../util/fuzzy.js';
 import { PlusIcon, ArrowUpIcon, StopIcon, Spinner, FileIcon, CloseIcon } from '../common/icons.js';
+import { Dropdown } from '../common/Dropdown.js';
 import { AgentPicker, ModelPicker } from '../controls/Pickers.js';
 import { ContextRing } from '../observability/ContextRing.js';
 import { ChoicePanel } from './ChoicePanel.js';
+import {
+  BUILT_IN_COMMANDS,
+  ComposerPopover,
+  detectComposerTrigger,
+  type ComposerPopoverItem,
+} from './ComposerPopover.js';
+import { PermissionPanel } from './PermissionPanel.js';
 
 /** Image MIME types that can be inlined as ACP image content blocks. */
 const IMAGE_TYPES = new Set([
@@ -38,20 +47,189 @@ export function Composer({
   draft,
 }: Props) {
   const [text, setText] = useState('');
+  const [cursor, setCursor] = useState(0);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const [filesVersion, setFilesVersion] = useState(0);
+  const [loadingFiles, setLoadingFiles] = useState(false);
+  const [skills, setSkills] = useState<SkillInfo[]>([]);
+  const [loadingSkills, setLoadingSkills] = useState(false);
   const turnStatus = useStore((s) => s.observability.turnStatus);
   const compacting = useStore((s) => s.observability.compacting);
   const currentModeId = useStore((s) => s.currentModeId);
   const currentModelId = useStore((s) => s.currentModelId);
   const currentEffort = useStore((s) => s.currentEffort);
+  const permissionMode = useStore(
+    (s) => s.chats.find((c) => c.chatId === s.activeId)?.permissionMode ?? 'auto',
+  );
   const choiceWaiting = useStore((s) => !!s.observability.waitingChoice);
   const running = turnStatus === 'running';
   const cancelling = turnStatus === 'cancelling';
   const live = draft || connStatus === 'connected';
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const mountedRef = useRef(true);
+  const filesCacheRef = useRef<Map<string, string[]>>(new Map());
+  const filesFetchingRef = useRef<Set<string>>(new Set());
+  const skillsLoadedRef = useRef(false);
+  const skillsFetchingRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const rawTrigger = detectComposerTrigger(text, cursor);
+  const trigger =
+    rawTrigger && (rawTrigger.kind === 'slash' || (!draft && Boolean(chatId)))
+      ? rawTrigger
+      : null;
+  const triggerKey = trigger ? `${trigger.kind}:${trigger.start}:${trigger.end}:${text}` : null;
+  const popoverOpen = Boolean(trigger && triggerKey !== dismissedKey);
+
+  useEffect(() => {
+    if (!popoverOpen || trigger?.kind !== 'file' || draft || !chatId) return;
+    if (filesCacheRef.current.has(chatId) || filesFetchingRef.current.has(chatId)) return;
+    filesFetchingRef.current.add(chatId);
+    setLoadingFiles(true);
+    void api
+      .workspaceFiles(chatId, '', 500)
+      .then((res) => {
+        filesCacheRef.current.set(chatId, res.files ?? []);
+        if (mountedRef.current) setFilesVersion((v) => v + 1);
+      })
+      .catch(() => {
+        filesCacheRef.current.set(chatId, []);
+        if (mountedRef.current) setFilesVersion((v) => v + 1);
+      })
+      .finally(() => {
+        filesFetchingRef.current.delete(chatId);
+        if (mountedRef.current) setLoadingFiles(false);
+      });
+  }, [popoverOpen, trigger?.kind, draft, chatId]);
+
+  useEffect(() => {
+    if (!popoverOpen || trigger?.kind !== 'slash') return;
+    if (skillsLoadedRef.current || skillsFetchingRef.current) return;
+    skillsFetchingRef.current = true;
+    setLoadingSkills(true);
+    void api
+      .tools()
+      .then((res) => {
+        skillsLoadedRef.current = true;
+        if (mountedRef.current) setSkills(res.skills ?? []);
+      })
+      .catch(() => {
+        skillsLoadedRef.current = true;
+        if (mountedRef.current) setSkills([]);
+      })
+      .finally(() => {
+        skillsFetchingRef.current = false;
+        if (mountedRef.current) setLoadingSkills(false);
+      });
+  }, [popoverOpen, trigger?.kind]);
+
+  const popoverItems = useMemo<ComposerPopoverItem[]>(() => {
+    if (!popoverOpen || !trigger) return [];
+    if (trigger.kind === 'file') {
+      const files = (chatId ? filesCacheRef.current.get(chatId) : undefined) ?? [];
+      return files
+        .map((filePath) => ({ path: filePath, score: fuzzyScore(trigger.query, filePath) }))
+        .filter((entry) => entry.score >= 0)
+        .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
+        .slice(0, 12)
+        .map(({ path }) => {
+          const slashIdx = path.lastIndexOf('/');
+          return {
+            id: `file:${path}`,
+            kind: 'file' as const,
+            label: slashIdx >= 0 ? path.slice(slashIdx + 1) : path,
+            description: slashIdx >= 0 ? path.slice(0, slashIdx) : undefined,
+            value: path,
+          };
+        });
+    }
+
+    const hasChat = !draft && Boolean(chatId);
+    const commandItems: ComposerPopoverItem[] = BUILT_IN_COMMANDS.filter(
+      (cmd) => !cmd.requiresChat || hasChat,
+    ).map((cmd) => ({
+      id: `cmd:${cmd.name}`,
+      kind: 'command',
+      label: cmd.label,
+      description: cmd.description,
+      value: cmd.label,
+      run: cmd.run,
+    }));
+
+    const skillItems: ComposerPopoverItem[] = skills.map((skill) => ({
+      id: `skill:${skill.name}`,
+      kind: 'skill',
+      label: `/${skill.name}`,
+      description: skill.description || undefined,
+      value: `/${skill.name}`,
+    }));
+
+    const combined = [...commandItems, ...skillItems];
+    if (!trigger.query) return combined.slice(0, 12);
+
+    return combined
+      .map((item) => ({
+        item,
+        score: fuzzyScore(trigger.query, item.label.slice(1)),
+      }))
+      .filter((entry) => entry.score >= 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 12)
+      .map((entry) => entry.item);
+  }, [popoverOpen, trigger, chatId, draft, skills, filesVersion]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [trigger?.kind, trigger?.query, popoverItems.length]);
+
+  const clampedActiveIndex =
+    popoverItems.length > 0 ? Math.min(activeIndex, popoverItems.length - 1) : 0;
+
+  const selectPopoverItem = useCallback(
+    (item: ComposerPopoverItem) => {
+      if (item.kind === 'command' && item.run) {
+        setText('');
+        setCursor(0);
+        setDismissedKey(null);
+        void item.run();
+        requestAnimationFrame(() => {
+          const el = textareaRef.current;
+          if (el) {
+            el.style.height = 'auto';
+            el.focus();
+          }
+        });
+        return;
+      }
+
+      if (!trigger) return;
+      const inserted = item.kind === 'file' ? `@${item.value} ` : `${item.value} `;
+      const nextText = text.slice(0, trigger.start) + inserted + text.slice(trigger.end);
+      const nextCursor = trigger.start + inserted.length;
+      setText(nextText);
+      setCursor(nextCursor);
+      setDismissedKey(null);
+      requestAnimationFrame(() => {
+        const el = textareaRef.current;
+        if (el) {
+          el.focus();
+          el.setSelectionRange(nextCursor, nextCursor);
+        }
+      });
+    },
+    [text, trigger],
+  );
 
   const readFileAsBase64 = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
@@ -180,6 +358,31 @@ export function Composer({
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (popoverOpen) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setDismissedKey(triggerKey);
+        return;
+      }
+      if (popoverItems.length > 0) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          setActiveIndex((i) => (i + 1) % popoverItems.length);
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          setActiveIndex((i) => (i - 1 + popoverItems.length) % popoverItems.length);
+          return;
+        }
+        if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+          e.preventDefault();
+          const chosen = popoverItems[clampedActiveIndex];
+          if (chosen) selectPopoverItem(chosen);
+          return;
+        }
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       submit();
@@ -237,9 +440,20 @@ export function Composer({
 
   return (
     <div className="composer">
+      <PermissionPanel />
       <ChoicePanel />
       {error && <div className="composer-error">{error}</div>}
       <div className="composer-box">
+        {popoverOpen && trigger && (
+          <ComposerPopover
+            kind={trigger.kind}
+            items={popoverItems}
+            activeIndex={clampedActiveIndex}
+            loading={trigger.kind === 'file' ? loadingFiles : loadingSkills}
+            onHover={setActiveIndex}
+            onSelect={selectPopoverItem}
+          />
+        )}
         {attachments.length > 0 && (
           <div className="composer-attachments">
             {attachments.map((att) => (
@@ -267,7 +481,18 @@ export function Composer({
           ref={textareaRef}
           className="composer-input"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            const next = e.target.value;
+            setText(next);
+            setCursor(e.target.selectionStart ?? next.length);
+            setDismissedKey(null);
+          }}
+          onClick={(e) => {
+            setCursor(e.currentTarget.selectionStart ?? e.currentTarget.value.length);
+          }}
+          onKeyUp={(e) => {
+            setCursor(e.currentTarget.selectionStart ?? e.currentTarget.value.length);
+          }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           placeholder={choiceWaiting ? 'Or reply directly…' : 'Write a message…'}
@@ -285,6 +510,18 @@ export function Composer({
           </button>
           <div className="composer-actions-right">
             <ContextRing />
+            {!draft && chatId && (
+              <Dropdown
+                ariaLabel="Tool permissions"
+                value={permissionMode}
+                onChange={(mode) => void sessionController.setPermissionMode(mode as PermissionMode)}
+                options={[
+                  { value: 'auto', label: 'Auto', hint: 'Allow tools' },
+                  { value: 'ask_shell', label: 'Ask shell', hint: 'Confirm commands' },
+                  { value: 'ask_all', label: 'Ask all', hint: 'Confirm every tool' },
+                ]}
+              />
+            )}
             <AgentPicker value={currentModeId} onChange={(id) => sessionController.changeAgent(id)} />
             <ModelPicker
               value={currentModelId}

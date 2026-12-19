@@ -1,11 +1,13 @@
 import { Link, useMatch } from 'react-router';
-import { CHATS_PAGE, EXTERNAL_PAGE, pathForChat } from '../../util/route.js';
+import { ACTIVITY_PAGE, ANALYTICS_PAGE, CHATS_PAGE, EXTERNAL_PAGE, pathForChat } from '../../util/route.js';
 import { groupByDate } from '../../util/chatGroups.js';
 import { EXTERNAL_BADGE, externalDeleteWording } from '../../util/continueSession.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatSummary, ProjectSummary } from '@kiro-desk/shared';
 import {
+  ActivityIcon,
   CalendarIcon,
+  ChartIcon,
   ChevronIcon,
   FolderIcon,
   GearIcon,
@@ -22,6 +24,7 @@ import { ProjectSheet } from '../sessions/ProjectSheet.js';
 import { SettingsModal } from '../sessions/SettingsModal.js';
 import { ConfirmDialog } from '../common/ConfirmDialog.js';
 import { useFadingScrollbar } from '../common/useFadingScrollbar.js';
+import { ActivityStrip } from './ActivityStrip.js';
 
 interface Props {
   sessions: ChatSummary[];
@@ -104,6 +107,8 @@ export function Sidebar({
 }: Props) {
   // The page and every session under it.
   const onExternal = useMatch({ path: EXTERNAL_PAGE, end: false }) !== null;
+  const onActivity = useMatch(ACTIVITY_PAGE) !== null;
+  const onAnalytics = useMatch(ANALYTICS_PAGE) !== null;
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [menuId, setMenuId] = useState<string | null>(null);
@@ -532,7 +537,31 @@ export function Sidebar({
             </span>
             External sessions
           </Link>
+          <Link
+            className={`snav-item${onActivity ? ' is-active' : ''}`}
+            to={ACTIVITY_PAGE}
+            aria-current={onActivity ? 'page' : undefined}
+            onClick={onViewAll}
+          >
+            <span className="sb-icon">
+              <ActivityIcon size={16} />
+            </span>
+            Activity
+          </Link>
+          <Link
+            className={`snav-item${onAnalytics ? ' is-active' : ''}`}
+            to={ANALYTICS_PAGE}
+            aria-current={onAnalytics ? 'page' : undefined}
+            onClick={onViewAll}
+          >
+            <span className="sb-icon">
+              <ChartIcon size={16} />
+            </span>
+            Analytics
+          </Link>
         </nav>
+
+        <ActivityStrip sessions={sessions} onOpen={onViewAll} />
 
         {pinned.length > 0 && section('Pinned', pinned)}
 

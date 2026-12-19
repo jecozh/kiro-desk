@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { SettingsResponse, ToolsResponse, UpdateDefaultsRequest } from '@kiro-desk/shared';
+import type { PushConfigResponse, SettingsResponse, ToolsResponse, UpdateDefaultsRequest } from '@kiro-desk/shared';
 import { api } from '../../api/rest.js';
 import { useStore } from '../../state/store.js';
 import { sessionController } from '../../state/sessionController.js';
@@ -194,7 +194,169 @@ function GeneralPane({
         </SettingRow>
       </section>
       <p className="settings-note">These are kiro&rsquo;s own defaults, so the kiro CLI uses them too.</p>
+      <NotificationsCard />
     </div>
+  );
+}
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const buf = new ArrayBuffer(raw.length);
+  const output = new Uint8Array(buf);
+  for (let i = 0; i < raw.length; i++) output[i] = raw.charCodeAt(i);
+  return output;
+}
+
+function browserSupportsPush(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'Notification' in window &&
+    'serviceWorker' in window.navigator &&
+    'PushManager' in window
+  );
+}
+
+function NotificationsCard() {
+  const supportedInBrowser = browserSupportsPush();
+  const [config, setConfig] = useState<PushConfigResponse | null>(null);
+  const [endpoint, setEndpoint] = useState<string | null>(null);
+  const [subscribed, setSubscribed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      let currentEndpoint: string | undefined;
+      if (supportedInBrowser) {
+        try {
+          const reg = await window.navigator.serviceWorker.ready;
+          const existing = await reg.pushManager.getSubscription();
+          if (existing) currentEndpoint = existing.endpoint;
+        } catch {
+          /* ignore service worker readiness errors */
+        }
+      }
+      try {
+        const cfg = await api.pushConfig(currentEndpoint);
+        if (!active) return;
+        setConfig(cfg);
+        setEndpoint(currentEndpoint ?? null);
+        setSubscribed(Boolean(cfg.subscribed));
+      } catch {
+        /* push config is optional; keep card quiet if unavailable */
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [supportedInBrowser]);
+
+  const toggle = async () => {
+    if (busy || !config?.supported || !supportedInBrowser) return;
+    setBusy(true);
+    setStatus(null);
+    try {
+      const reg = await window.navigator.serviceWorker.ready;
+      if (subscribed) {
+        const existing = await reg.pushManager.getSubscription();
+        const target = existing?.endpoint ?? endpoint;
+        if (target) await api.pushUnsubscribe(target);
+        if (existing) await existing.unsubscribe();
+        setEndpoint(null);
+        setSubscribed(false);
+        setStatus('Notifications turned off.');
+      } else {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') {
+          setStatus('Permission was not granted.');
+          return;
+        }
+        const existing = await reg.pushManager.getSubscription();
+        const sub =
+          existing ??
+          (await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(config.publicKey),
+          }));
+        const json = sub.toJSON();
+        await api.pushSubscribe({
+          endpoint: sub.endpoint,
+          keys: {
+            p256dh: json.keys?.p256dh ?? '',
+            auth: json.keys?.auth ?? '',
+          },
+        });
+        setEndpoint(sub.endpoint);
+        setSubscribed(true);
+        setStatus('Notifications enabled.');
+      }
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : 'Could not update notifications.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendTest = async () => {
+    if (busy || !subscribed) return;
+    setBusy(true);
+    setStatus(null);
+    try {
+      const res = await api.pushTest();
+      setStatus(res.sent > 0 ? 'Test notification sent.' : 'No active subscription received the test.');
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : 'Could not send a test notification.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const canToggle = supportedInBrowser && Boolean(config?.supported);
+  const hint = !supportedInBrowser
+    ? 'Not supported in this browser.'
+    : config && !config.supported
+      ? 'Not configured on this server.'
+      : 'Alerts when a turn finishes, fails, or needs approval.';
+
+  return (
+    <section className="settings-card" aria-label="Notifications">
+      <header className="settings-card-head">
+        <span className="settings-card-title">Notifications</span>
+      </header>
+      <SettingRow label="Push notifications" hint={hint}>
+        {canToggle ? (
+          <span className="push-actions">
+            {subscribed && (
+              <button
+                type="button"
+                className="btn-sm btn-secondary"
+                disabled={busy}
+                onClick={() => void sendTest()}
+              >
+                Send test
+              </button>
+            )}
+            <button
+              type="button"
+              className={`btn-sm ${subscribed ? 'btn-secondary' : 'btn-primary'}`}
+              disabled={busy}
+              onClick={() => void toggle()}
+            >
+              {subscribed ? 'Disable' : 'Enable'}
+            </button>
+          </span>
+        ) : (
+          <span className="setting-none">Unavailable</span>
+        )}
+      </SettingRow>
+      <p className="push-status" role="status" aria-live="polite">
+        {status ?? ''}
+      </p>
+    </section>
   );
 }
 

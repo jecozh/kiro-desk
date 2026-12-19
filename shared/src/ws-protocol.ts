@@ -13,7 +13,7 @@ import type {
   SessionUpdate,
   StopReason,
 } from './acp.js';
-import type { MessageAttachment, SubagentSummary, TurnStats } from './rest-dto.js';
+import type { MessageAttachment, PendingPermission, SubagentSummary, TurnStats } from './rest-dto.js';
 
 /** A streamed session/update (agent chunk, tool call, etc). */
 export interface SessionUpdateEvent {
@@ -83,6 +83,18 @@ export interface ChoiceSettledEvent {
   clientId?: string;
 }
 
+/** A tool call is waiting for the user's permission decision. */
+export interface PermissionWaitingEvent {
+  kind: 'permission_waiting';
+  permission: PendingPermission;
+}
+
+/** The permission prompt stopped waiting: answered or cancelled. */
+export interface PermissionSettledEvent {
+  kind: 'permission_settled';
+  requestId: string;
+}
+
 export interface TurnErrorEvent {
   kind: 'turn_error';
   message: string;
@@ -130,6 +142,8 @@ export type KiroDeskEventPayload =
   | SteerDroppedEvent
   | ChoiceWaitingEvent
   | ChoiceSettledEvent
+  | PermissionWaitingEvent
+  | PermissionSettledEvent
   | MetadataEvent
   | CompactionEvent
   | SubagentsChangedEvent
@@ -167,6 +181,14 @@ export interface ClientChoice {
   type: 'choice';
   toolCallId: string;
   answer: string;
+}
+
+/** The user's decision on a pending permission request. */
+export interface ClientPermission {
+  type: 'permission';
+  requestId: string;
+  optionId?: string;
+  cancelled?: boolean;
 }
 
 export interface ClientCancel {
@@ -208,6 +230,7 @@ export type ClientMessage =
   | ClientPrompt
   | ClientSteer
   | ClientChoice
+  | ClientPermission
   | ClientCancel
   | ClientSetMode
   | ClientSetModel

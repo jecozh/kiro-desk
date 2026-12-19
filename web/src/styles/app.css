@@ -2003,6 +2003,66 @@
   background: var(--n3);
 }
 
+/* Tool permission approval prompt, above the composer. */
+.permission-panel {
+  margin-bottom: 8px;
+  padding: 12px;
+  background: var(--n1);
+  border: 1px solid var(--n2);
+  border-radius: var(--r-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.permission-panel-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.permission-panel-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--aurora-orange);
+}
+.permission-panel-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.permission-panel-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.permission-panel-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--n6);
+  word-break: break-word;
+}
+.permission-panel-kind {
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: var(--n2);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--n5);
+}
+.permission-panel-sub {
+  font-size: 12px;
+  color: var(--n4);
+}
+.permission-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .widget-wrap {
   width: 100%;
   margin: 0;
@@ -2783,6 +2843,7 @@ a.websearch-row:hover {
   padding: 0 4px 8px;
 }
 .composer-box {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -2792,6 +2853,94 @@ a.websearch-row:hover {
   box-shadow: var(--composer-shadow);
   padding: 12px 14px 8px;
   transition: border-color 0.12s;
+}
+.composer-popover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--pop-bg);
+  border: 1px solid var(--border-1);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.composer-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--n5);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+.composer-popover-item:hover {
+  background: var(--pop-hover);
+}
+.composer-popover-item.is-active {
+  background: var(--row-selected);
+  color: var(--n6);
+}
+.composer-popover-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--n4);
+}
+.composer-popover-item.is-active .composer-popover-icon {
+  color: var(--n5);
+}
+.composer-popover-label {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 55%;
+}
+.composer-popover-desc {
+  color: var(--n4);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+.composer-popover-item.is-active .composer-popover-desc {
+  color: var(--n5);
+}
+.composer-popover-badge {
+  font-size: 11px;
+  line-height: 16px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-1);
+  color: var(--n4);
+  flex-shrink: 0;
+}
+.composer-popover-item.is-active .composer-popover-badge {
+  color: var(--n5);
+}
+.composer-popover-empty {
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--n4);
 }
 .composer-actions {
   display: flex;
@@ -4023,6 +4172,19 @@ a.btn-sm {
   font-size: 13px;
   color: var(--n4);
 }
+.push-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.push-status {
+  margin: 0;
+  padding: 0 16px 10px;
+  min-height: 20px;
+  line-height: 20px;
+  font-size: 12px;
+  color: var(--n4);
+}
 .settings-item {
   display: flex;
   align-items: center;
@@ -5236,6 +5398,284 @@ a.btn-secondary {
   z-index: 1;
 }
 
+/* Search mode toggle (Sessions | Messages) and message transcript hits. */
+.search-mode-bar {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  flex-shrink: 0;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--n1);
+}
+.search-result-msg {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 4px;
+  height: auto;
+  min-height: 60px;
+  padding: 8px 12px;
+}
+.search-result-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.search-result-head .search-result-title {
+  flex: 1;
+  min-width: 0;
+}
+.search-result-role {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--n4);
+  background: var(--n1);
+  border-radius: var(--r-pill);
+  padding: 2px 8px;
+}
+.search-result.is-active .search-result-role {
+  color: var(--n5);
+}
+.search-result-snippet {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--n4);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.search-result.is-active .search-result-snippet {
+  color: var(--n5);
+}
+.search-mark {
+  background: color-mix(in srgb, var(--frost) 22%, transparent);
+  color: var(--n6);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+/* Sidebar compact live activity strip. Fixed height so counts never shift the list. */
+.activity-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 6px 8px 2px;
+  padding: 0 10px;
+  border: 1px solid var(--n2);
+  border-radius: var(--r-md);
+  background: var(--n1);
+  color: var(--n5);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background 0.12s, color 0.12s;
+}
+.activity-strip:hover {
+  background: var(--row-hover);
+  color: var(--n6);
+}
+.activity-strip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-pill);
+  background: var(--frost);
+  flex-shrink: 0;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.activity-strip-dot.is-waiting {
+  background: var(--aurora-orange);
+}
+.activity-strip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Activity overview page. */
+.activity-body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-top: 8px;
+}
+.activity-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.activity-section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--n4);
+}
+.activity-section-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--n5);
+  background: var(--n1);
+  border-radius: var(--r-pill);
+  padding: 1px 7px;
+  font-variant-numeric: tabular-nums;
+}
+.activity-pill {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: var(--r-pill);
+  padding: 2px 8px;
+  border: 1px solid var(--n2);
+  color: var(--n5);
+  background: var(--n1);
+}
+.activity-pill.is-waiting {
+  color: var(--aurora-orange);
+  border-color: color-mix(in srgb, var(--aurora-orange) 40%, var(--n-abyss));
+}
+.activity-pill.is-running {
+  color: var(--frost-deep);
+  border-color: color-mix(in srgb, var(--frost) 40%, var(--n-abyss));
+}
+.activity-pill.is-failed {
+  color: var(--aurora-red);
+  border-color: var(--danger-edge);
+}
+.activity-pill.is-interrupted {
+  color: var(--aurora-yellow);
+  border-color: color-mix(in srgb, var(--aurora-yellow) 40%, var(--n-abyss));
+}
+
+/* Usage analytics dashboard. */
+.analytics-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 8px;
+}
+.analytics-period .segmented-opt {
+  flex: 0 0 56px;
+  width: 56px;
+}
+.analytics-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.analytics-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  background: var(--n0);
+  border: 1px solid var(--card-edge);
+}
+.analytics-kpi-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--n4);
+}
+.analytics-kpi-value {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--n6);
+  font-variant-numeric: tabular-nums;
+}
+.analytics-card {
+  padding: 16px;
+  border-radius: var(--r-lg);
+  background: var(--n0);
+  border: 1px solid var(--card-edge);
+}
+.analytics-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.analytics-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--n6);
+}
+.analytics-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.analytics-breakdown {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.analytics-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.analytics-item-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.analytics-item-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--n5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.analytics-item-meta {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--n4);
+  font-variant-numeric: tabular-nums;
+}
+.analytics-bar-track {
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--n2);
+  overflow: hidden;
+}
+.analytics-bar-fill {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--frost-deep);
+}
+.analytics-empty {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  color: var(--n4);
+}
+@media (max-width: 720px) {
+  .analytics-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .analytics-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Touch: a 44px hit area on controls and rows that are smaller with a pointer. A static media
    query, never a hover state. The small buttons inside a row grow with an invisible ::after, so
    the row itself keeps the layout above. */
@@ -5255,6 +5695,7 @@ a.btn-secondary {
     min-height: 44px;
   }
   .snav-item,
+  .activity-strip,
   .ext-chip,
   .ext-switch,
   .srow-open,
@@ -5262,6 +5703,7 @@ a.btn-secondary {
   .sproj-toggle,
   .sproj-empty,
   .menu-item,
+  .composer-popover-item,
   .dd-option,
   .mp-option,
   .mp-effort-row,

@@ -1,6 +1,15 @@
 import { useMatch } from 'react-router';
 import { useStore } from './store.js';
-import { CHAT_ROUTE, CHATS_PAGE, DRAFT_PATH, EXTERNAL_PAGE, EXTERNAL_ROUTE, PROJECT_DRAFT_ROUTE } from '../util/route.js';
+import {
+  ACTIVITY_PAGE,
+  ANALYTICS_PAGE,
+  CHAT_ROUTE,
+  CHATS_PAGE,
+  DRAFT_PATH,
+  EXTERNAL_PAGE,
+  EXTERNAL_ROUTE,
+  PROJECT_DRAFT_ROUTE,
+} from '../util/route.js';
 
 export interface ShellRoute {
   /** The chat the URL names, if any. */
@@ -8,6 +17,8 @@ export interface ShellRoute {
   /** The project a /p/:id draft belongs to. */
   projectId: string | null;
   onChatsPage: boolean;
+  onActivityPage: boolean;
+  onAnalyticsPage: boolean;
   /** The list of external sessions. */
   onExternalList: boolean;
   /** The session a /external/:id page shows. */
@@ -24,13 +35,15 @@ export function useShellRoute(): ShellRoute {
   const activeId = useStore((s) => s.activeId);
   const matchedId = useMatch(CHAT_ROUTE)?.params.chatId ?? null;
   const onChatsPage = useMatch(CHATS_PAGE) !== null;
+  const onActivityPage = useMatch(ACTIVITY_PAGE) !== null;
+  const onAnalyticsPage = useMatch(ANALYTICS_PAGE) !== null;
   const onExternalList = useMatch(EXTERNAL_PAGE) !== null;
   const externalId = useMatch(EXTERNAL_ROUTE)?.params.sessionId ?? null;
   const draftMatch = useMatch(DRAFT_PATH) !== null;
   const projectId = useMatch(PROJECT_DRAFT_ROUTE)?.params.projectId ?? null;
   // Pages that list or read things other than the active chat are not a draft, and so leave
   // no draft to keep and no chat socket open for them (syncRoute(null, false)).
-  const onOtherPage = onChatsPage || onExternalList || externalId !== null;
+  const onOtherPage = onChatsPage || onActivityPage || onAnalyticsPage || onExternalList || externalId !== null;
   const isDraft = !onOtherPage && (draftMatch || projectId !== null || (!matchedId && activeId === null));
-  return { matchedId, projectId, onChatsPage, onExternalList, externalId, isDraft };
+  return { matchedId, projectId, onChatsPage, onActivityPage, onAnalyticsPage, onExternalList, externalId, isDraft };
 }

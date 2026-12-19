@@ -11,6 +11,7 @@ import {
   type PromptContentBlock,
   type ModelInfo,
   type ObservabilitySnapshot,
+  type PermissionMode,
   type ChatDetail,
   type ChatSummary,
   type ProjectSummary,
@@ -120,6 +121,7 @@ export interface KiroDeskState {
   markPendingSending: (id: string) => void;
   renameChatRow: (id: string, title: string) => void;
   pinChatRow: (id: string, pinned: boolean) => void;
+  setChatPermissionMode: (chatId: string, mode: PermissionMode) => void;
 }
 
 export const useStore = create<KiroDeskState>((set, get) => ({
@@ -202,6 +204,13 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   pinChatRow: (id, pinned) =>
     set((s) => ({
       chats: s.chats.map((sess) => (sess.chatId === id ? { ...sess, pinned } : sess)),
+    })),
+
+  setChatPermissionMode: (chatId, mode) =>
+    set((s) => ({
+      chats: s.chats.map((sess) =>
+        sess.chatId === chatId ? { ...sess, permissionMode: mode } : sess,
+      ),
     })),
 
   bumpFsPath: (path) =>
@@ -356,7 +365,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
           chatNotice: null,
           streamingText: '',
           streamingThought: '',
-          observability: { ...state.observability, turnStatus: 'idle', waitingChoice: undefined },
+          observability: { ...state.observability, turnStatus: 'idle', waitingChoice: undefined, waitingPermission: undefined },
         });
         break;
       }
@@ -373,7 +382,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
             : state.chatNotice,
           streamingText: '',
           streamingThought: '',
-          observability: { ...state.observability, turnStatus: 'idle', waitingChoice: undefined },
+          observability: { ...state.observability, turnStatus: 'idle', waitingChoice: undefined, waitingPermission: undefined },
         });
         break;
       }
@@ -438,6 +447,16 @@ export const useStore = create<KiroDeskState>((set, get) => ({
         });
         break;
 
+      case 'permission_waiting':
+        set({ observability: { ...state.observability, waitingPermission: p.permission } });
+        break;
+
+      case 'permission_settled':
+        if (state.observability.waitingPermission?.requestId === p.requestId) {
+          set({ observability: { ...state.observability, waitingPermission: undefined } });
+        }
+        break;
+
       case 'prompt_id': {
         // Names the prompt of the running turn, which is the last user message.
         const items = [...state.items];
@@ -474,7 +493,13 @@ export const useStore = create<KiroDeskState>((set, get) => ({
         // Also clears compacting: a dead process never sends the completion that
         // normally would, and while set it disables the composer.
         set({
-          observability: { ...state.observability, turnStatus: 'idle', compacting: false, waitingChoice: undefined },
+          observability: {
+            ...state.observability,
+            turnStatus: 'idle',
+            compacting: false,
+            waitingChoice: undefined,
+            waitingPermission: undefined,
+          },
         });
         break;
     }

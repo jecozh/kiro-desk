@@ -16,7 +16,10 @@ import {
   type KiroUpdateMeta,
   type MessageAttachment,
   type JsonRpcNotification,
+  type PendingPermission,
+  type PermissionMode,
   type PromptContentBlock,
+  type RequestPermissionParams,
   type ChatDetail,
   type SessionForkParams,
   type SessionLoadParams,
@@ -36,7 +39,9 @@ import {
   type TurnStats,
   type SubagentSummary,
   type TranscriptItem,
+  type TranscriptSearchHit,
   type TurnEnding,
+  type UsageAnalyticsResponse,
   resolveSessionTitle,
   sanitizeTitle,
 } from '@kiro-desk/shared';
@@ -48,7 +53,7 @@ import { chatDir, chatWorkspaceDir, createChatWorkspace, isManagedWorkspace, rem
 import { rememberKiroModels } from './kiroModels.js';
 import type { Logger } from '../util/logger.js';
 import { isWithinRoot, isValidChatId, isValidSessionId, realConfineToRoot } from '../util/paths.js';
-import { KiroProcess } from './KiroProcess.js';
+import { KiroProcess, permissionOutcome } from './KiroProcess.js';
 import { EventStore } from './EventStore.js';
 import { TurnState } from './TurnState.js';
 import { TurnRecorder } from './TurnRecorder.js';
@@ -79,6 +84,16 @@ import {
 } from './externalSessions.js';
 import { ChatStore, type ChatRow } from './chatStore.js';
 import { ProjectStore } from './projectStore.js';
+import { hasSubscriptions, sendPushNotification } from '../util/webPush.js';
+import {
+  indexChatTranscript,
+  removeChatFromSearch,
+  searchTranscripts as searchTranscriptIndex,
+} from './transcriptSearch.js';
+import {
+  getUsageAnalytics as queryUsageAnalytics,
+  recordTurnUsage,
+} from './usageAnalytics.js';
 
 // Resolves a cwd to an absolute path, creating it if missing. Confined to
 // config.fileRoot, which the file endpoints are also scoped to.
@@ -128,7 +143,9 @@ export interface ManagedProcess {
   on(event: 'notification', cb: (n: JsonRpcNotification) => void): unknown;
   on(event: 'exit', cb: (code: number | null, signal: string | null) => void): unknown;
   on(event: 'elicitation', cb: (id: JsonRpcId, params: KiroElicitationParams) => void): unknown;
+  on(event: 'permission', cb: (id: JsonRpcId, params: RequestPermissionParams | undefined) => void): unknown;
   answerElicitation(id: JsonRpcId, result: ElicitationResult): void;
+  answerPermission(id: JsonRpcId, outcome: { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' }): void;
   initialize(): Promise<unknown>;
   newSession(params: SessionNewParams): Promise<SessionNewResult>;
   loadSession(params: SessionLoadParams): Promise<SessionNewResult>;
@@ -162,6 +179,24 @@ export interface SessionManagerOptions {
   defaultAgent?: () => Promise<string | undefined>;
   /** The effort a new chat on a model gets when none was picked. */
   defaultEffort?: (modelId: string | undefined) => Promise<string | undefined>;
+}
+
+const MUTATING_TOOL_RE =
+  /(?:^|[^a-z])(bash|shell|execute|run|terminal|cmd|command|rm|delete|write|edit|patch)(?:$|[^a-z])/i;
+const READ_ONLY_TOOL_RE =
+  /(?:^|[^a-z])(read|list|glob|grep|search|get|view|inspect|find)(?:$|[^a-z])/i;
+
+/** Whether a tool permission request should be held for the user under `mode`. */
+export function shouldPromptPermission(
+  mode: PermissionMode,
+  params: RequestPermissionParams | undefined,
+): boolean {
+  if (mode === 'auto') return false;
+  if (mode === 'ask_all') return true;
+  const title = params?.toolCall?.title ?? '';
+  if (MUTATING_TOOL_RE.test(title)) return true;
+  if (title && READ_ONLY_TOOL_RE.test(title)) return false;
+  return true;
 }
 
 const CANCEL_GRACE_MS = 10_000;
@@ -206,6 +241,10 @@ export class Session {
   readonly choiceCalls = new Set<string>();
   // The show_choice call waiting for the user, and kiro's request to answer when they do.
   choice?: { toolCallId: string; requestId: JsonRpcId; proc: ManagedProcess };
+  // A tool permission request held for the user.
+  pendingPermission?: { rpcId: JsonRpcId; proc: ManagedProcess; permission: PendingPermission };
+  // Status of the most recently finished turn in this live session.
+  lastTurnStatus?: 'ok' | 'failed' | 'interrupted';
   // What the running turn took, from kiro's turn_completion.
   turnStats?: TurnStats;
   title = '';
@@ -498,6 +537,11 @@ export class SessionManager {
     if (!this.store.setPinned(chatId, pinned)) throw new Error(`Unknown chat: ${chatId}`);
   }
 
+  setPermissionMode(chatId: string, mode: PermissionMode): void {
+    if (!this.store.get(chatId)) throw new Error(`Unknown chat: ${chatId}`);
+    this.store.setPermissionMode(chatId, mode);
+  }
+
   // A live process was spawned with the old cwd, so it's disposed and the next
   // turn respawns.
   async setChatCwd(chatId: string, input: string): Promise<string> {
@@ -728,10 +772,40 @@ export class SessionManager {
       }
       s.choice = { toolCallId, requestId: id, proc };
       s.record({ kind: 'choice_waiting', toolCallId });
+      const choiceChatId = this.store.chatIdForSession(s.sessionId);
+      if (choiceChatId) this.notifyPush(choiceChatId, 'Waiting for your choice', `choice-${choiceChatId}`);
+    });
+    proc.on('permission', (rpcId: JsonRpcId, params: RequestPermissionParams | undefined) => {
+      if (s.proc !== proc || s.cancelRequested) {
+        proc.answerPermission(rpcId, { outcome: 'cancelled' });
+        return;
+      }
+      const chatId = this.store.chatIdForSession(s.sessionId);
+      const mode: PermissionMode = (chatId ? this.store.get(chatId)?.permissionMode : undefined) ?? 'auto';
+      if (!shouldPromptPermission(mode, params)) {
+        proc.answerPermission(rpcId, permissionOutcome(params).outcome);
+        return;
+      }
+      if (s.pendingPermission) {
+        proc.answerPermission(rpcId, { outcome: 'cancelled' });
+        return;
+      }
+      const permission: PendingPermission = {
+        requestId: String(rpcId),
+        ...(params?.toolCall?.toolCallId ? { toolCallId: params.toolCall.toolCallId } : {}),
+        title: params?.toolCall?.title || 'Tool permission',
+        options: params?.options ?? [],
+      };
+      s.pendingPermission = { rpcId, proc, permission };
+      s.record({ kind: 'permission_waiting', permission });
+      if (chatId) {
+        this.notifyPush(chatId, `Permission needed: ${permission.title}`, `perm-${chatId}`);
+      }
     });
     proc.on('exit', (code: number | null, signal: string | null) => {
       if (s.proc !== proc) return;
       this.settleChoice(s, CHOICE_CLOSED);
+      this.settlePermission(s, { outcome: 'cancelled' });
       s.record({ kind: 'process_exited', code, signal });
       s.proc = undefined;
       s.running = false;
@@ -1031,6 +1105,31 @@ export class SessionManager {
     return this.getDetail(chatId);
   }
 
+  /**
+   * Reverts both conversation and workspace files to before the prompt `messageId` using
+   * kiro's checkpoint revert capability.
+   */
+  async revertCheckpoint(chatId: string, messageId: string): Promise<ChatDetail> {
+    const s = await this.ensureOpen(chatId);
+    await this.settleReload(s);
+    if (s.running) throw new Error('Cannot revert while a turn is running');
+    if (s.turnState.get().compacting) throw new Error('Cannot revert while the conversation is being compacted');
+    const prompts = await promptStamps(s.sessionId);
+    const at = prompts.findIndex((p) => p.id === messageId);
+    const proc = await this.ensureProc(s);
+    const ok = await proc.revertTo(s.sessionId, messageId);
+    if (!ok) {
+      throw new Error('Checkpoints are not available for this turn or kiro declined the revert');
+    }
+    if (at >= 0) {
+      this.store.dropHistory(chatId, { prompts: at, from: (prompts[at]!.atMs ?? Date.now()) - STAMP_PAD_MS });
+    }
+    s.lastActivity = Date.now();
+    s.record({ kind: 'history_replaced' });
+    this.log.info({ chatId, sessionId: s.sessionId, messageId }, 'checkpoint reverted');
+    return this.getDetail(chatId);
+  }
+
   async runPrompt(
     chatId: string,
     content: PromptContentBlock[],
@@ -1072,23 +1171,45 @@ export class SessionManager {
         if (res.stopReason === 'cancelled') this.saveEnding(chatId, s.recorder.finish({ kind: 'interrupted' }));
         else s.recorder.discard();
         if (s.lastTurn) s.lastTurn.failed = res.stopReason === 'cancelled';
+        s.lastTurnStatus = res.stopReason === 'cancelled' ? 'interrupted' : 'ok';
         await this.dropSteers(s, proc);
         this.settleChoice(s, CHOICE_CLOSED);
+        this.settlePermission(s, { outcome: 'cancelled' });
         const stats = s.turnStats;
         s.turnStats = undefined;
         s.record({ kind: 'turn_ended', stopReason: res.stopReason, ...(stats ? { stats } : {}) });
+        try {
+          recordTurnUsage({
+            chatId,
+            projectId: this.store.get(chatId)?.projectId ?? undefined,
+            modelId: s.modelId,
+            credits: stats?.credits,
+            elapsedMs: stats?.elapsedMs,
+          });
+        } catch (err) {
+          this.log.warn({ err, chatId }, 'could not record turn usage');
+        }
+        this.notifyPush(
+          chatId,
+          res.stopReason === 'cancelled' ? 'Turn stopped' : 'Turn finished',
+          `turn-${chatId}`,
+        );
+        this.reindexChat(chatId, s.sessionId);
       })
       .catch(async (err: Error) => {
         if (s.lastTurn) s.lastTurn.failed = true;
         s.turnStats = undefined;
         await this.dropSteers(s, proc);
         this.settleChoice(s, CHOICE_CLOSED);
+        this.settlePermission(s, { outcome: 'cancelled' });
         if (s.cancelRequested) {
           // The user stopped the turn and the process had to be killed to do it.
+          s.lastTurnStatus = 'interrupted';
           this.saveEnding(chatId, s.recorder.finish({ kind: 'interrupted' }));
           s.record({ kind: 'turn_ended', stopReason: 'cancelled' });
           return;
         }
+        s.lastTurnStatus = 'failed';
         this.log.error({ err, sessionId: s.sessionId }, 'prompt turn failed');
         // Appends kiro's stderr tail only if not already in the message.
         const tail = proc.stderrTail();
@@ -1098,6 +1219,7 @@ export class SessionManager {
             : err.message;
         this.saveEnding(chatId, s.recorder.finish({ kind: 'failed', message }));
         s.record({ kind: 'turn_error', message });
+        this.notifyPush(chatId, 'Turn failed', `error-${chatId}`);
       })
       .finally(() => {
         s.cancelRequested = false;
@@ -1209,6 +1331,30 @@ export class SessionManager {
     s.record({ kind: 'choice_settled', toolCallId: choice.toolCallId, ...(clientId ? { clientId } : {}) });
   }
 
+  /** The user answered a pending permission request, or cancelled it. */
+  answerPermission(chatId: string, requestId: string, optionId?: string, cancelled?: boolean): boolean {
+    const s = this.sessions.get(this.store.sessionIdForChat(chatId) ?? '');
+    if (!s?.pendingPermission || s.pendingPermission.permission.requestId !== requestId) return false;
+    const outcome =
+      cancelled || !optionId
+        ? ({ outcome: 'cancelled' } as const)
+        : ({ outcome: 'selected', optionId } as const);
+    this.settlePermission(s, outcome);
+    return true;
+  }
+
+  /** Ends the wait of a held permission request by sending kiro `outcome`. */
+  private settlePermission(
+    s: Session,
+    outcome: { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' },
+  ): void {
+    const pending = s.pendingPermission;
+    if (!pending) return;
+    s.pendingPermission = undefined;
+    if (s.proc === pending.proc) pending.proc.answerPermission(pending.rpcId, outcome);
+    s.record({ kind: 'permission_settled', requestId: pending.permission.requestId });
+  }
+
   /**
    * Asks kiro to cancel the turn. If the turn has not ended within the grace period, kiro
    * has stopped handling the session (its agent loop can panic while the process stays
@@ -1219,6 +1365,7 @@ export class SessionManager {
     const proc = s?.proc;
     if (!s || !proc) return;
     this.settleChoice(s, CHOICE_CLOSED);
+    this.settlePermission(s, { outcome: 'cancelled' });
     proc.cancel(s.sessionId);
     if (!s.running) return;
     s.cancelRequested = true;
@@ -1331,6 +1478,22 @@ export class SessionManager {
   ): ChatSummary {
     const snap = live?.turnState.get();
     const cwd = live?.cwd ?? chat.cwd ?? persisted?.cwd ?? config.defaultCwd;
+    const waitingFor: ChatSummary['waitingFor'] = snap?.waitingPermission
+      ? 'permission'
+      : snap?.waitingChoice
+        ? 'choice'
+        : undefined;
+    const lastTurnStatus = ((): ChatSummary['lastTurnStatus'] => {
+      if (live?.lastTurnStatus) return live.lastTurnStatus;
+      const lastEnding = this.store.lastTurnEnding(chat.chatId);
+      if (lastEnding) {
+        const persistedMs = persisted?.updatedAt ? Date.parse(persisted.updatedAt) : NaN;
+        if (!Number.isFinite(persistedMs) || lastEnding.endedAt >= persistedMs - STAMP_PAD_MS) {
+          return lastEnding.kind;
+        }
+      }
+      return persisted ? 'ok' : undefined;
+    })();
 
     return {
       chatId: chat.chatId,
@@ -1357,6 +1520,9 @@ export class SessionManager {
       // A dormant session falls back to kiro's file.
       contextUsagePercentage:
         snap?.contextUsagePercentage || persisted?.contextUsagePercentage,
+      permissionMode: chat.permissionMode ?? 'auto',
+      ...(waitingFor ? { waitingFor } : {}),
+      ...(lastTurnStatus ? { lastTurnStatus } : {}),
     };
   }
 
@@ -1611,6 +1777,11 @@ export class SessionManager {
       s.running = false;
     }
     this.store.remove(chatId);
+    try {
+      removeChatFromSearch(chatId);
+    } catch {
+      // Non-fatal if search index cleanup fails.
+    }
     await removeChatDir(chatId);
     if (!sessionId) return;
     this.evict(sessionId);
@@ -1624,6 +1795,52 @@ export class SessionManager {
     });
     // kiro-cli's wrapped child can flush just after our delete; sweep once more.
     setTimeout(() => void deletePersistedSession(sessionId).catch(() => {}), 2500).unref?.();
+  }
+
+  /** Searches transcripts across chats using the SQLite FTS5 index. */
+  async searchTranscripts(
+    query: string,
+    projectId?: string,
+    limit?: number,
+  ): Promise<TranscriptSearchHit[]> {
+    const chats = await this.listChats();
+    return searchTranscriptIndex(query, {
+      chats,
+      projectId,
+      limit,
+      hydrate: async (chatId) => {
+        const sid = this.store.sessionIdForChat(chatId);
+        return sid ? this.hydrate(chatId, sid) : [];
+      },
+    });
+  }
+
+  /** Aggregated credit and turn analytics over the last `days` calendar days. */
+  getUsageAnalytics(days = 30): UsageAnalyticsResponse {
+    return queryUsageAnalytics(days, this.projects.all());
+  }
+
+  private notifyPush(chatId: string, body: string, tag?: string): void {
+    try {
+      if (!hasSubscriptions()) return;
+      const chat = this.store.get(chatId);
+      const s = chat?.sessionId ? this.sessions.get(chat.sessionId) : undefined;
+      const title = chat
+        ? this.titleOf(chat, {
+            kiroTitle: s?.title,
+            cwd: s?.cwd ?? chat.cwd ?? config.defaultCwd,
+          })
+        : 'Kiro Desk';
+      void sendPushNotification({ title, body, tag, url: `/chats/${chatId}` });
+    } catch {
+      // Never let push notification errors disrupt session flow.
+    }
+  }
+
+  private reindexChat(chatId: string, sessionId: string): void {
+    void this.hydrate(chatId, sessionId)
+      .then((items) => indexChatTranscript(chatId, items))
+      .catch(() => {});
   }
 
   disposeAll(): void {

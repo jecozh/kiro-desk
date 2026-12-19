@@ -13,16 +13,22 @@ import type {
   ExternalSessionListResponse,
   ExternalTranscriptResponse,
   ModelsResponse,
+  PermissionMode,
   ProjectListResponse,
   ProjectSummary,
+  PushConfigResponse,
+  PushSubscriptionInput,
   RenameProjectRequest,
   ChatDetail,
   ChatListResponse,
   SubagentDetailResponse,
   SubagentListResponse,
   TranscriptPageResponse,
+  TranscriptSearchResponse,
   TreeResponse,
   UploadResponse,
+  UsageAnalyticsResponse,
+  WorkspaceFileListResponse,
 } from '@kiro-desk/shared';
 
 // Auth is a server-set httpOnly session cookie, established via POST /api/login
@@ -171,6 +177,34 @@ export const api = {
     req<ChatDetail>('POST', `/api/chats/${id}/branch`, { messageId }),
   rewindChat: (id: string, messageId: string) =>
     req<ChatDetail>('POST', `/api/chats/${id}/rewind`, { messageId }),
+  revertCheckpoint: (id: string, messageId: string) =>
+    req<ChatDetail>('POST', `/api/chats/${id}/revert`, { messageId }),
+  setPermissionMode: (id: string, mode: PermissionMode) =>
+    req<{ ok: boolean; mode: PermissionMode }>('POST', `/api/chats/${id}/permission-mode`, { mode }),
+  workspaceFiles: (id: string, q = '', limit = 100) =>
+    req<WorkspaceFileListResponse>(
+      'GET',
+      `/api/chats/${id}/files?q=${encodeURIComponent(q)}&limit=${limit}`,
+    ),
+  searchTranscripts: (q: string, opts?: { projectId?: string; limit?: number }) => {
+    const qs = new URLSearchParams({ q });
+    if (opts?.projectId) qs.set('projectId', opts.projectId);
+    if (opts?.limit !== undefined) qs.set('limit', String(opts.limit));
+    return req<TranscriptSearchResponse>('GET', `/api/chats/search?${qs.toString()}`);
+  },
+  usageAnalytics: (days = 30) =>
+    req<UsageAnalyticsResponse>('GET', `/api/analytics/usage?days=${days}`),
+  pushConfig: (endpoint?: string) =>
+    req<PushConfigResponse>(
+      'GET',
+      endpoint ? `/api/push/config?endpoint=${encodeURIComponent(endpoint)}` : '/api/push/config',
+    ),
+  pushSubscribe: (sub: PushSubscriptionInput) =>
+    req<{ ok: boolean }>('POST', '/api/push/subscribe', sub),
+  pushUnsubscribe: (endpoint: string) =>
+    req<{ ok: boolean }>('DELETE', `/api/push/subscribe?endpoint=${encodeURIComponent(endpoint)}`),
+  pushTest: () =>
+    req<{ ok: boolean; sent: number; failed: number; pruned: number }>('POST', '/api/push/test'),
   tree: (id: string, relativePath = '') =>
     req<TreeResponse>(
       'GET',

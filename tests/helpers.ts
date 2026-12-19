@@ -147,6 +147,9 @@ export function fakeKiroProcess(
     answerElicitation(...a: unknown[]) {
       log('answerElicitation', a);
     },
+    answerPermission(...a: unknown[]) {
+      log('answerPermission', a);
+    },
     async setMode(...a: unknown[]) {
       log('setMode', a);
     },

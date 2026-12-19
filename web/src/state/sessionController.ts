@@ -3,6 +3,7 @@ import type {
   CreateChatRequest,
   CreateProjectRequest,
   ModelsResponse,
+  PermissionMode,
   ProjectListResponse,
   ProjectSummary,
   MessageAttachment,
@@ -29,6 +30,8 @@ export interface SessionApi {
   reloadChat(id: string): Promise<ChatDetail>;
   branchChat(id: string, messageId: string): Promise<ChatDetail>;
   rewindChat(id: string, messageId: string): Promise<ChatDetail>;
+  revertCheckpoint?(id: string, messageId: string): Promise<ChatDetail>;
+  setPermissionMode?(id: string, mode: PermissionMode): Promise<{ ok: boolean; mode: PermissionMode }>;
   models(): Promise<ModelsResponse>;
   agents(): Promise<AgentsResponse>;
   listProjects(): Promise<ProjectListResponse>;
@@ -44,6 +47,7 @@ export interface ControlledSocket {
   prompt(content: PromptContentBlock[], attachments?: MessageAttachment[], retry?: boolean): boolean;
   steer(text: string, clientId: string): boolean;
   choice(toolCallId: string, answer: string): boolean;
+  permission?(requestId: string, optionId?: string, cancelled?: boolean): boolean;
   cancel(): void;
   setMode(modeId: string): void;
   setModel(modelId: string): void;
@@ -80,6 +84,7 @@ const ACTION_LABEL: Record<string, string> = {
   set_model: 'Model change',
   set_effort: 'Effort change',
   steer: 'Message',
+  permission: 'Permission decision',
   exec_command: 'Command',
 };
 
@@ -466,6 +471,43 @@ export class SessionController {
   /** Skips the show_choice call the turn is waiting on, so the turn carries on without an answer. */
   skipChoice(toolCallId: string): boolean {
     return this.socket?.choice(toolCallId, '') ?? false;
+  }
+
+  /** Answers a pending permission request. False when it could not be sent. */
+  answerPermission(requestId: string, optionId?: string, cancelled?: boolean): boolean {
+    return this.socket?.permission?.(requestId, optionId, cancelled) ?? false;
+  }
+
+  /** Updates the active chat's tool permission mode. */
+  async setPermissionMode(mode: PermissionMode): Promise<void> {
+    const id = this.state.activeId;
+    if (!id) return;
+    this.dropPrefetch(id);
+    this.state.setChatPermissionMode(id, mode);
+    try {
+      await this.api.setPermissionMode?.(id, mode);
+    } catch {
+      console.error('permission mode update failed');
+      this.refreshSessions();
+    }
+  }
+
+  /** Reverts the active chat to before a user message without sending a replacement prompt. */
+  async revertCheckpoint(messageId: string): Promise<boolean> {
+    const id = this.state.activeId;
+    if (!id || !this.api.revertCheckpoint) return false;
+    let detail: ChatDetail;
+    try {
+      detail = await this.api.revertCheckpoint(id, messageId);
+    } catch (err) {
+      this.cutFailed(id, "Couldn't revert to that checkpoint", err);
+      return false;
+    }
+    if (this.state.activeId !== id) return false;
+    this.state.loadDetail(detail);
+    this.socket?.reset(detail.head);
+    this.refreshSessions();
+    return true;
   }
 
   private deliverSteer(id: string, text: string): void {

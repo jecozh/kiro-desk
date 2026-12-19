@@ -2,15 +2,21 @@ import type { FastifyInstance } from 'fastify';
 import type {
   CreateChatRequest,
   CutChatRequest,
+  PermissionMode,
   PinChatRequest,
   PromptRequest,
   RenameChatRequest,
+  RevertCheckpointRequest,
   SetCwdRequest,
   SetModeRequest,
   SetEffortRequest,
   SetModelRequest,
+  SetPermissionModeRequest,
+  TranscriptSearchResponse,
 } from '@kiro-desk/shared';
 import type { SessionManager } from '../session/SessionManager.js';
+
+const PERMISSION_MODES = new Set<PermissionMode>(['auto', 'ask_shell', 'ask_all']);
 
 export function registerChatRoutes(
   app: FastifyInstance,
@@ -44,6 +50,20 @@ export function registerChatRoutes(
       return { error: (err as Error).message };
     }
   });
+
+  // Registered before /api/chats/:id so "search" is not matched as a chat id.
+  app.get<{ Querystring: { q?: string; projectId?: string; limit?: string } }>(
+    '/api/chats/search',
+    async (req) => {
+      const q = (req.query.q ?? '').trim();
+      const projectId = req.query.projectId?.trim() || undefined;
+      const parsedLimit = req.query.limit ? Number.parseInt(req.query.limit, 10) : undefined;
+      const limit = parsedLimit && Number.isFinite(parsedLimit) ? parsedLimit : undefined;
+      const hits = q ? await manager.searchTranscripts(q, projectId, limit) : [];
+      const response: TranscriptSearchResponse = { hits };
+      return response;
+    },
+  );
 
   app.get<{ Params: { id: string } }>('/api/chats/:id', async (req, reply) => {
     try {
@@ -146,6 +166,39 @@ export function registerChatRoutes(
       return { error: (err as Error).message };
     }
   });
+
+  // Reverts both conversation and files to before one prompt using kiro's checkpoint.
+  app.post<{ Params: { id: string }; Body: RevertCheckpointRequest }>('/api/chats/:id/revert', async (req, reply) => {
+    const messageId = req.body?.messageId;
+    if (typeof messageId !== 'string' || !messageId) {
+      reply.code(400);
+      return { error: 'messageId is required' };
+    }
+    try {
+      return await manager.revertCheckpoint(req.params.id, messageId);
+    } catch (err) {
+      reply.code(400);
+      return { error: (err as Error).message };
+    }
+  });
+
+  app.post<{ Params: { id: string }; Body: SetPermissionModeRequest }>(
+    '/api/chats/:id/permission-mode',
+    async (req, reply) => {
+      const mode = req.body?.mode;
+      if (typeof mode !== 'string' || !PERMISSION_MODES.has(mode as PermissionMode)) {
+        reply.code(400);
+        return { error: 'mode must be one of auto, ask_shell, ask_all' };
+      }
+      try {
+        manager.setPermissionMode(req.params.id, mode as PermissionMode);
+        return { ok: true, mode };
+      } catch (err) {
+        reply.code(404);
+        return { error: (err as Error).message };
+      }
+    },
+  );
 
   app.post<{ Params: { id: string }; Body: SetModeRequest }>(
     '/api/chats/:id/mode',

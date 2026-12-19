@@ -75,11 +75,15 @@ export class KiroProcess extends EventEmitter {
       this.emit('notification', n);
     });
 
-    // Every request from kiro gets an answer, or the turn waiting on it stalls. An
-    // elicitation is answered later, by whoever handles the 'elicitation' event.
+    // Every request from kiro gets an answer, or the turn waiting on it stalls. Permissions
+    // and elicitations are answered later when a listener handles them.
     this.client.on('serverRequest', (req: JsonRpcRequest) => {
       if (req.method === ACP_METHODS.requestPermission) {
-        this.client.respond(req.id, permissionOutcome(req.params as RequestPermissionParams | undefined));
+        if (this.listenerCount('permission') > 0) {
+          this.emit('permission', req.id, req.params as RequestPermissionParams | undefined);
+        } else {
+          this.client.respond(req.id, permissionOutcome(req.params as RequestPermissionParams | undefined));
+        }
         return;
       }
       if (req.method === ACP_METHODS.mcpElicitation && this.listenerCount('elicitation') > 0) {
@@ -174,6 +178,18 @@ export class KiroProcess extends EventEmitter {
   /** Answers an elicitation kiro forwarded from an MCP server. */
   answerElicitation(id: JsonRpcRequest['id'], result: ElicitationResult): void {
     this.client.respond(id, result);
+  }
+
+  /** Answers a session/request_permission held for the user. */
+  answerPermission(
+    id: JsonRpcRequest['id'],
+    outcome: { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' },
+  ): void {
+    this.client.respond(id, { outcome });
+  }
+
+  hasCheckpoints(): boolean {
+    return this.checkpoints;
   }
 
   setMode(sessionId: string, modeId: string): Promise<unknown> {

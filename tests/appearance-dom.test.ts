@@ -432,7 +432,7 @@ describe('Settings modal, General tab', () => {
   it('shows the Appearance card first, above the defaults', async () => {
     api.settings = () => new Promise(() => {});
     open();
-    assert.deepEqual(cards(), ['Appearance', 'Defaults for new chats']);
+    assert.deepEqual(cards(), ['Appearance', 'Defaults for new chats', 'Notifications']);
     assert.ok(modal().querySelector('[role="radiogroup"][aria-label="Theme"]'));
   });
 
@@ -442,7 +442,7 @@ describe('Settings modal, General tab', () => {
     const kids = [...modal().querySelector('.settings-stack')!.children].map((c) =>
       c.matches('section.settings-card') ? `card:${c.getAttribute('aria-label')}` : c.className,
     );
-    assert.deepEqual(kids, ['card:Appearance', 'card:Defaults for new chats', 'settings-note']);
+    assert.deepEqual(kids, ['card:Appearance', 'card:Defaults for new chats', 'settings-note', 'card:Notifications']);
     assert.match(modal().querySelector('.settings-stack > .settings-note')!.textContent!, /kiro.s own defaults/);
   });
 
@@ -451,7 +451,7 @@ describe('Settings modal, General tab', () => {
     open();
     await waitFor('the error', () => modal().querySelector('.settings-error') !== null);
     assert.equal(modal().querySelector('.settings-error')?.textContent, 'server down');
-    assert.deepEqual(cards(), ['Appearance', 'Defaults for new chats']);
+    assert.deepEqual(cards(), ['Appearance', 'Defaults for new chats', 'Notifications']);
 
     const wide = [...modal().querySelectorAll('[role="radiogroup"][aria-label="Chat width"] [role="radio"]')].find(
       (r) => r.textContent === 'Wide',

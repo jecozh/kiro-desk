@@ -44,6 +44,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        importScripts: ['/sw-push.js'],
         // Take control immediately and drop old precaches so a rebuilt app
         // doesn't serve a stale shell that points at now-404'd asset hashes.
         clientsClaim: true,

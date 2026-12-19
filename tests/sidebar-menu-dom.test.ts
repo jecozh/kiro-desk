@@ -287,7 +287,7 @@ describe('the settings dialog (rendered in a DOM)', () => {
       assert.deepEqual([...dialog().querySelectorAll('[role="tab"]')].map((t) => t.textContent), ['General', 'Tools', 'Account', 'About']);
       assert.deepEqual(
         [...dialog().querySelectorAll('.settings-item-name')].map((l) => l.textContent),
-        ['Theme', 'Chat width', 'Model', 'Effort', 'Agent'],
+        ['Theme', 'Chat width', 'Model', 'Effort', 'Agent', 'Push notifications'],
       );
       // Pick High in the effort menu.
       const effort = dialog().querySelector('[aria-label="Default effort"]') as HTMLElement;
