@@ -22,6 +22,12 @@
     "test": "npm run build:shared && node --import tsx --test 'tests/**/*.test.ts'",
     "e2e": "npm run build:shared && tsx tests/bridge-e2e.ts"
   },
+  "overrides": {
+    "glob": "^15.0.9",
+    "minimatch": "^11.0.19",
+    "serialize-javascript": "^7.1.5",
+    "katex": "^0.19.1"
+  },
   "devDependencies": {
     "concurrently": "^9.1.0",
     "esbuild": "0.25.0",
