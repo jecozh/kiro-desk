@@ -22,9 +22,3 @@ server/LICENSE
 .worktrees/
 app_docs/
 specs/
-scripts/install-hooks.sh
-scripts/pre-push
-scripts/run-evals.sh
-scripts/validate-agents.sh
-scripts/worktree-create.sh
-scripts/worktree-merge.sh

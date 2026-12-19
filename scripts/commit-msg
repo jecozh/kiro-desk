@@ -1,0 +1,29 @@
+#!/usr/bin/env node
+// commit-msg hook: enforces the Conventional Commits rules in AGENTS.md.
+// Install with: ./scripts/install-hooks.sh
+import { readFileSync } from 'node:fs'
+
+const TYPES = ['feat', 'fix', 'refactor', 'perf', 'style', 'docs', 'test', 'build', 'ci', 'chore', 'revert']
+const header = readFileSync(process.argv[2], 'utf8').split('\n')[0]
+
+if (/^(Merge |Revert "|fixup! |squash! )/.test(header)) process.exit(0)
+
+const m = /^([a-z]+)(?:\(([a-z0-9-]+)\))?(!)?: (.+)$/.exec(header)
+const errors = []
+if (!m) errors.push('header must look like `<type>(<scope>): <subject>`')
+else {
+  const [, type, , , subject] = m
+  if (!TYPES.includes(type)) errors.push(`type "${type}" must be one of: ${TYPES.join(', ')}`)
+  if (!/^[a-z0-9`]/.test(subject)) errors.push('subject must start lowercase')
+  if (subject.endsWith('.')) errors.push('subject must not end with a period')
+  if (/^(added|fixed|updated|removed|adds|fixes|updates|removes|adding|fixing|updating|removing)\b/i.test(subject))
+    errors.push('subject must be imperative present tense (add, not added)')
+}
+if (header.length > 72) errors.push(`header is ${header.length} characters, the limit is 72`)
+
+if (errors.length) {
+  console.error(`\x1b[31m✗ Invalid commit message:\x1b[0m ${header}`)
+  for (const e of errors) console.error(`  - ${e}`)
+  console.error('  Example: feat(web): add composer file mentions (see AGENTS.md)')
+  process.exit(1)
+}
