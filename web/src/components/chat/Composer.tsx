@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PromptContentBlock, UploadedFile } from '@kiro-desk/shared';
+import type { PermissionMode, PromptContentBlock, UploadedFile } from '@kiro-desk/shared';
 import { ATTACHMENTS_PREFIX } from '@kiro-desk/shared';
 import { useStore } from '../../state/store.js';
 import { sessionController } from '../../state/sessionController.js';
 import { api } from '../../api/rest.js';
 import type { ConnStatus } from '../../api/SessionSocket.js';
 import { PlusIcon, ArrowUpIcon, StopIcon, Spinner, FileIcon, CloseIcon } from '../common/icons.js';
+import { Dropdown } from '../common/Dropdown.js';
 import { AgentPicker, ModelPicker } from '../controls/Pickers.js';
 import { ContextRing } from '../observability/ContextRing.js';
 import { ChoicePanel } from './ChoicePanel.js';
+import { PermissionPanel } from './PermissionPanel.js';
 
 /** Image MIME types that can be inlined as ACP image content blocks. */
 const IMAGE_TYPES = new Set([
@@ -46,6 +48,9 @@ export function Composer({
   const currentModeId = useStore((s) => s.currentModeId);
   const currentModelId = useStore((s) => s.currentModelId);
   const currentEffort = useStore((s) => s.currentEffort);
+  const permissionMode = useStore(
+    (s) => s.chats.find((c) => c.chatId === s.activeId)?.permissionMode ?? 'auto',
+  );
   const choiceWaiting = useStore((s) => !!s.observability.waitingChoice);
   const running = turnStatus === 'running';
   const cancelling = turnStatus === 'cancelling';
@@ -237,6 +242,7 @@ export function Composer({
 
   return (
     <div className="composer">
+      <PermissionPanel />
       <ChoicePanel />
       {error && <div className="composer-error">{error}</div>}
       <div className="composer-box">
@@ -285,6 +291,18 @@ export function Composer({
           </button>
           <div className="composer-actions-right">
             <ContextRing />
+            {!draft && chatId && (
+              <Dropdown
+                ariaLabel="Tool permissions"
+                value={permissionMode}
+                onChange={(mode) => void sessionController.setPermissionMode(mode as PermissionMode)}
+                options={[
+                  { value: 'auto', label: 'Auto', hint: 'Allow tools' },
+                  { value: 'ask_shell', label: 'Ask shell', hint: 'Confirm commands' },
+                  { value: 'ask_all', label: 'Ask all', hint: 'Confirm every tool' },
+                ]}
+              />
+            )}
             <AgentPicker value={currentModeId} onChange={(id) => sessionController.changeAgent(id)} />
             <ModelPicker
               value={currentModelId}

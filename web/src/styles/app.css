@@ -2003,6 +2003,66 @@
   background: var(--n3);
 }
 
+/* Tool permission approval prompt, above the composer. */
+.permission-panel {
+  margin-bottom: 8px;
+  padding: 12px;
+  background: var(--n1);
+  border: 1px solid var(--n2);
+  border-radius: var(--r-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.permission-panel-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.permission-panel-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--aurora-orange);
+}
+.permission-panel-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.permission-panel-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.permission-panel-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--n6);
+  word-break: break-word;
+}
+.permission-panel-kind {
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: var(--n2);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--n5);
+}
+.permission-panel-sub {
+  font-size: 12px;
+  color: var(--n4);
+}
+.permission-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .widget-wrap {
   width: 100%;
   margin: 0;
@@ -4021,6 +4081,19 @@ a.btn-sm {
   margin: 0;
   padding: 16px;
   font-size: 13px;
+  color: var(--n4);
+}
+.push-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.push-status {
+  margin: 0;
+  padding: 0 16px 10px;
+  min-height: 20px;
+  line-height: 20px;
+  font-size: 12px;
   color: var(--n4);
 }
 .settings-item {

@@ -233,6 +233,9 @@ export class SessionSocket {
   choice(toolCallId: string, answer: string): boolean {
     return this.send({ type: 'choice', toolCallId, answer });
   }
+  permission(requestId: string, optionId?: string, cancelled?: boolean): boolean {
+    return this.send({ type: 'permission', requestId, optionId, cancelled });
+  }
   cancel(): void {
     this.send({ type: 'cancel' });
   }
