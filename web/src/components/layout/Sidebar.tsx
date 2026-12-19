@@ -527,6 +527,17 @@ export function Sidebar({
             Search
           </button>
           <Link
+            className={`snav-item${onExternal ? ' is-active' : ''}`}
+            to={EXTERNAL_PAGE}
+            aria-current={onExternal ? 'page' : undefined}
+            onClick={onOpenExternal}
+          >
+            <span className="sb-icon">
+              <InboxIcon size={16} />
+            </span>
+            External sessions
+          </Link>
+          <Link
             className={`snav-item${onActivity ? ' is-active' : ''}`}
             to={ACTIVITY_PAGE}
             aria-current={onActivity ? 'page' : undefined}
@@ -547,17 +558,6 @@ export function Sidebar({
               <ChartIcon size={16} />
             </span>
             Analytics
-          </Link>
-          <Link
-            className={`snav-item${onExternal ? ' is-active' : ''}`}
-            to={EXTERNAL_PAGE}
-            aria-current={onExternal ? 'page' : undefined}
-            onClick={onOpenExternal}
-          >
-            <span className="sb-icon">
-              <InboxIcon size={16} />
-            </span>
-            External sessions
           </Link>
         </nav>
 
