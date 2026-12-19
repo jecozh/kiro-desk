@@ -38,3 +38,9 @@ export const EXTERNAL_ROUTE = `${EXTERNAL}/:sessionId`;
 export function pathForExternal(id: string): string {
   return `${EXTERNAL}/${encodeURIComponent(id)}`;
 }
+
+/** Live and recent session status overview. */
+export const ACTIVITY_PAGE = '/activity';
+
+/** Usage and credit analytics dashboard. */
+export const ANALYTICS_PAGE = '/analytics';
