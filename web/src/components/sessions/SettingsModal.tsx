@@ -218,8 +218,27 @@ function browserSupportsPush(): boolean {
   );
 }
 
+async function existingRegistration(): Promise<ServiceWorkerRegistration | undefined> {
+  const sw = window.navigator.serviceWorker;
+  if (typeof sw.getRegistration === 'function') return sw.getRegistration();
+  return sw.ready;
+}
+
+async function ensureRegistration(): Promise<ServiceWorkerRegistration> {
+  const sw = window.navigator.serviceWorker;
+  if (typeof sw.getRegistration === 'function') {
+    const existing = await sw.getRegistration();
+    if (existing) return existing;
+    if (typeof sw.register === 'function') {
+      await sw.register('/sw-push.js');
+    }
+  }
+  return sw.ready;
+}
+
 function NotificationsCard() {
   const supportedInBrowser = browserSupportsPush();
+  const insecureContext = typeof window !== 'undefined' && window.isSecureContext === false;
   const [config, setConfig] = useState<PushConfigResponse | null>(null);
   const [endpoint, setEndpoint] = useState<string | null>(null);
   const [subscribed, setSubscribed] = useState(false);
@@ -232,8 +251,8 @@ function NotificationsCard() {
       let currentEndpoint: string | undefined;
       if (supportedInBrowser) {
         try {
-          const reg = await window.navigator.serviceWorker.ready;
-          const existing = await reg.pushManager.getSubscription();
+          const reg = await existingRegistration();
+          const existing = reg?.pushManager ? await reg.pushManager.getSubscription() : null;
           if (existing) currentEndpoint = existing.endpoint;
         } catch {
           /* ignore service worker readiness errors */
@@ -260,9 +279,9 @@ function NotificationsCard() {
     setBusy(true);
     setStatus(null);
     try {
-      const reg = await window.navigator.serviceWorker.ready;
       if (subscribed) {
-        const existing = await reg.pushManager.getSubscription();
+        const reg = await existingRegistration();
+        const existing = reg?.pushManager ? await reg.pushManager.getSubscription() : null;
         const target = existing?.endpoint ?? endpoint;
         if (target) await api.pushUnsubscribe(target);
         if (existing) await existing.unsubscribe();
@@ -275,6 +294,7 @@ function NotificationsCard() {
           setStatus('Permission was not granted.');
           return;
         }
+        const reg = await ensureRegistration();
         const existing = await reg.pushManager.getSubscription();
         const sub =
           existing ??
@@ -317,7 +337,9 @@ function NotificationsCard() {
 
   const canToggle = supportedInBrowser && Boolean(config?.supported);
   const hint = !supportedInBrowser
-    ? 'Not supported in this browser.'
+    ? insecureContext
+      ? 'Requires HTTPS or localhost for browser push notifications.'
+      : 'Not supported in this browser.'
     : config && !config.supported
       ? 'Not configured on this server.'
       : 'Alerts when a turn finishes, fails, or needs approval.';

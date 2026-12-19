@@ -3962,20 +3962,8 @@ a.websearch-row:hover {
   flex: 1;
   min-width: 0;
   padding: 20px 24px;
-}
-/* Every tab but General scrolls. General does not, so its menus are not cut off. */
-.settings-pane-tools,
-.settings-pane-account,
-.settings-pane-about {
   overflow-y: auto;
-}
-/* General stays unclipped at normal heights so its menus can extend past the dialog. In a
-   short viewport the dialog shrinks below its content, so the pane scrolls instead. */
-@media (max-height: 680px) {
-  .settings-pane-general {
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-  }
+  scrollbar-gutter: stable;
 }
 .setting-control {
   flex-shrink: 0;
@@ -4083,10 +4071,6 @@ a.websearch-row:hover {
   }
   .settings-pane {
     padding: 16px;
-  }
-  /* The tabs take a row, so General no longer fits: it scrolls like the other tabs. */
-  .settings-pane-general {
-    overflow-y: auto;
   }
 }
 
