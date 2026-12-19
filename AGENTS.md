@@ -54,15 +54,31 @@ npm run typecheck              # all workspaces
 - Commit only when asked. Push only when asked: each push is authorised once, not standing permission.
 - Keep each commit small and auditable: one reviewable idea that stands on its own. Split unrelated
   concerns even when they arrive together.
-- Work lands through a PR from a branch, not a push to `main`. Keep titles under 70 characters and put
-  the detail in the description: what changed, what was tested, anything left blocked.
+- **Branch names**: `<type>/<short-kebab-description>`, lowercase ASCII, English, at most ~5 words.
+  Types: `feat`, `fix`, `hotfix`, `refactor`, `perf`, `docs`, `test`, `chore`, `release`.
+  Good: `feat/composer-file-mentions`, `fix/settings-pane-scroll`. Bad: `Feature/User_Login`, `fix-bug`.
+  There is no `develop`; every branch starts from `main` and returns to it.
+- **Commit messages** follow Conventional Commits: `<type>(<scope>): <subject>`, plus an optional body
+  and footer. Types: `feat`, `fix`, `refactor`, `perf`, `style`, `docs`, `test`, `build`, `ci`,
+  `chore`, `revert`. Scope is optional and lowercase: `web`, `server`, `shared`, `deps`, `readme`.
+  Subject: imperative present tense (`add`, not `added`), lowercase after the colon, no trailing
+  period, under 72 characters. The body says what was wrong and why the change fixes it, wrapped at
+  ~90 columns. A breaking change adds `!` (`feat(api)!: ...`) and a `BREAKING CHANGE:` footer.
+  Good: `feat(web): add composer file mentions`, `docs(readme): add demo GIFs`.
+  Bad: `update code`, `fixed bug login.`, `feat: add login, fix footer, bump deps`.
+  `./scripts/install-hooks.sh` installs a `commit-msg` hook that rejects a malformed header.
+- Work lands through a PR from a branch, not a push to `main`. The PR title uses the same
+  `<type>(<scope>): <subject>` form, under 70 characters, and the description holds what changed, what
+  was tested, anything left blocked, and a screenshot or GIF for UI changes.
+- Merge with squash unless the commits are a deliberate stack. Delete the branch after merging.
+- Never `git push --force` to `main`; on your own branch use `--force-with-lease`. Rebase on `main`
+  before opening the PR. Never commit secrets, `.env`, `node_modules`, `dist`, or `.DS_Store`.
 - Group tightly coupled commits into one PR. A change and its tests, or a refactor and the note that
   explains it, review better together than apart; only genuinely independent work gets its own PR.
 - More than one PR means a stack, so the set merges together once review is done: `gh stack init
   <bottom..top>` adopts the branches, then `gh stack submit` registers the stack. Chaining `--base` by
   hand is not a stack - without submit there is nothing to merge as a unit, and `gh stack view` is how
   you check.
-- The body says what was wrong and why the change fixes it, wrapped at ~90 columns.
 
 ## Boundaries
 
