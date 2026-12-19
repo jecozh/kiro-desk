@@ -42,6 +42,7 @@ export interface GatewayChats {
   ): Promise<void>;
   steer(chatId: string, text: string, clientId?: string): Promise<void>;
   answerChoice(chatId: string, toolCallId: string, answer: string): void;
+  answerPermission(chatId: string, requestId: string, optionId?: string, cancelled?: boolean): boolean;
   cancel(chatId: string): void;
   setMode(chatId: string, modeId: string): Promise<void>;
   setModel(chatId: string, modelId: string): Promise<void>;
@@ -139,6 +140,16 @@ export function handleConnection(
         return ack('choice', () =>
           manager.answerChoice(chatId, String(msg.toolCallId ?? ''), String(msg.answer ?? '')),
         );
+      case 'permission':
+        return ack('permission', () => {
+          const ok = manager.answerPermission(
+            chatId,
+            String(msg.requestId ?? ''),
+            typeof msg.optionId === 'string' ? msg.optionId : undefined,
+            msg.cancelled === true,
+          );
+          if (!ok) throw new Error('That permission request is no longer waiting');
+        });
       case 'cancel':
         return ack('cancel', () => manager.cancel(chatId));
       case 'set_mode':

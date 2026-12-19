@@ -20,18 +20,26 @@ export class TurnState {
         break;
       case 'turn_ended':
       case 'turn_error':
-        this.snapshot = { ...s, turnStatus: 'idle', waitingChoice: undefined };
+        this.snapshot = { ...s, turnStatus: 'idle', waitingChoice: undefined, waitingPermission: undefined };
         break;
       case 'process_exited':
         // Nothing a dead process was doing is still in flight, compaction included: only a
         // completed/failed notification clears that, and while set it disables the composer.
-        this.snapshot = { ...s, turnStatus: 'idle', compacting: false, waitingChoice: undefined };
+        this.snapshot = { ...s, turnStatus: 'idle', compacting: false, waitingChoice: undefined, waitingPermission: undefined };
         break;
       case 'choice_waiting':
         this.snapshot = { ...s, waitingChoice: payload.toolCallId };
         break;
       case 'choice_settled':
         if (s.waitingChoice === payload.toolCallId) this.snapshot = { ...s, waitingChoice: undefined };
+        break;
+      case 'permission_waiting':
+        this.snapshot = { ...s, waitingPermission: payload.permission };
+        break;
+      case 'permission_settled':
+        if (s.waitingPermission?.requestId === payload.requestId) {
+          this.snapshot = { ...s, waitingPermission: undefined };
+        }
         break;
       case 'metadata':
         this.snapshot = {
