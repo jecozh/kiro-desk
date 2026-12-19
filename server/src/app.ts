@@ -18,6 +18,8 @@ import { registerSubagentRoutes } from './routes/subagents.js';
 import { registerWorkspaceRoutes } from './routes/workspace.js';
 import { registerUploadRoutes } from './routes/uploads.js';
 import { registerSettingsRoutes } from './routes/settings.js';
+import { registerPushRoutes } from './routes/push.js';
+import { registerAnalyticsRoutes } from './routes/analytics.js';
 import { configuredDefaultAgent } from './session/kiroTools.js';
 import { registerHealthRoute } from './routes/health.js';
 import { registerWsGateway } from './ws/gateway.js';
@@ -69,6 +71,8 @@ export async function buildApp(): Promise<KiroDeskApp> {
   registerSubagentRoutes(app, manager);
   registerWorkspaceRoutes(app, manager);
   registerUploadRoutes(app);
+  registerPushRoutes(app);
+  registerAnalyticsRoutes(app, manager);
   registerWsGateway(app, manager);
 
   // Serve the built web app in production (single origin, no CORS needed).

@@ -12,6 +12,7 @@ import type {
   SetEffortRequest,
   SetModelRequest,
   SetPermissionModeRequest,
+  TranscriptSearchResponse,
 } from '@kiro-desk/shared';
 import type { SessionManager } from '../session/SessionManager.js';
 
@@ -49,6 +50,20 @@ export function registerChatRoutes(
       return { error: (err as Error).message };
     }
   });
+
+  // Registered before /api/chats/:id so "search" is not matched as a chat id.
+  app.get<{ Querystring: { q?: string; projectId?: string; limit?: string } }>(
+    '/api/chats/search',
+    async (req) => {
+      const q = (req.query.q ?? '').trim();
+      const projectId = req.query.projectId?.trim() || undefined;
+      const parsedLimit = req.query.limit ? Number.parseInt(req.query.limit, 10) : undefined;
+      const limit = parsedLimit && Number.isFinite(parsedLimit) ? parsedLimit : undefined;
+      const hits = q ? await manager.searchTranscripts(q, projectId, limit) : [];
+      const response: TranscriptSearchResponse = { hits };
+      return response;
+    },
+  );
 
   app.get<{ Params: { id: string } }>('/api/chats/:id', async (req, reply) => {
     try {

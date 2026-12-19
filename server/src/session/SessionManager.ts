@@ -39,7 +39,9 @@ import {
   type TurnStats,
   type SubagentSummary,
   type TranscriptItem,
+  type TranscriptSearchHit,
   type TurnEnding,
+  type UsageAnalyticsResponse,
   resolveSessionTitle,
   sanitizeTitle,
 } from '@kiro-desk/shared';
@@ -82,6 +84,16 @@ import {
 } from './externalSessions.js';
 import { ChatStore, type ChatRow } from './chatStore.js';
 import { ProjectStore } from './projectStore.js';
+import { hasSubscriptions, sendPushNotification } from '../util/webPush.js';
+import {
+  indexChatTranscript,
+  removeChatFromSearch,
+  searchTranscripts as searchTranscriptIndex,
+} from './transcriptSearch.js';
+import {
+  getUsageAnalytics as queryUsageAnalytics,
+  recordTurnUsage,
+} from './usageAnalytics.js';
 
 // Resolves a cwd to an absolute path, creating it if missing. Confined to
 // config.fileRoot, which the file endpoints are also scoped to.
@@ -760,6 +772,8 @@ export class SessionManager {
       }
       s.choice = { toolCallId, requestId: id, proc };
       s.record({ kind: 'choice_waiting', toolCallId });
+      const choiceChatId = this.store.chatIdForSession(s.sessionId);
+      if (choiceChatId) this.notifyPush(choiceChatId, 'Waiting for your choice', `choice-${choiceChatId}`);
     });
     proc.on('permission', (rpcId: JsonRpcId, params: RequestPermissionParams | undefined) => {
       if (s.proc !== proc || s.cancelRequested) {
@@ -784,6 +798,9 @@ export class SessionManager {
       };
       s.pendingPermission = { rpcId, proc, permission };
       s.record({ kind: 'permission_waiting', permission });
+      if (chatId) {
+        this.notifyPush(chatId, `Permission needed: ${permission.title}`, `perm-${chatId}`);
+      }
     });
     proc.on('exit', (code: number | null, signal: string | null) => {
       if (s.proc !== proc) return;
@@ -1161,6 +1178,23 @@ export class SessionManager {
         const stats = s.turnStats;
         s.turnStats = undefined;
         s.record({ kind: 'turn_ended', stopReason: res.stopReason, ...(stats ? { stats } : {}) });
+        try {
+          recordTurnUsage({
+            chatId,
+            projectId: this.store.get(chatId)?.projectId ?? undefined,
+            modelId: s.modelId,
+            credits: stats?.credits,
+            elapsedMs: stats?.elapsedMs,
+          });
+        } catch (err) {
+          this.log.warn({ err, chatId }, 'could not record turn usage');
+        }
+        this.notifyPush(
+          chatId,
+          res.stopReason === 'cancelled' ? 'Turn stopped' : 'Turn finished',
+          `turn-${chatId}`,
+        );
+        this.reindexChat(chatId, s.sessionId);
       })
       .catch(async (err: Error) => {
         if (s.lastTurn) s.lastTurn.failed = true;
@@ -1185,6 +1219,7 @@ export class SessionManager {
             : err.message;
         this.saveEnding(chatId, s.recorder.finish({ kind: 'failed', message }));
         s.record({ kind: 'turn_error', message });
+        this.notifyPush(chatId, 'Turn failed', `error-${chatId}`);
       })
       .finally(() => {
         s.cancelRequested = false;
@@ -1742,6 +1777,11 @@ export class SessionManager {
       s.running = false;
     }
     this.store.remove(chatId);
+    try {
+      removeChatFromSearch(chatId);
+    } catch {
+      // Non-fatal if search index cleanup fails.
+    }
     await removeChatDir(chatId);
     if (!sessionId) return;
     this.evict(sessionId);
@@ -1755,6 +1795,52 @@ export class SessionManager {
     });
     // kiro-cli's wrapped child can flush just after our delete; sweep once more.
     setTimeout(() => void deletePersistedSession(sessionId).catch(() => {}), 2500).unref?.();
+  }
+
+  /** Searches transcripts across chats using the SQLite FTS5 index. */
+  async searchTranscripts(
+    query: string,
+    projectId?: string,
+    limit?: number,
+  ): Promise<TranscriptSearchHit[]> {
+    const chats = await this.listChats();
+    return searchTranscriptIndex(query, {
+      chats,
+      projectId,
+      limit,
+      hydrate: async (chatId) => {
+        const sid = this.store.sessionIdForChat(chatId);
+        return sid ? this.hydrate(chatId, sid) : [];
+      },
+    });
+  }
+
+  /** Aggregated credit and turn analytics over the last `days` calendar days. */
+  getUsageAnalytics(days = 30): UsageAnalyticsResponse {
+    return queryUsageAnalytics(days, this.projects.all());
+  }
+
+  private notifyPush(chatId: string, body: string, tag?: string): void {
+    try {
+      if (!hasSubscriptions()) return;
+      const chat = this.store.get(chatId);
+      const s = chat?.sessionId ? this.sessions.get(chat.sessionId) : undefined;
+      const title = chat
+        ? this.titleOf(chat, {
+            kiroTitle: s?.title,
+            cwd: s?.cwd ?? chat.cwd ?? config.defaultCwd,
+          })
+        : 'Kiro Desk';
+      void sendPushNotification({ title, body, tag, url: `/chats/${chatId}` });
+    } catch {
+      // Never let push notification errors disrupt session flow.
+    }
+  }
+
+  private reindexChat(chatId: string, sessionId: string): void {
+    void this.hydrate(chatId, sessionId)
+      .then((items) => indexChatTranscript(chatId, items))
+      .catch(() => {});
   }
 
   disposeAll(): void {
