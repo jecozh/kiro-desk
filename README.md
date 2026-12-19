@@ -13,17 +13,52 @@
 
 A web workspace for [`kiro-cli`](https://kiro.dev) over its Agent Client Protocol (ACP). Start a long Kiro task and it keeps running server-side; on reconnect, the client replays exactly what it missed.
 
-## Features
+<p align="center">
+<img src="assets/demo.webp" alt="Kiro Desk demo" width="100%"/>
+</p>
 
-- **Chats**: search, rename, pin, group by date, edit, and branch conversations. Idle sessions go dormant and resume on demand.
-- **Projects**: group chats by folder inside `fileRoot`. Start a new chat in a recent project, add a folder, or use an empty Scratch workspace. Deleting a project keeps its chats (moving them to Scratch) and never touches your files.
-- **External sessions**: browse and read sessions started in the terminal or Kiro IDE, and continue one in Kiro Desk when kiro allows it. Deleting an adopted chat leaves the original session intact in kiro.
-- **Conversation actions & export**: copy messages, branch from any turn, and export full conversations as Markdown.
-- **Model, effort, and agent**: select per chat, with titles from kiro and live context usage and credits.
-- **Rich rendering**: Markdown, LaTeX, Mermaid diagrams, syntax-highlighted code blocks, tool-call summaries, a workspace file browser, subagent transcripts, inline interactive widgets (`show_widget`), and option prompts (`show_choice`).
-- **Settings**: manage kiro defaults, MCP servers, skills, and logged-in devices.
-- **Appearance**: light, dark, or system theme and standard or wide chat column, saved in the browser.
-- **PWA**: installable to desktop or home screen.
+## Why Kiro Desk
+
+- **Never lose a long task.** Close the tab, lose Wi-Fi, switch devices. The task keeps running on the server and the client replays what it missed.
+- **Use Kiro from anywhere.** Phone, tablet, or another laptop, installed as a PWA.
+- **See what the agent is doing.** Tool calls, subagents, diagrams, and files render live.
+
+## Feature tour
+
+### Long tasks survive disconnects
+Start a prompt, close the tab mid-turn, reopen: the transcript catches up exactly where it left off.
+
+<p align="center"><img src="assets/gifs/reconnect.gif" alt="Disconnect and replay" width="85%"/></p>
+
+### Chats, projects, and external sessions
+Search, rename, pin, and group by date. Branch from any turn, edit a message, or export as Markdown. Group chats by project folder, and continue sessions started in the terminal or Kiro IDE.
+
+<p align="center"><img src="assets/gifs/chats.gif" alt="Chat management and branching" width="85%"/></p>
+
+### Rich rendering
+Markdown, LaTeX, Mermaid diagrams, syntax-highlighted code, tool-call summaries, subagent transcripts, inline interactive widgets (`show_widget`), and option prompts (`show_choice`).
+
+<p align="center"><img src="assets/gifs/rendering.gif" alt="Rich rendering and widgets" width="85%"/></p>
+
+### Model, effort, and agent per chat
+Pick them per chat and watch live context usage and credits.
+
+<p align="center"><img src="assets/gifs/model-picker.gif" alt="Model, effort and agent picker" width="85%"/></p>
+
+### Settings, themes, and PWA
+Manage kiro defaults, MCP servers, skills, and signed-in devices. Light, dark, or system theme, standard or wide column. Installable on desktop and home screen.
+
+<p align="center"><img src="assets/gifs/settings.gif" alt="Settings and themes" width="85%"/></p>
+
+## Quick start
+
+```bash
+git clone https://github.com/luandnh/kiro-desk.git
+cd kiro-desk && npm install && npm run build
+npm start    # prints an access token and the URL to open
+```
+
+Needs Node 24+ and [`kiro-cli`](https://kiro.dev) 3.x, installed and logged in. Details below.
 
 ## Install & Run
 

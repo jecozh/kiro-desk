@@ -13,17 +13,52 @@
 
 Giao diện web workspace cho [`kiro-cli`](https://kiro.dev) thông qua Agent Client Protocol (ACP). Tác vụ dài chạy liên tục phía server; khi kết nối lại, client tự động replay chính xác phần bị lỡ.
 
-## Tính năng
+<p align="center">
+<img src="assets/demo.webp" alt="Kiro Desk demo" width="100%"/>
+</p>
 
-- **Chats**: tìm kiếm, đổi tên, ghim, nhóm theo ngày, chỉnh sửa và branch cuộc trò chuyện. Session rảnh tự chuyển dormant và resume khi cần.
-- **Projects**: nhóm chat theo thư mục nằm trong `fileRoot`. Tạo chat mới trong project gần đây, thêm thư mục hoặc dùng Scratch workspace trống. Xóa project vẫn giữ nguyên chat (chuyển về Scratch) và không chạm tới file trên đĩa.
-- **External sessions**: duyệt và đọc các session tạo từ terminal hoặc Kiro IDE, và tiếp tục ngay trong Kiro Desk khi kiro cho phép. Xóa chat đã adopt không xóa session gốc trong kiro.
-- **Thao tác hội thoại & export**: sao chép tin nhắn, branch từ bất kỳ lượt nào và xuất hội thoại sang Markdown.
-- **Model, effort và agent**: tùy chỉnh cho từng chat, hiển thị tiêu đề từ kiro, context usage và credits trực tiếp.
-- **Hiển thị phong phú**: Markdown, LaTeX, sơ đồ Mermaid, code highlight, tóm tắt tool call, trình duyệt file workspace, transcript của subagent, widget tương tác inline (`show_widget`) và lựa chọn nhanh (`show_choice`).
-- **Settings**: quản lý cấu hình mặc định của kiro, MCP servers, skills và các thiết bị đã đăng nhập.
-- **Giao diện**: chế độ sáng, tối hoặc theo hệ thống, độ rộng cột chat tiêu chuẩn hoặc rộng, lưu trên trình duyệt.
-- **PWA**: có thể cài đặt lên desktop hoặc màn hình chính.
+## Vì sao chọn Kiro Desk
+
+- **Không mất tác vụ dài.** Đóng tab, mất Wi-Fi hay đổi thiết bị đều không sao. Tác vụ vẫn chạy trên server và client replay phần bị lỡ.
+- **Dùng Kiro ở mọi nơi.** Điện thoại, máy tính bảng hay laptop khác, cài như một PWA.
+- **Thấy agent đang làm gì.** Tool call, subagent, sơ đồ và file hiển thị trực tiếp.
+
+## Tính năng nổi bật
+
+### Tác vụ dài không bị gián đoạn khi mất kết nối
+Gửi prompt, đóng tab giữa chừng, mở lại: transcript bắt kịp đúng chỗ đang dở.
+
+<p align="center"><img src="assets/gifs/reconnect.gif" alt="Mất kết nối và replay" width="85%"/></p>
+
+### Chats, projects và external sessions
+Tìm kiếm, đổi tên, ghim, nhóm theo ngày. Branch từ bất kỳ lượt nào, sửa tin nhắn hoặc xuất sang Markdown. Nhóm chat theo thư mục project và tiếp tục các session tạo từ terminal hoặc Kiro IDE.
+
+<p align="center"><img src="assets/gifs/chats.gif" alt="Quản lý chat" width="85%"/></p>
+
+### Hiển thị phong phú
+Markdown, LaTeX, sơ đồ Mermaid, code highlight, tóm tắt tool call, transcript subagent, widget tương tác inline (`show_widget`) và lựa chọn nhanh (`show_choice`).
+
+<p align="center"><img src="assets/gifs/rendering.gif" alt="Hiển thị phong phú" width="85%"/></p>
+
+### Model, effort và agent cho từng chat
+Chọn riêng cho mỗi chat, theo dõi context usage và credits trực tiếp.
+
+<p align="center"><img src="assets/gifs/model-picker.gif" alt="Chọn model, effort và agent" width="85%"/></p>
+
+### Settings, giao diện và PWA
+Quản lý mặc định của kiro, MCP servers, skills và thiết bị đã đăng nhập. Chế độ sáng, tối hoặc theo hệ thống, cột chat tiêu chuẩn hoặc rộng. Cài được lên desktop và màn hình chính.
+
+<p align="center"><img src="assets/gifs/settings.gif" alt="Settings và giao diện" width="85%"/></p>
+
+## Bắt đầu nhanh
+
+```bash
+git clone https://github.com/luandnh/kiro-desk.git
+cd kiro-desk && npm install && npm run build
+npm start    # in ra access token và URL truy cập
+```
+
+Cần Node 24+ và [`kiro-cli`](https://kiro.dev) 3.x đã cài và đăng nhập. Chi tiết bên dưới.
 
 ## Cài đặt & Chạy
 
