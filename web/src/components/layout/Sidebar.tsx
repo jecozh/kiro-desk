@@ -1,0 +1,636 @@
+import { Link, useMatch } from 'react-router';
+import { CHATS_PAGE, EXTERNAL_PAGE, pathForChat } from '../../util/route.js';
+import { groupByDate } from '../../util/chatGroups.js';
+import { EXTERNAL_BADGE, externalDeleteWording } from '../../util/continueSession.js';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ChatSummary, ProjectSummary } from '@kiro-desk/shared';
+import {
+  CalendarIcon,
+  ChevronIcon,
+  FolderIcon,
+  GearIcon,
+  InboxIcon,
+  MoreIcon,
+  PlusIcon,
+  SearchIcon,
+  Spinner,
+} from '../common/icons.js';
+import { PopoverMenu } from '../common/PopoverMenu.js';
+import { ThemeToggleButton } from '../controls/AppearanceControls.js';
+import { SearchModal } from '../sessions/SearchModal.js';
+import { ProjectSheet } from '../sessions/ProjectSheet.js';
+import { SettingsModal } from '../sessions/SettingsModal.js';
+import { ConfirmDialog } from '../common/ConfirmDialog.js';
+import { useFadingScrollbar } from '../common/useFadingScrollbar.js';
+
+interface Props {
+  sessions: ChatSummary[];
+  activeId: string | null;
+  /** Session currently being fetched after a click, for a small inline spinner
+   *  while a slow transcript hydrates. */
+  loadingId: string | null;
+  /** Fired on a plain left click, just before the router navigates. */
+  onOpen: (id: string) => void;
+  /** The pointer or focus reached a row, so its chat is likely to be opened next. */
+  onPrefetch: (id: string) => void;
+  onNew: () => void;
+  /** Fired when the link to the chats page is followed. */
+  onViewAll: () => void;
+  /** Fired when the link to the external sessions page is followed. */
+  onOpenExternal?: () => void;
+  onDelete: (id: string) => void;
+  onRename: (id: string, title: string) => void;
+  onPin: (id: string, pinned: boolean) => void;
+  onLock: () => void;
+  /** Folders remembered as projects, most recently used first. */
+  projects?: ProjectSummary[];
+  /** The plus on a project's header: open a draft in it. */
+  onNewInProject?: (projectId: string) => void;
+  /** A project was saved from the Add project sheet. */
+  onProjectAdded?: (project: ProjectSummary) => void;
+  /** Reject with the server's reason; the sidebar shows it. */
+  onRenameProject?: (projectId: string, name: string) => Promise<void>;
+  onDeleteProject?: (projectId: string) => Promise<void>;
+}
+
+/** Key of a project's fold state in `collapsed`. */
+const projectKey = (id: string) => `project:${id}`;
+
+/** Whether to group by date is a choice for this browser, so it lives in localStorage. */
+const GROUPED_KEY = 'kiro-desk.groupChatsByDate';
+
+/** Unpinned chats listed in the sidebar; the rest are on the chats page. */
+export const SIDEBAR_CHATS = 30;
+
+/** How long the pointer rests on a row before its chat is prefetched, so moving the
+ *  pointer across the list does not fetch every chat it passes. */
+const PREFETCH_HOVER_MS = 80;
+
+function loadGrouped(): boolean {
+  try {
+    return localStorage.getItem(GROUPED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveGrouped(on: boolean): void {
+  try {
+    localStorage.setItem(GROUPED_KEY, on ? '1' : '0');
+  } catch {
+    // storage is blocked; the choice lasts until the page reloads
+  }
+}
+
+/** Session list: left of the chat on desktop, the home screen on mobile. */
+export function Sidebar({
+  sessions,
+  activeId,
+  loadingId,
+  onOpen,
+  onPrefetch,
+  onNew,
+  onViewAll,
+  onOpenExternal,
+  onDelete,
+  onRename,
+  onPin,
+  onLock,
+  projects = [],
+  onNewInProject,
+  onProjectAdded,
+  onRenameProject,
+  onDeleteProject,
+}: Props) {
+  // The page and every session under it.
+  const onExternal = useMatch({ path: EXTERNAL_PAGE, end: false }) !== null;
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [menuId, setMenuId] = useState<string | null>(null);
+  /** The row's ⋮ button, which the portaled menu measures itself against. */
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [grouped, setGrouped] = useState(loadGrouped);
+  const [addingProject, setAddingProject] = useState(false);
+  const [projectMenu, setProjectMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
+  const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
+  const [projectDraft, setProjectDraft] = useState('');
+  const [confirmingProjectId, setConfirmingProjectId] = useState<string | null>(null);
+  /** Why the last rename or delete of a project failed. */
+  const [projectError, setProjectError] = useState<string | null>(null);
+  const { scrolled, onScroll: onListScroll } = useFadingScrollbar();
+  /** Labels of the sections the user folded away, for this page load. */
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+
+  // PopoverMenu owns its own dismissal, so there is no blanket document listener
+  // here: one would race the menu items, closing the menu before a click landed.
+  const closeRowMenu = useCallback(() => {
+    setMenuId(null);
+    setMenuAnchor(null);
+  }, []);
+  const closeProjectMenu = useCallback(() => setProjectMenu(null), []);
+
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    },
+    [],
+  );
+  const cancelHoverPrefetch = () => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+  };
+  const hoverPrefetch = (id: string) => {
+    cancelHoverPrefetch();
+    hoverTimer.current = setTimeout(() => onPrefetch(id), PREFETCH_HOVER_MS);
+  };
+
+  const commitRename = (id: string) => {
+    const t = draft.trim();
+    if (t) onRename(id, t);
+    setRenamingId(null);
+  };
+
+  // A chat whose project is gone (or not loaded yet) is listed with Scratch, like the server does.
+  const known = new Set(projects.map((p) => p.projectId));
+  const inProject = (s: ChatSummary) => !!s.projectId && known.has(s.projectId);
+  // Pinned chats stay in the one Pinned list at the top, whichever project they belong to.
+  const pinned = sessions.filter((s) => s.pinned);
+  // The open chat stays listed even when it is older than the ones shown.
+  const recentOf = (list: ChatSummary[]) =>
+    list.filter((s) => !s.pinned).filter((s, i) => i < SIDEBAR_CHATS || s.chatId === activeId);
+  const unpinned = recentOf(sessions.filter((s) => !inProject(s)));
+  const hasProjects = projects.length > 0;
+  const activeChat = sessions.find((s) => s.chatId === activeId);
+  const activeKey = activeChat && inProject(activeChat) ? projectKey(activeChat.projectId!) : null;
+
+  // Opening a chat from elsewhere (search, a link) unfolds the project it is in.
+  useEffect(() => {
+    if (!activeKey) return;
+    setCollapsed((c) => {
+      if (!c.has(activeKey)) return c;
+      const next = new Set(c);
+      next.delete(activeKey);
+      return next;
+    });
+  }, [activeId, activeKey]);
+  const viewAll = sessions.length > 0 && (
+    <Link className="sidebar-viewall" to={CHATS_PAGE} onClick={onViewAll}>
+      View all
+    </Link>
+  );
+
+  const toggleGrouped = () => {
+    saveGrouped(!grouped);
+    setGrouped(!grouped);
+  };
+
+  const toggleCollapsed = (key: string) =>
+    setCollapsed((c) => {
+      const next = new Set(c);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  const groupButton = (
+    <button
+      className={`iconbtn sidebar-section-btn sidebar-group-btn${grouped ? ' is-on' : ''}`}
+      aria-label="Group chats by date"
+      aria-pressed={grouped}
+      title={grouped ? 'Stop grouping by date' : 'Group by date'}
+      onClick={toggleGrouped}
+    >
+      <CalendarIcon size={15} />
+    </button>
+  );
+
+  const sectionHead = (label: string, action?: React.ReactNode, open?: boolean, key = label) => (
+    <div className="sidebar-section-head">
+      {open === undefined ? (
+        <span className="sidebar-section-title">{label}</span>
+      ) : (
+        <button className="sidebar-section-toggle" aria-expanded={open} onClick={() => toggleCollapsed(key)}>
+          <span className="sidebar-section-title">{label}</span>
+          <ChevronIcon size={12} className={`sidebar-section-chevron${open ? '' : ' is-closed'}`} />
+        </button>
+      )}
+      {action}
+    </div>
+  );
+
+  /** `scope` keeps the fold state of a date group apart from the same label elsewhere. */
+  const section = (label: string, chats: ChatSummary[], action?: React.ReactNode, scope = '') => {
+    const key = scope + label;
+    const open = !collapsed.has(key);
+    return (
+      <section key={key} className="sidebar-section" aria-label={label}>
+        {sectionHead(label, action, open, key)}
+        {open && <div className="sidebar-list">{chats.map(renderRow)}</div>}
+      </section>
+    );
+  };
+
+  const commitProjectRename = async (id: string) => {
+    const name = projectDraft.trim();
+    setRenamingProjectId(null);
+    if (!name || name === projects.find((p) => p.projectId === id)?.name) return;
+    try {
+      setProjectError(null);
+      await onRenameProject?.(id, name);
+    } catch (err) {
+      setProjectError((err as Error).message);
+    }
+  };
+
+  const removeProject = async (id: string) => {
+    setConfirmingProjectId(null);
+    try {
+      setProjectError(null);
+      await onDeleteProject?.(id);
+    } catch (err) {
+      setProjectError((err as Error).message);
+    }
+  };
+
+  const projectSection = (p: ProjectSummary) => {
+    const key = projectKey(p.projectId);
+    const open = !collapsed.has(key);
+    const all = sessions.filter((s) => s.projectId === p.projectId);
+    const rest = all.filter((s) => !s.pinned);
+    const shown = recentOf(all);
+    const renaming = renamingProjectId === p.projectId;
+    const menuOpen = projectMenu?.id === p.projectId;
+    return (
+      <section key={key} className="sidebar-section sproj" aria-label={p.name}>
+        <div className={`sproj-head${menuOpen ? ' is-menu-open' : ''}`}>
+          {renaming ? (
+            <input
+              className="sproj-rename"
+              autoFocus
+              aria-label="Project name"
+              onFocus={(e) => e.currentTarget.select()}
+              value={projectDraft}
+              onChange={(e) => setProjectDraft(e.target.value)}
+              onBlur={() => void commitProjectRename(p.projectId)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void commitProjectRename(p.projectId);
+                if (e.key === 'Escape') setRenamingProjectId(null);
+              }}
+            />
+          ) : (
+            <button
+              className="sproj-toggle"
+              aria-expanded={open}
+              title={p.cwd}
+              onClick={() => toggleCollapsed(key)}
+            >
+              <FolderIcon size={15} className="sproj-icon" />
+              <span className="sproj-name">{p.name}</span>
+              <span className="sproj-count">{rest.length}</span>
+              <ChevronIcon size={12} className={`sidebar-section-chevron${open ? '' : ' is-closed'}`} />
+            </button>
+          )}
+          <div className="sproj-actions">
+            <button
+              className="iconbtn sproj-btn"
+              aria-label={`New chat in ${p.name}`}
+              title="New chat in this project"
+              onClick={() => onNewInProject?.(p.projectId)}
+            >
+              <PlusIcon size={15} />
+            </button>
+            <button
+              className="iconbtn sproj-btn"
+              aria-label="Project actions"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={(e) => {
+                const anchor = e.currentTarget;
+                setProjectMenu(menuOpen ? null : { id: p.projectId, anchor });
+              }}
+            >
+              <MoreIcon size={16} />
+            </button>
+          </div>
+          {projectMenu && menuOpen && (
+            <PopoverMenu anchor={projectMenu.anchor} onClose={closeProjectMenu}>
+              <button
+                role="menuitem"
+                className="menu-item"
+                onClick={() => {
+                  closeProjectMenu();
+                  setProjectDraft(p.name);
+                  setRenamingProjectId(p.projectId);
+                }}
+              >
+                Rename
+              </button>
+              <button
+                role="menuitem"
+                className="menu-item menu-item-danger"
+                onClick={() => {
+                  closeProjectMenu();
+                  setConfirmingProjectId(p.projectId);
+                }}
+              >
+                Delete project
+              </button>
+            </PopoverMenu>
+          )}
+        </div>
+        {open &&
+          (shown.length === 0 ? (
+            <p className="sproj-empty">{all.length === 0 ? 'No chats yet' : 'Chats are pinned above'}</p>
+          ) : grouped ? (
+            groupByDate(shown).map((g) => section(g.label, g.chats, undefined, `${key}:`))
+          ) : (
+            <div className="sidebar-list">{shown.map(renderRow)}</div>
+          ))}
+      </section>
+    );
+  };
+
+  const emptyChats = (
+    <div className="sidebar-list">
+      <p className="sidebar-empty">No sessions yet. Start one and it keeps running while you're away.</p>
+    </div>
+  );
+
+  /** Chats outside any project. With no projects it is the plain list the sidebar always had. */
+  const scratchSection = () => {
+    if (sessions.length === 0) {
+      return (
+        <>
+          {sectionHead(hasProjects ? 'Scratch' : 'Chats', hasProjects ? undefined : groupButton)}
+          {emptyChats}
+        </>
+      );
+    }
+    if (unpinned.length === 0) return null;
+    if (!grouped) return section(hasProjects ? 'Scratch' : 'Chats', unpinned, hasProjects ? undefined : groupButton);
+    return (
+      <>
+        {hasProjects && sectionHead('Scratch')}
+        {groupByDate(unpinned).map((g, i) =>
+          section(g.label, g.chats, i === 0 && !hasProjects ? groupButton : undefined, 'scratch:'),
+        )}
+      </>
+    );
+  };
+
+  const renderRow = (s: ChatSummary) => (
+    <div
+      key={s.chatId}
+      className={`srow ${s.chatId === activeId ? 'is-active' : ''} ${
+        menuId === s.chatId ? 'is-menu-open' : ''
+      }`}
+    >
+      {renamingId === s.chatId ? (
+        <input
+          className="srow-rename"
+          autoFocus
+          // Start with the name selected, so typing replaces it.
+          onFocus={(e) => e.currentTarget.select()}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => commitRename(s.chatId)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commitRename(s.chatId);
+            if (e.key === 'Escape') setRenamingId(null);
+          }}
+          onClick={(e) => e.stopPropagation()}
+        />
+      ) : (
+        <Link
+          className="srow-open"
+          to={pathForChat(s.chatId)}
+          onPointerEnter={(e) => {
+            if (e.pointerType === 'mouse') hoverPrefetch(s.chatId);
+          }}
+          onPointerLeave={cancelHoverPrefetch}
+          onPointerDown={() => onPrefetch(s.chatId)}
+          onFocus={() => onPrefetch(s.chatId)}
+          onClick={(e) => {
+            // A modified click opens a new tab; don't mark this one loading.
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            onOpen(s.chatId);
+          }}
+        >
+          {s.source === 'external' && loadingId !== s.chatId ? (
+            <span className="sb-icon srow-ext" role="img" aria-label={EXTERNAL_BADGE} title={EXTERNAL_BADGE}>
+              <InboxIcon size={14} />
+            </span>
+          ) : (
+            <span className="sb-icon">
+              {loadingId === s.chatId ? (
+                <Spinner size={12} className="srow-spinner" />
+              ) : (
+                <span className="srow-dot" />
+              )}
+            </span>
+          )}
+          <span className="srow-title" title={s.title}>
+            {s.title}
+          </span>
+        </Link>
+      )}
+
+      <div className="srow-menu">
+        <button
+          className="iconbtn srow-menu-btn"
+          aria-label="Session actions"
+          aria-haspopup="menu"
+          aria-expanded={menuId === s.chatId}
+          onClick={(e) => {
+            e.stopPropagation();
+            const open = menuId === s.chatId;
+            setMenuAnchor(open ? null : e.currentTarget);
+            setMenuId(open ? null : s.chatId);
+          }}
+        >
+          <MoreIcon size={16} />
+        </button>
+        {menuId === s.chatId && (
+          <PopoverMenu anchor={menuAnchor} onClose={closeRowMenu}>
+            <button
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                closeRowMenu();
+                onPin(s.chatId, !s.pinned);
+              }}
+            >
+              {s.pinned ? 'Unpin' : 'Pin'}
+            </button>
+            <button
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                setDraft(s.title);
+                setRenamingId(s.chatId);
+                closeRowMenu();
+              }}
+            >
+              Rename
+            </button>
+            <button
+              role="menuitem"
+              className="menu-item menu-item-danger"
+              onClick={() => {
+                closeRowMenu();
+                setConfirmingId(s.chatId);
+              }}
+            >
+              Delete
+            </button>
+          </PopoverMenu>
+        )}
+      </div>
+    </div>
+  );
+
+  const confirmingProject = projects.find((p) => p.projectId === confirmingProjectId);
+  const confirmingChat = sessions.find((c) => c.chatId === confirmingId);
+  const confirmingWording = confirmingChat ? externalDeleteWording([confirmingChat]) : null;
+  const confirmingProjectChats = sessions.filter((s) => s.projectId === confirmingProjectId).length;
+
+  return (
+    <aside className="sidebar">
+      <header className={`sidebar-head${scrolled ? ' is-scrolled' : ''}`}>
+        <span className="brand">
+          <img className="brand-logo" src="/logo.svg" alt="" />
+          <span className="wordmark">Kiro Desk</span>
+        </span>
+      </header>
+
+      <div className="sidebar-scroll fade-scroll" onScroll={onListScroll}>
+        <nav className="sidebar-nav" aria-label="Kiro Desk">
+          <button className="snav-item" onClick={onNew}>
+            <span className="sb-icon">
+              <PlusIcon size={16} />
+            </span>
+            New
+          </button>
+          <button className="snav-item" onClick={() => setSearchOpen(true)}>
+            <span className="sb-icon">
+              <SearchIcon size={16} />
+            </span>
+            Search
+          </button>
+          <Link
+            className={`snav-item${onExternal ? ' is-active' : ''}`}
+            to={EXTERNAL_PAGE}
+            aria-current={onExternal ? 'page' : undefined}
+            onClick={onOpenExternal}
+          >
+            <span className="sb-icon">
+              <InboxIcon size={16} />
+            </span>
+            External sessions
+          </Link>
+        </nav>
+
+        {pinned.length > 0 && section('Pinned', pinned)}
+
+        <div className="sidebar-projects" role="group" aria-label="Projects">
+          <div className="sidebar-section-head">
+            <span className="sidebar-section-title">Projects</span>
+            {hasProjects && groupButton}
+            <button
+              className="iconbtn sidebar-section-btn"
+              aria-label="Add project"
+              title="Add project"
+              onClick={() => setAddingProject(true)}
+            >
+              <PlusIcon size={15} />
+            </button>
+          </div>
+          {projectError && (
+            <p className="sidebar-error" role="alert">
+              {projectError}
+            </p>
+          )}
+          {!hasProjects && <p className="sidebar-hint">Add a folder to keep its chats together.</p>}
+        </div>
+        {projects.map(projectSection)}
+
+        {scratchSection()}
+        {viewAll}
+      </div>
+
+      {/* Outside .sidebar-scroll, so it stays put while the list scrolls. */}
+      <div className="sidebar-foot">
+        <button className="snav-item" onClick={() => setSettingsOpen(true)}>
+          <span className="sb-icon">
+            <GearIcon size={16} />
+          </span>
+          Settings
+        </button>
+        <ThemeToggleButton />
+      </div>
+
+      {searchOpen && (
+        <SearchModal
+          sessions={sessions}
+          onOpen={onOpen}
+          onClose={() => setSearchOpen(false)}
+        />
+      )}
+
+      {settingsOpen && (
+        <SettingsModal
+          onClose={() => setSettingsOpen(false)}
+          onLock={() => {
+            setSettingsOpen(false);
+            onLock();
+          }}
+        />
+      )}
+
+      {addingProject && (
+        <ProjectSheet
+          onAdded={(p) => onProjectAdded?.(p)}
+          onClose={() => setAddingProject(false)}
+        />
+      )}
+
+      {confirmingProject && (
+        <ConfirmDialog
+          title={`Delete project "${confirmingProject.name}"?`}
+          message={`This only forgets the project. Its folder and files are not touched.${
+            confirmingProjectChats === 0
+              ? ''
+              : ` Its ${
+                  confirmingProjectChats === 1 ? 'chat is' : `${confirmingProjectChats} chats are`
+                } kept and move${confirmingProjectChats === 1 ? 's' : ''} to Scratch.`
+          }`}
+          confirmLabel="Delete project"
+          danger
+          onConfirm={() => void removeProject(confirmingProject.projectId)}
+          onCancel={() => setConfirmingProjectId(null)}
+        />
+      )}
+
+      {confirmingId && (
+        <ConfirmDialog
+          title={confirmingWording?.title ?? 'Delete session?'}
+          message={
+            confirmingWording?.message ?? "This session and its history will be permanently deleted. This can't be undone."
+          }
+          confirmLabel={confirmingWording?.confirmLabel ?? 'Delete'}
+          danger={confirmingWording?.danger ?? true}
+          onConfirm={() => {
+            const id = confirmingId;
+            setConfirmingId(null);
+            onDelete(id);
+          }}
+          onCancel={() => setConfirmingId(null)}
+        />
+      )}
+    </aside>
+  );
+}

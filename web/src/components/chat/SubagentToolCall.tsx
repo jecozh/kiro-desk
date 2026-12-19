@@ -1,0 +1,336 @@
+import { memo, useEffect, useMemo, useState } from 'react';
+import type { SubagentSummary, TranscriptItem } from '@kiro-desk/shared';
+import { useStore, type ToolCallView } from '../../state/store.js';
+import { api } from '../../api/rest.js';
+import { formatElapsed } from '../../util/duration.js';
+import { ChevronIcon } from '../common/icons.js';
+import { TranscriptEntries } from './TranscriptEntries.js';
+import { groupToolCalls } from '../../util/toolGroups.js';
+import { MarkdownRenderer } from './MarkdownRenderer.js';
+import { Collapse } from './Collapse.js';
+import { useReadOnlyTranscript } from './readOnlyTranscript.js';
+
+interface StageInput {
+  name: string;
+}
+
+/** The subagents the calls start, each named in its call's input. */
+function stagesOf(tools: ToolCallView[]): StageInput[] {
+  return tools.flatMap((tool) => {
+    const input = tool.input as { name?: unknown } | undefined;
+    return typeof input?.name === 'string' ? [{ name: input.name }] : [];
+  });
+}
+
+export function elapsedSeconds(subagent: Pick<SubagentSummary, 'status' | 'createdAt' | 'updatedAt'>): number {
+  if (!subagent.createdAt) return 0;
+  const end = subagent.status === 'working' || !subagent.updatedAt ? Date.now() : new Date(subagent.updatedAt).getTime();
+  const ms = end - new Date(subagent.createdAt).getTime();
+  return ms > 0 ? ms / 1000 : 0;
+}
+
+function pipelineLine(subagents: SubagentSummary[], running: boolean): string {
+  const done = subagents.filter((s) => s.status === 'completed' || s.status === 'failed').length;
+  const n = subagents.length;
+  if (!running) return n === 1 ? 'Ran 1 subagent' : `Ran ${n} subagents`;
+  const noun = n === 1 ? 'subagent' : 'subagents';
+  return `Running ${n} ${noun}, ${done} done`;
+}
+
+/** One fold for subagent calls made one after another, listing every subagent they started. */
+function SubagentToolCallBody({ tools }: { tools: ToolCallView[] }) {
+  const activeId = useStore((s) => s.activeId);
+  const allSubagents = useStore((s) => s.subagents);
+  const setSubagents = useStore((s) => s.setSubagents);
+
+  const stages = useMemo(() => stagesOf(tools), [tools]);
+  const ids = tools.map((t) => t.id).join(' ');
+  const subagents = useMemo(() => {
+    const calls = new Set(ids.split(' '));
+    return allSubagents.filter((a) => a.toolCallId !== undefined && calls.has(a.toolCallId));
+  }, [allSubagents, ids]);
+  const callRunning = tools.some((t) => t.status === 'in_progress');
+  const running = subagents.some((a) => a.status === 'working' || a.status === 'pending');
+  const [open, setOpen] = useState(callRunning || running);
+  useEffect(() => {
+    if (running) setOpen(true);
+  }, [running]);
+
+  // Fetched on mount, not only when opened, so a call with nothing saved can be hidden.
+  const [list, setList] = useState<'loading' | 'loaded' | 'failed'>('loading');
+  useEffect(() => {
+    if (!activeId) return;
+    let alive = true;
+    fetchSubagents(activeId)
+      .then((r) => {
+        if (!alive) return;
+        setSubagents(r.subagents);
+        setList('loaded');
+      })
+      .catch(() => {
+        if (alive) setList('failed');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, activeId, setSubagents]);
+
+  const [openRow, setOpenRow] = useState<string | null>(null);
+
+  if (list === 'loaded' && subagents.length === 0 && !callRunning) return null;
+  const text =
+    subagents.length > 0
+      ? pipelineLine(subagents, running)
+      : stages.length > 0
+        ? pipelineLine(
+            stages.map((s) => ({
+              sessionId: s.name,
+              stageName: s.name,
+              status: callRunning ? 'pending' : 'completed',
+              createdAt: '',
+              updatedAt: '',
+            })),
+            callRunning,
+          )
+        : callRunning
+          ? 'Running subagents'
+          : 'Ran subagents';
+
+  return (
+    <div className="toolline-wrap">
+      <button className="toolline" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span className={`toolline-text ${running ? 'is-live' : ''}`}>{text}</span>
+        <span className={`toolline-chevron ${open ? 'is-open' : ''}`}>
+          <ChevronIcon size={14} />
+        </span>
+      </button>
+      <Collapse open={open}>
+        <div className="toolline-box">
+          {subagents.length > 0 ? (
+            subagents.map((a) => (
+              <SubagentRow
+                key={a.sessionId}
+                chatId={activeId}
+                subagent={a}
+                open={openRow === a.sessionId}
+                onToggle={() => setOpenRow((cur) => (cur === a.sessionId ? null : a.sessionId))}
+              />
+            ))
+          ) : list !== 'failed' && stages.length > 0 ? (
+            stages.map((st) => (
+              <div key={st.name} className="toolline-row">
+                <div className="agent-row">
+                  <span className="agent-dot" />
+                  <span className="agent-name">{st.name}</span>
+                  <span className="agent-what is-live">Loading</span>
+                </div>
+              </div>
+            ))
+          ) : (
+            <div className="toolline-row">
+              <div className="agent-row">
+                <span className={`agent-what ${list === 'failed' ? '' : 'is-live'}`}>
+                  {list === 'failed' ? "Couldn't load the subagents." : 'Loading'}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      </Collapse>
+    </div>
+  );
+}
+
+// Several subagent calls in one chat share one request for the chat's list.
+const inflight = new Map<string, ReturnType<typeof api.subagents>>();
+function fetchSubagents(chatId: string): ReturnType<typeof api.subagents> {
+  let p = inflight.get(chatId);
+  if (!p) {
+    p = api.subagents(chatId).finally(() => inflight.delete(chatId));
+    inflight.set(chatId, p);
+  }
+  return p;
+}
+
+function rowActivity(a: SubagentSummary): string {
+  if (a.status === 'completed') return 'Done';
+  if (a.status === 'failed') return a.activity ?? 'Failed';
+  return a.activity ?? 'Working';
+}
+
+function SubagentRow({
+  chatId,
+  subagent,
+  open,
+  onToggle,
+}: {
+  chatId: string | null;
+  subagent: SubagentSummary;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const live = subagent.status === 'working';
+  const [elapsed, setElapsed] = useState(() => elapsedSeconds(subagent));
+  useEffect(() => {
+    setElapsed(elapsedSeconds(subagent));
+    if (!live) return;
+    const id = setInterval(() => setElapsed(elapsedSeconds(subagent)), 1000);
+    return () => clearInterval(id);
+  }, [live, subagent]);
+
+  return (
+    <div className="toolline-row">
+      <button className="agent-row" onClick={onToggle} aria-expanded={open}>
+        <span className={`agent-dot agent-dot-${subagent.status}`} />
+        <span className="agent-name">{subagent.stageName}</span>
+        <span className={`agent-what ${live ? 'is-live' : ''}`}>{rowActivity(subagent)}</span>
+        <span className="agent-time">{subagent.status === 'pending' ? '' : formatElapsed(elapsed)}</span>
+      </button>
+      <Collapse open={open}>
+        <div className="agent-detail">
+          {chatId && (
+            <SubagentTranscript
+              chatId={chatId}
+              subagentId={subagent.sessionId}
+              live={live}
+              elapsed={formatElapsed(elapsed)}
+            />
+          )}
+        </div>
+      </Collapse>
+    </div>
+  );
+}
+
+// How many of the latest entries an opened row shows, and how many more each click adds.
+const TAIL = 6;
+const PAGE = 40;
+// A running subagent's transcript is fetched again this often while its row is open.
+const POLL_MS = 3000;
+
+function totals(items: TranscriptItem[]): string {
+  const messages = items.filter((i) => i.type === 'message' && i.message.role === 'assistant').length;
+  const tools = items.filter((i) => i.type === 'tool_call').length;
+  const m = messages === 1 ? '1 message' : `${messages} messages`;
+  const t = tools === 1 ? '1 tool call' : `${tools} tool calls`;
+  return `${m} and ${t}`;
+}
+
+/* A subagent's answer, then the latest part of its conversation, rendered the same way as
+   the chat. While it runs, the latest entries show at once and the row keeps its height. */
+function SubagentTranscript({
+  chatId,
+  subagentId,
+  live,
+  elapsed,
+}: {
+  chatId: string;
+  subagentId: string;
+  live: boolean;
+  elapsed: string;
+}) {
+  const openFilePreview = useStore((s) => s.openFilePreview);
+  const [items, setItems] = useState<TranscriptItem[] | null>(null);
+  const [error, setError] = useState(false);
+  // null until the user opens or closes the steps: then they follow whether it is running.
+  const [stepsOpen, setStepsOpen] = useState<boolean | null>(null);
+  const [shown, setShown] = useState(TAIL);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      api
+        .subagentDetail(chatId, subagentId)
+        .then((r) => {
+          if (alive) setItems(r.transcript);
+        })
+        .catch(() => {
+          if (alive) setError(true);
+        });
+    void load();
+    if (!live) return () => void (alive = false);
+    const id = setInterval(load, POLL_MS);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [chatId, subagentId, live]);
+
+  const lastItem = items?.at(-1);
+  const answer =
+    !live && lastItem?.type === 'message' && lastItem.message.role === 'assistant' ? lastItem : undefined;
+  const rest = useMemo(() => (items ? (answer ? items.slice(0, -1) : items) : []), [items, answer]);
+  const entries = useMemo(() => groupToolCalls(rest), [rest]);
+
+  if (error) return <div className="agent-note">Couldn't load this subagent's transcript.</div>;
+  if (items === null) return <div className="agent-note">Loading…</div>;
+
+  const open = stepsOpen ?? live;
+  const visible = entries.slice(-shown);
+  const hidden = entries.length - visible.length;
+
+  return (
+    <div className="agent-transcript">
+      {answer && (
+        <div className="msg msg-assistant">
+          <MarkdownRenderer text={answer.message.text} />
+        </div>
+      )}
+      {entries.length > 0 && (
+        <div>
+          <button className="toolline" onClick={() => setStepsOpen(!open)} aria-expanded={open}>
+            <span className="toolline-text">
+              {totals(items)} {live ? 'so far' : `over ${elapsed}`}
+            </span>
+            <span className={`toolline-chevron ${open ? 'is-open' : ''}`}>
+              <ChevronIcon size={14} />
+            </span>
+          </button>
+          <Collapse open={open}>
+            <div className={`agent-steps ${shown > TAIL ? 'is-paged' : ''}`}>
+              {hidden > 0 && (
+                <button
+                  className="agent-earlier"
+                  onClick={() => {
+                    setStepsOpen(true);
+                    setShown((n) => n + PAGE);
+                  }}
+                >
+                  Show {Math.min(PAGE, hidden)} earlier of {hidden}
+                </button>
+              )}
+              <TranscriptEntries
+                entries={visible}
+                lastActive={live}
+                chatId={chatId}
+                onOpenFile={openFilePreview}
+                readOnly
+              />
+            </div>
+          </Collapse>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* In a transcript that belongs to no chat there is nothing to fetch a subagent's rows
+   from, so the call is one plain line naming what it started. */
+function StaticSubagentLine({ tools }: { tools: ToolCallView[] }) {
+  const names = stagesOf(tools).map((s) => s.name);
+  const n = names.length || tools.length;
+  const text = `Ran ${n === 1 ? '1 subagent' : `${n} subagents`}`;
+  return (
+    <div className="toolline-wrap">
+      <div className="toolline" title={names.join(', ') || undefined}>
+        <span className="toolline-text">{names.length > 0 ? `${text}: ${names.join(', ')}` : text}</span>
+      </div>
+    </div>
+  );
+}
+
+function SubagentToolCallSwitch({ tools }: { tools: ToolCallView[] }) {
+  return useReadOnlyTranscript() ? <StaticSubagentLine tools={tools} /> : <SubagentToolCallBody tools={tools} />;
+}
+
+export const SubagentToolCall = memo(SubagentToolCallSwitch);

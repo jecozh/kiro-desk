@@ -1,0 +1,888 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-19T03:46:49.488Z",
+  "title": "Design System: Kiro Desk",
+  "extensions": {
+    "colorMeta": {
+      "canvas-dark": {
+        "role": "canvas",
+        "displayName": "Canvas (dark)",
+        "canonical": "#212121",
+        "purpose": "The chat body and every dialog panel (--n-abyss).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "sidebar-dark": {
+        "role": "sidebar",
+        "displayName": "Sidebar (dark)",
+        "canonical": "#171717",
+        "purpose": "Sidebar, file tree, code cards, settings cards (--n0).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "surface-dark": {
+        "role": "surface",
+        "displayName": "Surface (dark)",
+        "canonical": "#2f2f2f",
+        "purpose": "Composer, user bubble, search field, dark menus (--n1).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "line-dark": {
+        "role": "line",
+        "displayName": "Line (dark)",
+        "canonical": "#3a3a3a",
+        "purpose": "Borders, dividers, selected rows (--n2).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "faint-dark": {
+        "role": "faint",
+        "displayName": "Faint (dark)",
+        "canonical": "#5a5a5a",
+        "purpose": "Disabled and decorative marks only (--n3).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "muted-dark": {
+        "role": "muted",
+        "displayName": "Muted Text (dark)",
+        "canonical": "#9b9b9b",
+        "purpose": "Secondary text and icons (--n4).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "text-dark": {
+        "role": "text",
+        "displayName": "Text (dark)",
+        "canonical": "#ececec",
+        "purpose": "Body text (--n5).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "strong-dark": {
+        "role": "strong",
+        "displayName": "Strong Text (dark)",
+        "canonical": "#ffffff",
+        "purpose": "Headings and emphasis (--n6).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "accent-dark": {
+        "role": "accent",
+        "displayName": "Frost (dark)",
+        "canonical": "#5aa2ff",
+        "purpose": "Links, focus ring, live state (--frost).",
+        "tonalRamp": [
+          "#04162e",
+          "#112f55",
+          "#1d4b84",
+          "#2868b6",
+          "#4988d9",
+          "#79aaeb",
+          "#a8cbfb",
+          "#d4eeff"
+        ]
+      },
+      "accent-deep-dark": {
+        "role": "accent-deep",
+        "displayName": "Frost Deep (dark)",
+        "canonical": "#7db4ff",
+        "purpose": "Text on a frost tint (--frost-deep).",
+        "tonalRamp": [
+          "#081629",
+          "#19304e",
+          "#2a4b79",
+          "#3b69a7",
+          "#5989c9",
+          "#84aadd",
+          "#afcbf1",
+          "#d9edff"
+        ]
+      },
+      "danger-dark": {
+        "role": "danger",
+        "displayName": "Danger (dark)",
+        "canonical": "#ff6b6b",
+        "purpose": "Destructive fill and failure text (--aurora-red).",
+        "tonalRamp": [
+          "#2d0608",
+          "#541719",
+          "#822528",
+          "#b33439",
+          "#d85657",
+          "#ec8582",
+          "#ffb2ad",
+          "#ffdbd8"
+        ]
+      },
+      "warn-dark": {
+        "role": "warn",
+        "displayName": "Warn (dark)",
+        "canonical": "#ffa657",
+        "purpose": "Warning words (--aurora-orange).",
+        "tonalRamp": [
+          "#260f00",
+          "#482501",
+          "#703b00",
+          "#9b5300",
+          "#be7229",
+          "#d59866",
+          "#ecbf9b",
+          "#ffe4cb"
+        ]
+      },
+      "caution-dark": {
+        "role": "caution",
+        "displayName": "Caution (dark)",
+        "canonical": "#e8c454",
+        "purpose": "Config file icon, reconnecting label (--aurora-yellow).",
+        "tonalRamp": [
+          "#1e1500",
+          "#3c2d00",
+          "#5e4800",
+          "#826400",
+          "#a28315",
+          "#bda55f",
+          "#d9c896",
+          "#f7ebc8"
+        ]
+      },
+      "success-dark": {
+        "role": "success",
+        "displayName": "Success (dark)",
+        "canonical": "#4ade80",
+        "purpose": "Running and added (--aurora-green).",
+        "tonalRamp": [
+          "#001e06",
+          "#003b15",
+          "#005d23",
+          "#008132",
+          "#05a251",
+          "#63be7e",
+          "#9cdaab",
+          "#cdf8d6"
+        ]
+      },
+      "violet-dark": {
+        "role": "violet",
+        "displayName": "Violet (dark)",
+        "canonical": "#c792ea",
+        "purpose": "Style file icon (--aurora-purple).",
+        "tonalRamp": [
+          "#1d0f26",
+          "#3a2448",
+          "#5b3a70",
+          "#7e519b",
+          "#9e71bd",
+          "#ba96d3",
+          "#d7bdea",
+          "#f5e3ff"
+        ]
+      },
+      "teal-dark": {
+        "role": "teal",
+        "displayName": "Teal (dark)",
+        "canonical": "#4fd1c5",
+        "purpose": "Terminal file icon (--frost-teal).",
+        "tonalRamp": [
+          "#001c19",
+          "#003834",
+          "#005852",
+          "#007a72",
+          "#1e9b91",
+          "#68b8af",
+          "#9fd5ce",
+          "#cef4ef"
+        ]
+      },
+      "inverse-bg-dark": {
+        "role": "inverse-bg",
+        "displayName": "Inverse Fill (dark)",
+        "canonical": "#ececec",
+        "purpose": "Primary and send button fill (--inverse-bg).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "inverse-fg-dark": {
+        "role": "inverse-fg",
+        "displayName": "Inverse Ink (dark)",
+        "canonical": "#212121",
+        "purpose": "Text on the inverse fill (--inverse-fg).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "on-accent-dark": {
+        "role": "on-accent",
+        "displayName": "On Accent (dark)",
+        "canonical": "#0d0d0d",
+        "purpose": "Text on a frost or danger fill (--on-accent, --on-danger).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "canvas-light": {
+        "role": "canvas",
+        "displayName": "Canvas (light)",
+        "canonical": "#ffffff",
+        "purpose": "The chat body and every dialog panel (--n-abyss).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "sidebar-light": {
+        "role": "sidebar",
+        "displayName": "Sidebar (light)",
+        "canonical": "#f9f9f9",
+        "purpose": "Sidebar, file tree, code cards, settings cards (--n0).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "surface-light": {
+        "role": "surface",
+        "displayName": "Surface (light)",
+        "canonical": "#f4f4f4",
+        "purpose": "Composer, user bubble, search field, dark menus (--n1).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "hover-light": {
+        "role": "hover",
+        "displayName": "Row Hover (light)",
+        "canonical": "#efefef",
+        "purpose": "Hover fill in light, where the surface step is too faint (--row-hover).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "line-light": {
+        "role": "line",
+        "displayName": "Line (light)",
+        "canonical": "#e3e3e3",
+        "purpose": "Borders, dividers, selected rows (--n2).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "faint-light": {
+        "role": "faint",
+        "displayName": "Faint (light)",
+        "canonical": "#c7c7c7",
+        "purpose": "Disabled and decorative marks only (--n3).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "muted-light": {
+        "role": "muted",
+        "displayName": "Muted Text (light)",
+        "canonical": "#6b6b6b",
+        "purpose": "Secondary text and icons (--n4).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "text-light": {
+        "role": "text",
+        "displayName": "Text (light)",
+        "canonical": "#0d0d0d",
+        "purpose": "Body text (--n5).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "strong-light": {
+        "role": "strong",
+        "displayName": "Strong Text (light)",
+        "canonical": "#000000",
+        "purpose": "Headings and emphasis (--n6).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "accent-light": {
+        "role": "accent",
+        "displayName": "Frost (light)",
+        "canonical": "#0a68e0",
+        "purpose": "Links, focus ring, live state (--frost).",
+        "tonalRamp": [
+          "#011435",
+          "#092d60",
+          "#104794",
+          "#1662cc",
+          "#3a84f1",
+          "#6fa8fe",
+          "#a1cbff",
+          "#cfedff"
+        ]
+      },
+      "accent-deep-light": {
+        "role": "accent-deep",
+        "displayName": "Frost Deep (light)",
+        "canonical": "#0a56b8",
+        "purpose": "Text on a frost tint (--frost-deep).",
+        "tonalRamp": [
+          "#041530",
+          "#112e59",
+          "#1c498a",
+          "#2865be",
+          "#4886e1",
+          "#78a9f1",
+          "#a7cbff",
+          "#d3edff"
+        ]
+      },
+      "danger-light": {
+        "role": "danger",
+        "displayName": "Danger (light)",
+        "canonical": "#c62828",
+        "purpose": "Destructive fill and failure text (--aurora-red).",
+        "tonalRamp": [
+          "#2e0505",
+          "#561512",
+          "#85211e",
+          "#b72e2b",
+          "#dc524a",
+          "#f08379",
+          "#ffb1a7",
+          "#ffdbd3"
+        ]
+      },
+      "warn-light": {
+        "role": "warn",
+        "displayName": "Warn (light)",
+        "canonical": "#a84e00",
+        "purpose": "Warning words (--aurora-orange).",
+        "tonalRamp": [
+          "#270e01",
+          "#4a2309",
+          "#73380f",
+          "#9f4f15",
+          "#c26e3a",
+          "#d9956f",
+          "#efbca0",
+          "#ffe3cf"
+        ]
+      },
+      "caution-light": {
+        "role": "caution",
+        "displayName": "Caution (light)",
+        "canonical": "#8a6100",
+        "purpose": "Config file icon, reconnecting label (--aurora-yellow).",
+        "tonalRamp": [
+          "#1f1402",
+          "#3e2c0a",
+          "#604511",
+          "#856118",
+          "#a6803c",
+          "#c1a270",
+          "#dcc5a2",
+          "#f9e9cf"
+        ]
+      },
+      "success-light": {
+        "role": "success",
+        "displayName": "Success (light)",
+        "canonical": "#157a3a",
+        "purpose": "Running and added (--aurora-green).",
+        "tonalRamp": [
+          "#041c0a",
+          "#12381d",
+          "#1d582e",
+          "#297b41",
+          "#4b9b60",
+          "#7cb888",
+          "#abd5b2",
+          "#d6f4db"
+        ]
+      },
+      "violet-light": {
+        "role": "violet",
+        "displayName": "Violet (light)",
+        "canonical": "#8e3fb0",
+        "purpose": "Style file icon (--aurora-purple).",
+        "tonalRamp": [
+          "#200b2a",
+          "#3f1e4e",
+          "#63317a",
+          "#8944a8",
+          "#aa64ca",
+          "#c48edf",
+          "#deb8f2",
+          "#fbdfff"
+        ]
+      },
+      "teal-light": {
+        "role": "teal",
+        "displayName": "Teal (light)",
+        "canonical": "#0b7d77",
+        "purpose": "Terminal file icon (--frost-teal).",
+        "tonalRamp": [
+          "#021b19",
+          "#0d3634",
+          "#155652",
+          "#1d7771",
+          "#449791",
+          "#78b4af",
+          "#a8d3ce",
+          "#d4f2ef"
+        ]
+      },
+      "inverse-bg-light": {
+        "role": "inverse-bg",
+        "displayName": "Inverse Fill (light)",
+        "canonical": "#0d0d0d",
+        "purpose": "Primary and send button fill (--inverse-bg).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "inverse-fg-light": {
+        "role": "inverse-fg",
+        "displayName": "Inverse Ink (light)",
+        "canonical": "#ffffff",
+        "purpose": "Text on the inverse fill (--inverse-fg).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      },
+      "on-accent-light": {
+        "role": "on-accent",
+        "displayName": "On Accent (light)",
+        "canonical": "#ffffff",
+        "purpose": "Text on a frost or danger fill (--on-accent, --on-danger).",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#686868",
+          "#878787",
+          "#a7a7a7",
+          "#c8c8c8",
+          "#ebebeb"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Token gate title and the draft heading."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Markdown h1 to h3 in a reply and the Chats page title."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Dialog titles and h4."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "The agent's prose and the user's message."
+      },
+      "ui": {
+        "displayName": "UI",
+        "purpose": "Rows, menu items, buttons, tables, tool rows."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Chips, metadata and helper text."
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Sheet titles and the empty-chat title."
+      },
+      "subheading": {
+        "displayName": "Subheading",
+        "purpose": "Markdown h3."
+      },
+      "h2": {
+        "displayName": "H2",
+        "purpose": "Markdown h2."
+      },
+      "lead": {
+        "displayName": "Lead",
+        "purpose": "Chat titles in lists, search results, the base size."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Status words, counts, key hints."
+      },
+      "micro": {
+        "displayName": "Micro",
+        "purpose": "Tags. The smallest size in use."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Code cards, inline code, paths."
+      }
+    },
+    "shadows": [
+      {
+        "name": "card",
+        "value": "0 4px 14px rgba(0,0,0,0.35) | light 0 4px 14px rgba(0,0,0,0.1)",
+        "purpose": "Composer in light, small floating cards (--shadow-card)."
+      },
+      {
+        "name": "pop",
+        "value": "0 12px 32px rgba(0,0,0,0.45) | light 0 12px 32px rgba(0,0,0,0.16)",
+        "purpose": "Menus, dropdowns, pickers, popovers (--shadow-pop)."
+      },
+      {
+        "name": "modal",
+        "value": "0 24px 60px rgba(0,0,0,0.5) | light 0 24px 60px rgba(0,0,0,0.22)",
+        "purpose": "Dialogs, sheets, file preview (--shadow-modal)."
+      },
+      {
+        "name": "edge",
+        "value": "-8px 0 24px rgba(0,0,0,0.4) | light -8px 0 24px rgba(0,0,0,0.14)",
+        "purpose": "File tree drawer on a phone (--shadow-edge)."
+      }
+    ],
+    "motion": [
+      {
+        "name": "hover",
+        "value": "0.12s ease",
+        "purpose": "Background, colour and border changes on hover."
+      },
+      {
+        "name": "panel",
+        "value": "0.15s ease",
+        "purpose": "Sidebar width, file tree width, modal and fade-in."
+      },
+      {
+        "name": "modal-in",
+        "value": "0.16s ease: opacity 0 to 1, translateY(-8px) scale(.98) to none",
+        "purpose": "A dialog appearing."
+      },
+      {
+        "name": "pulse",
+        "value": "1.6s ease-in-out infinite: opacity 1 to .4",
+        "purpose": "A tool row that is still working. Opacity only; never size."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "one global prefers-reduced-motion rule in theme.css",
+        "purpose": "The only place animation is reduced; no per-selector overrides."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sheet",
+        "value": "560px"
+      },
+      {
+        "name": "drawer",
+        "value": "768px"
+      },
+      {
+        "name": "width-toggle",
+        "value": "800px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Sidebar Row",
+      "kind": "nav",
+      "refersTo": "sidebar-row",
+      "description": "One chat in the sidebar; the open one is filled.",
+      "html": "<div class=\"ds-srow\"><span class=\"ds-dot\"></span>Fix reconnect replay gap</div><div class=\"ds-srow is-active\"><span class=\"ds-dot\"></span>Sidebar rewrite</div>",
+      "css": ".ds-srow{font-family:-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;display:flex;align-items:center;gap:8px;height:36px;padding:0 8px;border-radius:10px;font-size:14px;color:#ececec;background:#171717;width:240px;box-sizing:border-box}.ds-srow:hover{background:#2f2f2f}.ds-srow.is-active{background:#3a3a3a;color:#ffffff}.ds-dot{width:7px;height:7px;border-radius:50%;border:1.5px solid #9b9b9b;box-sizing:border-box}.is-active .ds-dot{background:#ffffff;border-color:#ffffff}"
+    },
+    {
+      "name": "Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Agent and model picker trigger in the composer.",
+      "html": "<button class=\"ds-chip\">Claude Sonnet 4.5 <svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"6 9 12 15 18 9\"/></svg></button>",
+      "css": ".ds-chip{font-family:-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 8px;border:1px solid transparent;border-radius:999px;background:transparent;color:#9b9b9b;font-size:13px;cursor:pointer}.ds-chip:hover{background:#2f2f2f;color:#ececec}.ds-chip:focus-visible{outline:2px solid #5aa2ff;outline-offset:2px}"
+    },
+    {
+      "name": "Composer",
+      "kind": "input",
+      "refersTo": "composer",
+      "description": "The floating message box with its round send button.",
+      "html": "<div class=\"ds-composer\"><div class=\"ds-ph\">Write a message…</div><div class=\"ds-row\"><span class=\"ds-hint\">kiro-desk · Auto</span><button class=\"ds-send\" aria-label=\"Send\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><line x1=\"12\" y1=\"19\" x2=\"12\" y2=\"5\"/><polyline points=\"5 12 12 5 19 12\"/></svg></button></div></div>",
+      "css": ".ds-composer{font-family:-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;width:420px;box-sizing:border-box;padding:12px 14px 8px;border-radius:28px;background:#2f2f2f;border:1px solid #3a3a3a;color:#ececec}.ds-ph{font-size:16px;line-height:24px;color:#9b9b9b;padding:5px 2px}.ds-row{display:flex;align-items:center;justify-content:space-between;margin-top:4px}.ds-hint{font-size:13px;color:#9b9b9b}.ds-send{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:999px;background:#ececec;color:#212121;cursor:pointer}.ds-send:focus-visible{outline:2px solid #5aa2ff;outline-offset:2px}"
+    },
+    {
+      "name": "User Bubble",
+      "kind": "card",
+      "refersTo": "bubble-user",
+      "description": "The user's message, right-aligned, at most 80% of the column.",
+      "html": "<div class=\"ds-bubble\">Try again, please.</div>",
+      "css": ".ds-bubble{font-family:-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;display:inline-block;padding:10px 16px;border-radius:20px;background:#2f2f2f;color:#ececec;font-size:16px;line-height:1.65}"
+    },
+    {
+      "name": "Code Card",
+      "kind": "card",
+      "refersTo": "code-card",
+      "description": "A fenced block with a language bar and a copy button.",
+      "html": "<div class=\"ds-code\"><div class=\"ds-bar\"><span>bash</span><span>Copy</span></div><pre>npm run build\nnpm test</pre></div>",
+      "css": ".ds-code{font-family:-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;width:320px;border-radius:14px;overflow:hidden;background:#171717;color:#ececec}.ds-bar{display:flex;justify-content:space-between;padding:8px 14px;font-size:12px;color:#9b9b9b}.ds-code pre{margin:0;padding:12px 14px;font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-size:13px;line-height:1.55}"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The neutral inverse button: the main action of a dialog or page.",
+      "html": "<button class=\"ds-btn-primary\">Add project</button>",
+      "css": ".ds-btn-primary{font-family:-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;height:36px;min-width:72px;padding:0 16px;border:1px solid #ececec;border-radius:999px;background:#ececec;color:#212121;font-size:14px;font-weight:600;cursor:pointer}.ds-btn-primary:hover{opacity:.88}.ds-btn-primary:active{opacity:.76}.ds-btn-primary:focus-visible{outline:2px solid #5aa2ff;outline-offset:2px}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Cancel and other quiet actions.",
+      "html": "<button class=\"ds-btn-secondary\">Cancel</button>",
+      "css": ".ds-btn-secondary{font-family:-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;height:36px;min-width:72px;padding:0 16px;border:1px solid #3a3a3a;border-radius:999px;background:transparent;color:#ececec;font-size:14px;font-weight:600;cursor:pointer}.ds-btn-secondary:hover{background:#2f2f2f}.ds-btn-secondary:focus-visible{outline:2px solid #5aa2ff;outline-offset:2px}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "The one red fill, for a destructive confirmation.",
+      "html": "<button class=\"ds-btn-danger\">Delete</button>",
+      "css": ".ds-btn-danger{font-family:-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;height:36px;min-width:72px;padding:0 16px;border:1px solid #ff6b6b;border-radius:999px;background:#ff6b6b;color:#0d0d0d;font-size:14px;font-weight:600;cursor:pointer}.ds-btn-danger:hover{opacity:.9}.ds-btn-danger:focus-visible{outline:2px solid #5aa2ff;outline-offset:2px}"
+    },
+    {
+      "name": "Menu",
+      "kind": "custom",
+      "refersTo": "menu",
+      "description": "A popover list: 36px rows, a check on the chosen one, a red destructive row.",
+      "html": "<div class=\"ds-menu\"><div class=\"ds-item is-active\">Pin</div><div class=\"ds-item\">Rename <svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"20 6 9 17 4 12\"/></svg></div><div class=\"ds-item ds-danger\">Delete</div></div>",
+      "css": ".ds-menu{font-family:-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;width:200px;box-sizing:border-box;padding:6px;border:1px solid #3a3a3a;border-radius:14px;background:#2f2f2f;box-shadow:0 12px 32px rgba(0,0,0,.45)}.ds-item{display:flex;align-items:center;justify-content:space-between;height:36px;padding:0 10px;border-radius:6px;font-size:14px;color:#ececec}.ds-item.is-active,.ds-item:hover{background:#3a3a3a}.ds-danger{color:#ff6b6b}"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "custom",
+      "refersTo": "segmented-control",
+      "description": "Equal fixed-size options; the checked one is a neutral fill.",
+      "html": "<div class=\"ds-seg\" role=\"radiogroup\"><button role=\"radio\" aria-checked=\"false\">Light</button><button role=\"radio\" aria-checked=\"true\">Dark</button><button role=\"radio\" aria-checked=\"false\">System</button></div>",
+      "css": ".ds-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid #3a3a3a;border-radius:10px;background:#212121}.ds-seg button{font-family:-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;width:76px;height:32px;border:0;border-radius:8px;background:transparent;color:#9b9b9b;font-size:13px;cursor:pointer}.ds-seg button:hover{background:#2f2f2f;color:#ffffff}.ds-seg button[aria-checked=true]{background:#3a3a3a;color:#ffffff;font-weight:600}.ds-seg button:focus-visible{outline:2px solid #5aa2ff;outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Console",
+    "overview": "Kiro Desk is the place where a long agent task is read, answered and left running. The agent's output is the content: prose at 16px, code, tables, diffs, tool rows. Everything else recedes into neutral grey and a few hairlines. There is no brand colour in the chrome. The one saturated hue, a restrained blue, appears only where it carries meaning: a link, a focus ring, a running state.\n\nThe look is close to ChatGPT on purpose (the user asked for it): a flat sidebar without a hard edge, a floating rounded composer, 36px rows, round inverse send button, calm modals. It uses the system font stack, so on macOS it is San Francisco, and it follows the operating system between light and dark. Neither theme is the \"real\" one; both are specified token by token, and a role name means the same thing in each.\n\nThe product is used at a desk beside an editor and on a phone over a flaky connection, often for hours. That sets the rules: nothing moves unless the user moved it, nothing changes height, and the contrast of text holds in both themes.",
+    "keyCharacteristics": [
+      "Neutral surfaces in five steps; the accent is rare.",
+      "The primary button is the inverse of the page (near-white on dark, near-black on light), never the accent.",
+      "Rounded forms that grow with importance: 6px rows of a menu, 14px cards, 24px dialogs, 28px composer, pill buttons.",
+      "Depth comes from a one-step change of surface and a hairline, with a shadow only on things that float.",
+      "Fixed sizes everywhere a value can change: no layout shift."
+    ],
+    "rules": [
+      {
+        "name": "The One Accent Rule",
+        "body": "Blue marks a link, a focus ring or a live state. It never fills a button and never decorates a card.",
+        "section": "colors"
+      },
+      {
+        "name": "The Role-Not-Colour Rule",
+        "body": "Code names a role (`--n4`), never a hex. A new colour is a new token with a value in both themes and a stated contrast.",
+        "section": "colors"
+      },
+      {
+        "name": "The Step-Down Rule",
+        "body": "Text on a selected or hovered row is one step stronger than on a plain one, because `--n4` on `--n2` is 4.1:1.",
+        "section": "colors"
+      },
+      {
+        "name": "The Flat-Until-It-Floats Rule",
+        "body": "A shadow means the thing can be dismissed. Cards in the page never get one.",
+        "section": "elevation"
+      },
+      {
+        "name": "The No-Side-Stripe Rule",
+        "body": "A card has a full border or none. No coloured left or right edge.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "**Do** read every colour from a role token (`--n4`, `--frost`, `--inverse-bg`), and add a value to both themes with a stated contrast when a new one is needed.",
+      "**Do** give anything that can change (a label, a count, an error line, a list) a fixed size or a reserved slot, and use opacity or visibility for hover and focus states.",
+      "**Do** keep the primary action neutral: `--inverse-bg` on `--inverse-fg`, 36px, pill.",
+      "**Do** use `--n4` for secondary text and one step stronger (`--n5`) on any `--n2` background.",
+      "**Do** keep dialogs at a fixed width with scrolling inside, anchored to a fixed top edge, and return focus to the opener on close.",
+      "**Do** mark a selected menu or list item with a check icon as well as colour.",
+      "**Do** use SVG icons, one global `prefers-reduced-motion` rule, and a 44px hit area on coarse pointers."
+    ],
+    "donts": [
+      "**Don't** let a widget, animation or hover state change height. Layout shift is the unforgivable bug.",
+      "**Don't** draw a coloured edge down one side of a card, a quote or an alert.",
+      "**Don't** fill a button with the accent blue, or use gradient text.",
+      "**Don't** put `--n3` on text, or `--n4` text on `--n2`.",
+      "**Don't** hard-code a hex, `rgba()` or font name in a component rule; theme.css owns them.",
+      "**Don't** override `prefers-reduced-motion` on a single selector, or remove an outline without a border or shadow in its place.",
+      "**Don't** add a dependency or a web font for a visual effect."
+    ]
+  }
+}

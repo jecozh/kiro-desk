@@ -1,0 +1,36 @@
+import { useMatch } from 'react-router';
+import { useStore } from './store.js';
+import { CHAT_ROUTE, CHATS_PAGE, DRAFT_PATH, EXTERNAL_PAGE, EXTERNAL_ROUTE, PROJECT_DRAFT_ROUTE } from '../util/route.js';
+
+export interface ShellRoute {
+  /** The chat the URL names, if any. */
+  matchedId: string | null;
+  /** The project a /p/:id draft belongs to. */
+  projectId: string | null;
+  onChatsPage: boolean;
+  /** The list of external sessions. */
+  onExternalList: boolean;
+  /** The session a /external/:id page shows. */
+  externalId: string | null;
+  /** Whether the pane shows a chat being composed. The list pages and the viewer are not. */
+  isDraft: boolean;
+}
+
+/**
+ * What the URL says the shell shows. Several matches, not one, because Shell is the layout route:
+ * the param belongs to the child route, invisible to useParams here.
+ */
+export function useShellRoute(): ShellRoute {
+  const activeId = useStore((s) => s.activeId);
+  const matchedId = useMatch(CHAT_ROUTE)?.params.chatId ?? null;
+  const onChatsPage = useMatch(CHATS_PAGE) !== null;
+  const onExternalList = useMatch(EXTERNAL_PAGE) !== null;
+  const externalId = useMatch(EXTERNAL_ROUTE)?.params.sessionId ?? null;
+  const draftMatch = useMatch(DRAFT_PATH) !== null;
+  const projectId = useMatch(PROJECT_DRAFT_ROUTE)?.params.projectId ?? null;
+  // Pages that list or read things other than the active chat are not a draft, and so leave
+  // no draft to keep and no chat socket open for them (syncRoute(null, false)).
+  const onOtherPage = onChatsPage || onExternalList || externalId !== null;
+  const isDraft = !onOtherPage && (draftMatch || projectId !== null || (!matchedId && activeId === null));
+  return { matchedId, projectId, onChatsPage, onExternalList, externalId, isDraft };
+}

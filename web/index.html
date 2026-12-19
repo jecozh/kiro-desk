@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no"
+    />
+    <meta name="theme-color" content="#212121" />
+    <link rel="icon" type="image/png" href="/kiro-desk.png" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Kiro Desk</title>
+    <script>
+      // Sets data-theme and data-width before first paint. Mirrors applyPreferences in
+      // src/state/preferences.ts; tests/preferences.test.ts runs both and compares.
+      (function () {
+        try {
+          var t = 'system';
+          var w = 'standard';
+          try {
+            var a = localStorage.getItem('kiro-desk.theme');
+            var b = localStorage.getItem('kiro-desk.chatWidth');
+            if (a === 'light' || a === 'dark' || a === 'system') t = a;
+            if (b === 'wide' || b === 'standard') w = b;
+          } catch (e) {}
+          var dark = true;
+          if (typeof matchMedia === 'function') dark = matchMedia('(prefers-color-scheme: dark)').matches;
+          var r = t === 'system' ? (dark ? 'dark' : 'light') : t;
+          var d = document.documentElement;
+          d.setAttribute('data-theme', r);
+          d.setAttribute('data-width', w);
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute('content', r === 'dark' ? '#212121' : '#ffffff');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

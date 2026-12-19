@@ -1,0 +1,24 @@
+import os from 'node:os';
+import path from 'node:path';
+
+/**
+ * The two paths that have to be known before settings are read. Separate from
+ * config.ts, and free of any dependency, because config.ts snapshots its settings
+ * once at import - first-run bootstrap must write a generated token before that
+ * snapshot is taken, or the server starts with no token and auth silently disabled.
+ */
+function fromEnv(name: string): string | undefined {
+  const v = process.env[name];
+  return v === undefined || v.trim() === '' ? undefined : v;
+}
+
+/** $XDG_CONFIG_HOME/kiro-desk/config.json, else ~/.config/kiro-desk/config.json. */
+export function configFilePath(): string {
+  const base = fromEnv('XDG_CONFIG_HOME') ?? path.join(os.homedir(), '.config');
+  return path.join(base, 'kiro-desk', 'config.json');
+}
+
+/** Where kiro-desk.db lives: $KIRO_DESK_DATA_DIR, else ~/.kiro-desk. */
+export function dataDirPath(): string {
+  return fromEnv('KIRO_DESK_DATA_DIR') ?? path.join(os.homedir(), '.kiro-desk');
+}

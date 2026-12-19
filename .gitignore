@@ -1,0 +1,30 @@
+node_modules/
+dist/
+build/
+*.log
+.env
+.env.local
+.kiro-desk/
+web/dev-dist/
+*.tsbuildinfo
+
+# npm pack output, if it lands here instead of a temp dir
+*.tgz
+
+# copied into the package at build time so npm ships them
+server/README.md
+server/LICENSE
+.impeccable/review/
+
+# local agent workflows & scratch directories
+.agents/
+.kiro/
+.worktrees/
+app_docs/
+specs/
+scripts/install-hooks.sh
+scripts/pre-push
+scripts/run-evals.sh
+scripts/validate-agents.sh
+scripts/worktree-create.sh
+scripts/worktree-merge.sh

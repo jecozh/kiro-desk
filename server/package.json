@@ -1,0 +1,61 @@
+{
+  "name": "@luandnh/kiro-desk",
+  "version": "1.0.0",
+  "description": "Web workspace for kiro-cli over the Agent Client Protocol",
+  "license": "MIT",
+  "author": "luandnh",
+  "type": "module",
+  "bin": {
+    "kiro-desk": "dist/kiro-desk.js"
+  },
+  "files": [
+    "dist/"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luandnh/kiro-desk.git",
+    "directory": "server"
+  },
+  "homepage": "https://github.com/luandnh/kiro-desk#readme",
+  "bugs": {
+    "url": "https://github.com/luandnh/kiro-desk/issues"
+  },
+  "keywords": [
+    "kiro",
+    "kiro-cli",
+    "acp",
+    "agent-client-protocol",
+    "ai",
+    "coding-agent",
+    "web-client"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "dev": "tsx watch src/cli/index.ts",
+    "build": "node ../scripts/bundle.mjs",
+    "start": "node dist/kiro-desk.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepack": "npm run build --prefix .."
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.0.1",
+    "@fastify/multipart": "^10.1.0",
+    "@fastify/static": "^10.1.3",
+    "@fastify/websocket": "^11.0.1",
+    "fastify": "^5.2.0",
+    "pino": "^9.5.0",
+    "split2": "^4.2.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@kiro-desk/shared": "*",
+    "@types/node": "^24.13.3",
+    "@types/ws": "^8.5.13",
+    "commander": "15.0.0"
+  }
+}
