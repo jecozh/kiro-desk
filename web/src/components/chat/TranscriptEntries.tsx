@@ -21,8 +21,10 @@ import {
   InterruptedIcon,
   PencilIcon,
   RefreshIcon,
+  UndoIcon,
   WarningIcon,
 } from '../common/icons.js';
+import { ConfirmDialog } from '../common/ConfirmDialog.js';
 import { Collapse } from './Collapse.js';
 import { MarkdownRenderer } from './MarkdownRenderer.js';
 import { SubagentToolCall } from './SubagentToolCall.js';
@@ -288,6 +290,7 @@ function UserMessage({
   readOnly: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const [confirmRevert, setConfirmRevert] = useState(false);
   const [draft, setDraft] = useState(message.text);
   const [busy, setBusy] = useState(false);
   const { copied, copy } = useCopyFeedback();
@@ -329,6 +332,14 @@ function UserMessage({
     setBusy(true);
     await sessionController.branchFrom(messageId);
     setBusy(false);
+  };
+
+  const revert = async () => {
+    if (!messageId || busy) return;
+    setBusy(true);
+    const done = await sessionController.revertCheckpoint(messageId);
+    setConfirmRevert(false);
+    if (!done) setBusy(false);
   };
 
   return (
@@ -415,9 +426,31 @@ function UserMessage({
               >
                 <BranchIcon size={14} />
               </button>
+              <button
+                type="button"
+                className="msg-action"
+                aria-label="Revert checkpoint"
+                title="Revert files and conversation to before this turn"
+                disabled={!idle || busy}
+                onClick={() => setConfirmRevert(true)}
+              >
+                <UndoIcon size={14} />
+              </button>
             </>
           )}
         </div>
+      )}
+      {confirmRevert && (
+        <ConfirmDialog
+          title="Revert to before this turn?"
+          message="File changes and messages from this turn onward will be reverted using Kiro's checkpoint. This can't be undone."
+          confirmLabel="Revert"
+          danger
+          pending={busy}
+          pendingLabel="Reverting…"
+          onConfirm={() => void revert()}
+          onCancel={() => setConfirmRevert(false)}
+        />
       )}
     </div>
   );

@@ -2843,6 +2843,7 @@ a.websearch-row:hover {
   padding: 0 4px 8px;
 }
 .composer-box {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -2852,6 +2853,94 @@ a.websearch-row:hover {
   box-shadow: var(--composer-shadow);
   padding: 12px 14px 8px;
   transition: border-color 0.12s;
+}
+.composer-popover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--pop-bg);
+  border: 1px solid var(--border-1);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.composer-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--n5);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+.composer-popover-item:hover {
+  background: var(--pop-hover);
+}
+.composer-popover-item.is-active {
+  background: var(--row-selected);
+  color: var(--n6);
+}
+.composer-popover-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--n4);
+}
+.composer-popover-item.is-active .composer-popover-icon {
+  color: var(--n5);
+}
+.composer-popover-label {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 55%;
+}
+.composer-popover-desc {
+  color: var(--n4);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+.composer-popover-item.is-active .composer-popover-desc {
+  color: var(--n5);
+}
+.composer-popover-badge {
+  font-size: 11px;
+  line-height: 16px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-1);
+  color: var(--n4);
+  flex-shrink: 0;
+}
+.composer-popover-item.is-active .composer-popover-badge {
+  color: var(--n5);
+}
+.composer-popover-empty {
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--n4);
 }
 .composer-actions {
   display: flex;
@@ -5335,6 +5424,7 @@ a.btn-secondary {
   .sproj-toggle,
   .sproj-empty,
   .menu-item,
+  .composer-popover-item,
   .dd-option,
   .mp-option,
   .mp-effort-row,
