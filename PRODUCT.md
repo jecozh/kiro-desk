@@ -42,7 +42,7 @@ Turns keep running on the user's own machine while the browser is only a viewer;
 
 ## Evidence on Hand
 
-- README.md, `assets/banner.svg`, `assets/demo.webp`, and the running app. There are no testimonials, metrics or case studies; none may be invented.
+- README.md, `assets/banner.svg`, `assets/demo.gif`, and the running app. There are no testimonials, metrics or case studies; none may be invented.
 
 ## Product Principles
 

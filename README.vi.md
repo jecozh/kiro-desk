@@ -14,7 +14,7 @@
 Giao diện web workspace cho [`kiro-cli`](https://kiro.dev) thông qua Agent Client Protocol (ACP). Tác vụ dài chạy liên tục phía server; khi kết nối lại, client tự động replay chính xác phần bị lỡ.
 
 <p align="center">
-<img src="assets/demo.webp" alt="Kiro Desk demo" width="100%"/>
+<img src="assets/demo.gif" alt="Kiro Desk demo" width="100%"/>
 </p>
 
 ## Vì sao chọn Kiro Desk

@@ -14,7 +14,7 @@
 A web workspace for [`kiro-cli`](https://kiro.dev) over its Agent Client Protocol (ACP). Start a long Kiro task and it keeps running server-side; on reconnect, the client replays exactly what it missed.
 
 <p align="center">
-<img src="assets/demo.webp" alt="Kiro Desk demo" width="100%"/>
+<img src="assets/demo.gif" alt="Kiro Desk demo" width="100%"/>
 </p>
 
 ## Why Kiro Desk
