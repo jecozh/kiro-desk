@@ -665,4 +665,54 @@ describe('SettingsModal DesktopCard integration', () => {
     assert.equal(switchByLabel('Launch at login'), null);
     assert.ok(switchByLabel('Allow LAN access'));
   });
+
+  it('checks for updates and triggers installUpdate from Desktop card', async () => {
+    const state = {
+      lanAccess: false,
+      lanPort: 4319,
+      lanUrls: [] as string[],
+      openAtLogin: false,
+      canSetOpenAtLogin: true,
+      appVersion: '1.2.1',
+    };
+    let installCalls = 0;
+
+    w.kiroDesktop = {
+      isDesktop: true,
+      platform: 'darwin',
+      pickDirectory: async () => null,
+      openExternal: async () => true,
+      getServerInfo: async () => ({ url: 'http://127.0.0.1:4319' }),
+      getDesktopSettings: async () => ({ ...state }),
+      setOpenAtLogin: async () => ({ ...state }),
+      setLanAccess: async () => ({ ok: true, settings: { ...state } }),
+      copyLanToken: async () => ({ ok: false }),
+      checkForUpdate: async () => ({
+        available: true,
+        currentVersion: '1.2.1',
+        latestVersion: '1.3.0',
+        canAutoInstall: true,
+      }),
+      installUpdate: async () => {
+        installCalls += 1;
+        return { ok: true, installed: true };
+      },
+    };
+
+    await openSettings();
+    const buttonByText = (text: string) =>
+      Array.from(desktopCard()?.querySelectorAll('button') ?? []).find(
+        (b) => b.textContent?.trim() === text,
+      ) ?? null;
+
+    await waitFor('Check for updates button', () => buttonByText('Check for updates') !== null);
+    await clickAsync(buttonByText('Check for updates')!);
+
+    await waitFor('Install & restart button', () => buttonByText('Install & restart') !== null);
+    assert.ok(desktopCard()!.textContent?.includes('Version 1.3.0 is available'));
+
+    await clickAsync(buttonByText('Install & restart')!);
+    await waitFor('installUpdate call', () => installCalls === 1);
+    assert.equal(installCalls, 1);
+  });
 });

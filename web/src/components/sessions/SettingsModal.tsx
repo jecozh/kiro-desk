@@ -6,12 +6,15 @@ import { useStore } from '../../state/store.js';
 import { sessionController } from '../../state/sessionController.js';
 import { formatElapsed } from '../../util/duration.js';
 import {
+  checkForUpdate,
   copyLanToken,
   getDesktopSettings,
+  installUpdate,
   isDesktop,
   setLanAccess,
   setOpenAtLogin,
   type DesktopSettingsSnapshot,
+  type UpdateCheckResult,
 } from '../../util/desktop.js';
 import { Dropdown } from '../common/Dropdown.js';
 import { ChevronRightIcon, CloseIcon, LockIcon, PlusIcon, TrashIcon } from '../common/icons.js';
@@ -212,6 +215,8 @@ function DesktopCard() {
   const [desktop, setDesktop] = useState<DesktopSettingsSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -317,6 +322,42 @@ function DesktopCard() {
     }
   };
 
+  const handleCheckUpdate = async () => {
+    if (updateBusy) return;
+    setUpdateBusy(true);
+    setError(null);
+    try {
+      const res = await checkForUpdate();
+      if (!res) {
+        setError('Update checks are unavailable in this shell.');
+      } else if (res.error) {
+        setError(res.error);
+      } else {
+        setUpdateInfo(res);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not check for updates.');
+    } finally {
+      setUpdateBusy(false);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    if (updateBusy) return;
+    setUpdateBusy(true);
+    setError(null);
+    try {
+      const res = await installUpdate();
+      if (res && !res.ok) {
+        setError(res.error ?? 'Could not install update.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not install update.');
+    } finally {
+      setUpdateBusy(false);
+    }
+  };
+
   return (
     <section className="settings-card" aria-label="Desktop">
       <header className="settings-card-head">
@@ -393,6 +434,36 @@ function DesktopCard() {
               </div>
             </div>
           )}
+          <SettingRow
+            label="App updates"
+            hint={
+              updateInfo?.available && updateInfo.latestVersion
+                ? `Version ${updateInfo.latestVersion} is available (current: v${desktop.appVersion}).`
+                : updateInfo && !updateInfo.available
+                  ? `Up to date (v${desktop.appVersion}).`
+                  : `Running v${desktop.appVersion}.`
+            }
+          >
+            {updateInfo?.available ? (
+              <button
+                type="button"
+                className="btn-sm btn-primary"
+                disabled={updateBusy}
+                onClick={() => void handleInstallUpdate()}
+              >
+                {updateInfo.canAutoInstall ? 'Install & restart' : 'Download update'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn-sm btn-secondary"
+                disabled={updateBusy}
+                onClick={() => void handleCheckUpdate()}
+              >
+                {updateBusy ? 'Checking…' : 'Check for updates'}
+              </button>
+            )}
+          </SettingRow>
         </>
       ) : (
         <p className="settings-empty">Desktop settings unavailable.</p>

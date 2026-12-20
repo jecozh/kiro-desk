@@ -7,6 +7,7 @@ pub mod commands;
 pub mod notifications;
 pub mod shell_env;
 pub mod tray;
+pub mod updater;
 pub mod window_state;
 
 use std::collections::HashMap;
@@ -578,6 +579,8 @@ pub fn build_initialization_script() -> String {
       setOpenAtLogin: function (enabled) {{ return invoke('set_open_at_login', {{ enabled: Boolean(enabled) }}); }},
       setLanAccess: function (enabled) {{ return invoke('set_lan_access', {{ enabled: Boolean(enabled) }}); }},
       copyLanToken: function () {{ return invoke('copy_lan_token'); }},
+      checkForUpdate: function () {{ return invoke('check_for_update'); }},
+      installUpdate: function () {{ return invoke('install_update'); }},
     }}),
   }});
 
@@ -810,6 +813,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             None,
@@ -822,6 +827,8 @@ pub fn run() {
             commands::set_open_at_login,
             commands::set_lan_access,
             commands::copy_lan_token,
+            commands::check_for_update,
+            commands::install_update,
         ])
         .setup(move |app| {
             let handle = app.handle();
@@ -907,6 +914,8 @@ mod tests {
             "set_open_at_login",
             "set_lan_access",
             "copy_lan_token",
+            "check_for_update",
+            "install_update",
         ] {
             assert!(
                 script.contains(cmd),

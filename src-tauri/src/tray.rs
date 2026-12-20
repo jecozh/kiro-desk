@@ -20,6 +20,7 @@ const MENU_SHOW: &str = "tray-show";
 const MENU_NEW_CHAT: &str = "tray-new-chat";
 const MENU_ACTIVITY: &str = "tray-activity";
 const MENU_SETTINGS: &str = "tray-settings";
+const MENU_CHECK_UPDATES: &str = "tray-check-updates";
 const MENU_LAUNCH_AT_LOGIN: &str = "tray-launch-at-login";
 const MENU_QUIT: &str = "tray-quit";
 
@@ -102,6 +103,13 @@ fn build_tray_menu(app: &AppHandle, view: &TrayViewState) -> tauri::Result<Menu<
         true,
         None::<&str>,
     )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        MENU_CHECK_UPDATES,
+        "Check for Updates…",
+        true,
+        None::<&str>,
+    )?)?;
 
     if supports_open_at_login() {
         menu.append(&PredefinedMenuItem::separator(app)?)?;
@@ -166,6 +174,64 @@ pub fn setup_tray(
                 });
             }
             MENU_SETTINGS => open_settings_in_window(app),
+            MENU_CHECK_UPDATES => {
+                let app_h = app.clone();
+                let rt = Arc::clone(&runtime_menu);
+                tauri::async_runtime::spawn(async move {
+                    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+                    let res = crate::updater::check_for_update(&app_h).await;
+                    if let Some(err) = res.error {
+                        app_h
+                            .dialog()
+                            .message(err)
+                            .title("Update Check Failed")
+                            .kind(MessageDialogKind::Error)
+                            .show(|_| {});
+                    } else if res.available {
+                        let latest = res.latest_version.as_deref().unwrap_or("latest");
+                        let action = if res.can_auto_install {
+                            "Install & Restart"
+                        } else {
+                            "Open Release Page"
+                        };
+                        let app_install = app_h.clone();
+                        let rt_install = Arc::clone(&rt);
+                        app_h
+                            .dialog()
+                            .message(format!(
+                                "Kiro Desk v{latest} is available (current: v{}).",
+                                res.current_version
+                            ))
+                            .title("Update Available")
+                            .kind(MessageDialogKind::Info)
+                            .buttons(MessageDialogButtons::OkCancelCustom(
+                                action.to_string(),
+                                "Later".to_string(),
+                            ))
+                            .show(move |confirmed| {
+                                if confirmed {
+                                    tauri::async_runtime::spawn(async move {
+                                        let _ = crate::updater::install_update(
+                                            &app_install,
+                                            &rt_install,
+                                        )
+                                        .await;
+                                    });
+                                }
+                            });
+                    } else {
+                        app_h
+                            .dialog()
+                            .message(format!(
+                                "You are running the latest version of Kiro Desk (v{}).",
+                                res.current_version
+                            ))
+                            .title("Up to Date")
+                            .kind(MessageDialogKind::Info)
+                            .show(|_| {});
+                    }
+                });
+            }
             MENU_LAUNCH_AT_LOGIN => {
                 let app_h = app.clone();
                 let rt = Arc::clone(&runtime_menu);

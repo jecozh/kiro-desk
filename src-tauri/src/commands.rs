@@ -11,6 +11,7 @@ use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 use crate::DesktopRuntime;
+use crate::updater::{InstallUpdateResult, UpdateCheckResult};
 
 /// Strictly allows only `http:` and `https:` external URLs.
 /// Rejects `file:`, `javascript:`, `data:`, `smb:`, custom schemes, and malformed strings.
@@ -133,6 +134,19 @@ pub async fn copy_lan_token(
     };
     let ok = app.clipboard().write_text(token).is_ok();
     Ok(CopyTokenResult { ok })
+}
+
+#[tauri::command]
+pub async fn check_for_update(app: AppHandle) -> Result<UpdateCheckResult, String> {
+    Ok(crate::updater::check_for_update(&app).await)
+}
+
+#[tauri::command]
+pub async fn install_update(
+    app: AppHandle,
+    runtime: State<'_, Arc<DesktopRuntime>>,
+) -> Result<InstallUpdateResult, String> {
+    Ok(crate::updater::install_update(&app, runtime.inner()).await)
 }
 
 #[cfg(test)]

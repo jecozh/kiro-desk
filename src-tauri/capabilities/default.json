@@ -13,6 +13,8 @@
     "opener:default",
     "notification:default",
     "clipboard-manager:default",
-    "autostart:default"
+    "autostart:default",
+    "process:default",
+    "updater:default"
   ]
 }

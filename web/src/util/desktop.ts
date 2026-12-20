@@ -18,6 +18,22 @@ export interface LanAccessResult {
   settings: DesktopSettingsSnapshot;
 }
 
+export interface UpdateCheckResult {
+  available: boolean;
+  currentVersion: string;
+  latestVersion?: string;
+  notes?: string;
+  releaseUrl?: string;
+  canAutoInstall: boolean;
+  error?: string;
+}
+
+export interface InstallUpdateResult {
+  ok: boolean;
+  installed: boolean;
+  error?: string;
+}
+
 export interface KiroDesktopBridge {
   isDesktop: boolean;
   platform: string;
@@ -28,6 +44,8 @@ export interface KiroDesktopBridge {
   setOpenAtLogin?(enabled: boolean): Promise<DesktopSettingsSnapshot>;
   setLanAccess?(enabled: boolean): Promise<LanAccessResult>;
   copyLanToken?(): Promise<{ ok: boolean }>;
+  checkForUpdate?(): Promise<UpdateCheckResult>;
+  installUpdate?(): Promise<InstallUpdateResult>;
 }
 
 interface TauriInternals {
@@ -69,6 +87,8 @@ function createTauriFallbackBridge(internals: TauriInternals): KiroDesktopBridge
     setLanAccess: (enabled: boolean) =>
       invoke<LanAccessResult>('set_lan_access', { enabled }),
     copyLanToken: () => invoke<{ ok: boolean }>('copy_lan_token'),
+    checkForUpdate: () => invoke<UpdateCheckResult>('check_for_update'),
+    installUpdate: () => invoke<InstallUpdateResult>('install_update'),
   };
 }
 
@@ -158,4 +178,16 @@ export async function copyLanToken(): Promise<{ ok: boolean }> {
   const bridge = getBridge();
   if (!bridge || typeof bridge.copyLanToken !== 'function') return { ok: false };
   return bridge.copyLanToken();
+}
+
+export async function checkForUpdate(): Promise<UpdateCheckResult | null> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.checkForUpdate !== 'function') return null;
+  return bridge.checkForUpdate();
+}
+
+export async function installUpdate(): Promise<InstallUpdateResult | null> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.installUpdate !== 'function') return null;
+  return bridge.installUpdate();
 }
