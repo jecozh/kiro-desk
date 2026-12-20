@@ -5,6 +5,14 @@ import { api } from '../../api/rest.js';
 import { useStore } from '../../state/store.js';
 import { sessionController } from '../../state/sessionController.js';
 import { formatElapsed } from '../../util/duration.js';
+import {
+  copyLanToken,
+  getDesktopSettings,
+  isDesktop,
+  setLanAccess,
+  setOpenAtLogin,
+  type DesktopSettingsSnapshot,
+} from '../../util/desktop.js';
 import { Dropdown } from '../common/Dropdown.js';
 import { ChevronRightIcon, CloseIcon, LockIcon, PlusIcon, TrashIcon } from '../common/icons.js';
 import { AppearanceCard } from '../controls/AppearanceControls.js';
@@ -195,7 +203,206 @@ function GeneralPane({
       </section>
       <p className="settings-note">These are kiro&rsquo;s own defaults, so the kiro CLI uses them too.</p>
       <NotificationsCard />
+      {isDesktop() && <DesktopCard />}
     </div>
+  );
+}
+
+function DesktopCard() {
+  const [desktop, setDesktop] = useState<DesktopSettingsSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getDesktopSettings().then(
+      (snap) => {
+        if (!active) return;
+        setDesktop(snap);
+        setLoading(false);
+      },
+      (err: unknown) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Could not load desktop settings.');
+        setLoading(false);
+      },
+    );
+    return () => {
+      active = false;
+      if (statusTimerRef.current !== null) {
+        clearTimeout(statusTimerRef.current);
+      }
+    };
+  }, []);
+
+  const flashStatus = (message: string) => {
+    setStatus(message);
+    if (statusTimerRef.current !== null) clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = setTimeout(() => {
+      statusTimerRef.current = null;
+      setStatus(null);
+    }, 2500);
+  };
+
+  const toggleOpenAtLogin = async () => {
+    if (!desktop || busy) return;
+    setBusy(true);
+    setError(null);
+    setStatus(null);
+    try {
+      const next = await setOpenAtLogin(!desktop.openAtLogin);
+      if (next) {
+        setDesktop(next);
+      } else {
+        setError('Could not update launch at login.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update launch at login.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleLanAccess = async () => {
+    if (!desktop || busy) return;
+    setBusy(true);
+    setError(null);
+    setStatus(null);
+    try {
+      const res = await setLanAccess(!desktop.lanAccess);
+      if (!res) {
+        setError('Could not update LAN access.');
+      } else {
+        if (res.settings) setDesktop(res.settings);
+        if (!res.ok) {
+          setError(res.error ?? 'Could not update LAN access.');
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update LAN access.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopyUrl = async (url: string) => {
+    setError(null);
+    try {
+      const clipboard = typeof window !== 'undefined' ? window.navigator?.clipboard : undefined;
+      if (!clipboard || typeof clipboard.writeText !== 'function') {
+        setError('Clipboard is unavailable.');
+        return;
+      }
+      await clipboard.writeText(url);
+      flashStatus('Copied URL');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not copy URL.');
+    }
+  };
+
+  const handleCopyToken = async () => {
+    setError(null);
+    try {
+      const res = await copyLanToken();
+      if (res.ok) {
+        flashStatus('Copied access token');
+      } else {
+        setError('Could not copy access token.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not copy access token.');
+    }
+  };
+
+  return (
+    <section className="settings-card" aria-label="Desktop">
+      <header className="settings-card-head">
+        <span className="settings-card-title">Desktop</span>
+      </header>
+      {loading ? (
+        <p className="settings-empty">Loading desktop settings…</p>
+      ) : desktop ? (
+        <>
+          {desktop.canSetOpenAtLogin && (
+            <SettingRow
+              label="Launch at login"
+              hint="Start Kiro Desk automatically when you sign in."
+            >
+              <button
+                type="button"
+                role="switch"
+                className="desktop-switch"
+                aria-checked={desktop.openAtLogin}
+                aria-label="Launch at login"
+                disabled={busy}
+                onClick={() => void toggleOpenAtLogin()}
+              >
+                <span className="desktop-switch-thumb" aria-hidden="true" />
+              </button>
+            </SettingRow>
+          )}
+          <SettingRow
+            label="Allow LAN access"
+            hint="Let phones and tablets on the same Wi-Fi connect using the access token."
+          >
+            <button
+              type="button"
+              role="switch"
+              className="desktop-switch"
+              aria-checked={desktop.lanAccess}
+              aria-label="Allow LAN access"
+              disabled={busy}
+              onClick={() => void toggleLanAccess()}
+            >
+              <span className="desktop-switch-thumb" aria-hidden="true" />
+            </button>
+          </SettingRow>
+          {desktop.lanAccess && (
+            <div className="desktop-lan-box">
+              {desktop.lanUrls.length > 0 ? (
+                desktop.lanUrls.map((url) => (
+                  <div key={url} className="desktop-lan-row">
+                    <code className="desktop-lan-url">{url}</code>
+                    <button
+                      type="button"
+                      className="btn-sm btn-secondary"
+                      onClick={() => void handleCopyUrl(url)}
+                    >
+                      Copy URL
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <p className="desktop-lan-empty">No local network IPv4 address detected.</p>
+              )}
+              <div className="desktop-lan-actions">
+                <button
+                  type="button"
+                  className="btn-sm btn-secondary"
+                  disabled={busy}
+                  onClick={() => void handleCopyToken()}
+                >
+                  Copy access token
+                </button>
+                <span className="desktop-status" role="status" aria-live="polite">
+                  {status ?? ''}
+                </span>
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        <p className="settings-empty">Desktop settings unavailable.</p>
+      )}
+      {error && (
+        <p className="desktop-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }
 

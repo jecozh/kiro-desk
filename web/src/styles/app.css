@@ -4701,6 +4701,99 @@ a.btn-sm {
   font-size: 12px;
   color: var(--n4);
 }
+.desktop-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 36px;
+  height: 22px;
+  padding: 0;
+  flex-shrink: 0;
+  border-radius: var(--r-pill);
+  background: var(--n2);
+  transition: background 0.15s, opacity 0.15s;
+}
+.desktop-switch[aria-checked='true'] {
+  background: var(--frost);
+}
+.desktop-switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.desktop-switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-pill);
+  background: var(--n5);
+  transition: transform 0.15s, background 0.15s;
+  pointer-events: none;
+}
+.desktop-switch[aria-checked='true'] .desktop-switch-thumb {
+  transform: translateX(14px);
+  background: var(--n0);
+}
+.desktop-lan-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 16px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--n2);
+  border-radius: var(--r-md);
+  background: var(--n1);
+}
+.desktop-lan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+.desktop-lan-url {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--n5);
+}
+.desktop-lan-empty {
+  margin: 0;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--n4);
+}
+.desktop-lan-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--n2);
+}
+.desktop-status {
+  display: inline-block;
+  height: 20px;
+  line-height: 20px;
+  font-size: 12px;
+  color: var(--n4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desktop-error {
+  margin: 0 16px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--danger-edge);
+  border-radius: var(--r-sm);
+  background: var(--danger-tint);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--aurora-red);
+}
 .settings-item {
   display: flex;
   align-items: center;
@@ -6761,5 +6854,14 @@ html[data-desktop='mac'] .layout:not(.nav-open) .chats-head {
   }
   .btn-sm {
     height: 36px;
+  }
+  .desktop-switch::after {
+    content: '';
+    position: absolute;
+    inset: -11px -4px;
+  }
+  .desktop-lan-row .btn-sm,
+  .desktop-lan-actions .btn-sm {
+    min-height: 44px;
   }
 }
