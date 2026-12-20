@@ -3,6 +3,14 @@ import { config } from './config.js';
 import { logger } from './util/logger.js';
 import { isWithinRoot } from './util/paths.js';
 
+/** Extracts the actual bound port from `app.server.address()` (supporting port 0). */
+export function boundPortOf(
+  address: string | { port: number } | null,
+  fallback: number,
+): number {
+  return address !== null && typeof address === 'object' ? address.port : fallback;
+}
+
 /** Starts the HTTP/WebSocket server and blocks until a signal stops it. */
 export async function serve(): Promise<void> {
   // Fail fast on a misconfigured defaultCwd outside the file-access boundary,
@@ -18,13 +26,15 @@ export async function serve(): Promise<void> {
   const { app, manager } = await buildApp();
 
   await app.listen({ host: config.host, port: config.port });
+  const actualPort = boundPortOf(app.server.address(), config.port);
   logger.info(
-    { host: config.host, port: config.port, auth: config.token ? 'on' : 'OFF' },
+    { host: config.host, port: actualPort, auth: config.token ? 'on' : 'OFF' },
     'Kiro Desk server listening',
   );
   if (!config.token) {
     logger.warn('The token is empty - auth is DISABLED. Set it before exposing on a network.');
   }
+  process.send?.({ type: 'ready', host: config.host, port: actualPort });
 
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'shutting down; draining live sessions');

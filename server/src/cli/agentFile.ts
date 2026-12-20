@@ -54,14 +54,20 @@ function mcpServerPath(): string | null {
 
 /** `mcp` is null when there's no build to point at, falling back to the `kiro-desk mcp`
  *  command, which won't spawn under a PATH with no npm bin. */
-export function agentConfig(prompt: string, mcp: string | null): KiroAgent {
+export function agentConfig(
+  prompt: string,
+  mcp: string | null,
+  opts?: { electronRunAsNode?: boolean },
+): KiroAgent {
+  const mcpEnv: Record<string, string> =
+    mcp && opts?.electronRunAsNode ? { ELECTRON_RUN_AS_NODE: '1' } : {};
   return {
     name: 'kiro-desk',
     description: 'Kiro Desk \u2014 an AI assistant you talk to over a web interface.',
     prompt,
     mcpServers: {
       'kiro-desk': mcp
-        ? { command: process.execPath, args: [mcp], env: {}, timeout: 10000 }
+        ? { command: process.execPath, args: [mcp], env: mcpEnv, timeout: 10000 }
         : { command: 'kiro-desk', args: ['mcp'], env: {}, timeout: 10000 },
     },
     tools: ['*'],
@@ -76,7 +82,13 @@ export function installAgentFile(home: string, dataDir: string): AgentResult {
   const prompt = agentPrompt();
   if (prompt === null) return { action: 'no-source', target };
 
-  const desired = `${JSON.stringify(agentConfig(prompt, mcpServerPath()), null, 2)}\n`;
+  const desired = `${JSON.stringify(
+    agentConfig(prompt, mcpServerPath(), {
+      electronRunAsNode: Boolean(process.versions.electron),
+    }),
+    null,
+    2,
+  )}\n`;
   const stampFile = path.join(dataDir, 'agent-stamp');
   const stamp = fs.existsSync(stampFile) ? fs.readFileSync(stampFile, 'utf8').trim() : '';
 
