@@ -6,7 +6,8 @@
   "workspaces": [
     "shared",
     "server",
-    "web"
+    "web",
+    "desktop"
   ],
   "engines": {
     "node": ">=24.0.0"
@@ -17,6 +18,9 @@
     "dev:server": "npm run dev --workspace @luandnh/kiro-desk",
     "dev:web": "npm run dev --workspace @kiro-desk/web",
     "build": "npm run build:shared && npm run build --workspace @kiro-desk/web && node scripts/bundle.mjs",
+    "build:desktop": "npm run build && npm run build --workspace @kiro-desk/desktop && node scripts/prepare-desktop.mjs",
+    "dev:desktop": "npm run build && npm run build --workspace @kiro-desk/desktop && npm run dev --workspace @kiro-desk/desktop",
+    "package:desktop": "npm run build:desktop && npm run package --workspace @kiro-desk/desktop",
     "start": "npm run start --workspace @luandnh/kiro-desk",
     "typecheck": "npm run build:shared && npm run typecheck --workspaces --if-present",
     "test": "npm run build:shared && node --import tsx --test 'tests/**/*.test.ts'",
