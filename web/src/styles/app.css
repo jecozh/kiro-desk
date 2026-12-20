@@ -3321,12 +3321,25 @@ a.websearch-row:hover {
     border-radius: var(--r-2xl);
   }
 }
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
 .sheet-title {
   font-family: var(--font-display);
   font-weight: 600;
   font-size: 18px;
   margin: 0;
   color: var(--n6);
+}
+.sheet-browse-btn {
+  height: 28px;
+  min-width: 0;
+  padding: 0 12px;
+  font-size: 13px;
+  flex-shrink: 0;
 }
 .sheet-actions {
   display: flex;
@@ -6608,6 +6621,31 @@ a.btn-secondary {
   border-radius: var(--r-sm);
   padding: 2px 7px;
   white-space: nowrap;
+}
+
+/* macOS desktop (hiddenInset): titlebar drag regions and traffic-light clearance.
+   Strictly scoped to html[data-desktop='mac'] so web browsers are untouched. */
+html[data-desktop='mac'] .sidebar-head,
+html[data-desktop='mac'] .chat-head,
+html[data-desktop='mac'] .chats-head {
+  -webkit-app-region: drag;
+}
+html[data-desktop='mac'] :is(.sidebar-head, .chat-head, .chats-head) :is(button, a, input, select, textarea, [role='button'], [role='menu']) {
+  -webkit-app-region: no-drag;
+}
+html[data-desktop='mac'] .sidebar-head {
+  height: calc(var(--header-h) + 28px + var(--safe-top));
+  padding-top: calc(28px + var(--safe-top));
+}
+html[data-desktop='mac'] .layout:not(.nav-open) .chat-head,
+html[data-desktop='mac'] .layout:not(.nav-open) .chats-head {
+  padding-left: 78px;
+}
+@media (max-width: 768px) {
+  html[data-desktop='mac'] .chat-head,
+  html[data-desktop='mac'] .chats-head {
+    padding-left: 78px;
+  }
 }
 
 /* Touch: a 44px hit area on controls and rows that are smaller with a pointer. A static media

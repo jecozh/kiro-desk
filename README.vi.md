@@ -105,6 +105,23 @@ Agent `kiro-desk` được cấp sẵn widget tools. Để gắn cho agent khác
 kiro-cli mcp add --name kiro-desk --agent <agent> --command kiro-desk --args mcp
 ```
 
+## Ứng dụng Desktop
+
+Tải bộ cài độc lập cho macOS (`.dmg` / `.zip`), Linux (`.AppImage` / `.deb`) hoặc Windows (`.exe`) tại [GitHub Releases](https://github.com/luandnh/kiro-desk/releases). Ứng dụng Desktop tích hợp sẵn server Kiro Desk trên runtime Node 24 nhúng trong Electron, tự động đăng nhập cục bộ, tiếp tục chạy tác vụ ở khay hệ thống (system tray / menu bar) khi đóng cửa sổ, hỗ trợ thông báo gốc và chọn thư mục của hệ điều hành.
+
+Trên macOS, bản build chưa ký có thể bị Gatekeeper chặn. Chạy lệnh sau một lần sau khi chép vào `/Applications`:
+
+```bash
+xattr -cr "/Applications/Kiro Desk.app"
+```
+
+Chạy hoặc đóng gói ứng dụng Desktop từ mã nguồn:
+
+```bash
+npm run dev:desktop       # build và khởi chạy ứng dụng desktop cục bộ
+npm run package:desktop   # đóng gói bộ cài vào desktop/release/
+```
+
 ## Cấu hình
 
 Cấu hình lưu tại `~/.config/kiro-desk/config.json` (quyền `0600`). Một số tùy chọn có thể ghi đè bằng biến môi trường khi khởi chạy.
@@ -145,6 +162,7 @@ Cấu trúc workspace:
 - `shared/` — kiểu dữ liệu giao thức và DTO dùng chung
 - `web/` — frontend React 19 + Zustand 5 + Vite 8
 - `server/` — backend Fastify 5 + WebSocket và CLI
+- `desktop/` — ứng dụng desktop Electron độc lập và cấu hình đóng gói
 
 ## Ghi nhận
 

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ProjectSummary } from '@kiro-desk/shared';
 import { sessionController } from '../../state/sessionController.js';
+import { isDesktop, pickDirectory } from '../../util/desktop.js';
 import { useModalFocus } from '../common/useModalFocus.js';
 import { DirectoryPicker } from './DirectoryPicker.js';
 
@@ -23,6 +24,7 @@ export function folderName(dir: string): string {
  */
 export function ProjectSheet({ onAdded, onClose }: Props) {
   const [cwd, setCwd] = useState('');
+  const [pickerSeed, setPickerSeed] = useState({ path: '', key: 0 });
   /** Null until the user types: the name then follows the folder. */
   const [typedName, setTypedName] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -33,6 +35,7 @@ export function ProjectSheet({ onAdded, onClose }: Props) {
   /** A drag out of an input raises a click on the backdrop; the press must have started there too. */
   const pressedBackdrop = useRef(false);
 
+  const desktop = isDesktop();
   const name = typedName ?? folderName(cwd);
 
   useEffect(() => {
@@ -42,6 +45,19 @@ export function ProjectSheet({ onAdded, onClose }: Props) {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  const browse = async () => {
+    if (saving) return;
+    try {
+      const picked = await pickDirectory();
+      const target = picked?.trim();
+      if (!target) return;
+      setCwd(target);
+      setPickerSeed((prev) => ({ path: target, key: prev.key + 1 }));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
 
   const submit = async () => {
     const target = cwd.trim();
@@ -72,11 +88,28 @@ export function ProjectSheet({ onAdded, onClose }: Props) {
       }}
     >
       <div ref={panelRef} className="sheet" role="dialog" aria-modal="true" aria-labelledby="project-sheet-title">
-        <h2 className="sheet-title" id="project-sheet-title">
-          Add project
-        </h2>
+        <div className="sheet-head">
+          <h2 className="sheet-title" id="project-sheet-title">
+            Add project
+          </h2>
+          {desktop && (
+            <button
+              type="button"
+              className="btn-secondary sheet-browse-btn"
+              onClick={() => void browse()}
+              disabled={saving}
+            >
+              Browse…
+            </button>
+          )}
+        </div>
 
-        <DirectoryPicker initialPath="" onChange={setCwd} onSubmit={submit} />
+        <DirectoryPicker
+          key={pickerSeed.key}
+          initialPath={pickerSeed.path}
+          onChange={setCwd}
+          onSubmit={submit}
+        />
 
         <label className="sheet-field" htmlFor={nameId}>
           <span className="sheet-label">Name</span>

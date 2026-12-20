@@ -22,3 +22,7 @@ server/LICENSE
 .worktrees/
 app_docs/
 specs/
+
+# desktop staging and installer builds
+desktop/release/
+desktop/resources/
