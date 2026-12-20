@@ -35,6 +35,16 @@ Search, rename, pin, and group by date. Branch from any turn, edit a message, or
 
 <p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/chats.gif" alt="Chat management and branching" width="85%"/></p>
 
+### Workspace panel, Git review, and Ask Kiro
+Browse workspace files, inspect and stage/unstage/discard/commit Git diffs, and view session artifacts (`show_widget`, Mermaid diagrams, touched files) in one tabbed aside. Highlight code in file preview to insert `@path#Lstart-Lend` and the snippet straight into the composer, and switch between branched chats or spot mid-chat model changes at a glance.
+
+<p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/workspace.gif" alt="Workspace panel, Git diff, artifacts, and Ask Kiro selection" width="85%"/></p>
+
+### Project home, centralized approvals, prompt queue, and shortcuts
+Open a project's overview page to see its chats, 30-day usage stats, and edit `AGENTS.md` or `.kiro/steering/*.md` inline. Approve tool permissions and answer `show_choice` prompts directly on Activity, queue follow-up prompts while a turn runs (`Cmd/Ctrl+Enter`), start temporary chats kept out of sidebar history, recall prompt history with `↑`/`↓`, and navigate via global shortcuts (`Cmd/Ctrl+K`, `?`).
+
+<p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/workflow.gif" alt="Project home, centralized approvals, prompt queue, and keyboard shortcuts" width="85%"/></p>
+
 ### Rich rendering
 Markdown, LaTeX, Mermaid diagrams, syntax-highlighted code, tool-call summaries, subagent transcripts, inline interactive widgets (`show_widget`), and option prompts (`show_choice`).
 
@@ -133,7 +143,7 @@ npm run e2e                       # end-to-end replay test
 
 Workspaces:
 - `shared/` — shared protocol and DTO types
-- `web/` — React 18 + Zustand 5 + Vite 6 frontend
+- `web/` — React 19 + Zustand 5 + Vite 8 frontend
 - `server/` — Fastify 5 + WebSocket backend and CLI
 
 Design tokens and UI conventions are documented in [DESIGN.md](https://github.com/luandnh/kiro-desk/blob/main/DESIGN.md) and [PRODUCT.md](https://github.com/luandnh/kiro-desk/blob/main/PRODUCT.md). Architecture and development guidelines live in [AGENTS.md](https://github.com/luandnh/kiro-desk/blob/main/AGENTS.md).

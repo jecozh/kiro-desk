@@ -1,6 +1,6 @@
 # Demo GIFs
 
-Referenced by the root README: reconnect, chats, rendering, model-picker, settings.
+Referenced by the root README: reconnect, chats, workspace, workflow, rendering, model-picker, settings.
 
 Convert a recording:
 

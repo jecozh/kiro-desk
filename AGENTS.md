@@ -3,8 +3,8 @@
 Kiro Desk is a web client for `kiro-cli` over the Agent Client Protocol: a long task keeps running
 server-side, and on reconnect the client replays what it missed.
 
-Node 24+ (for `node:sqlite`). npm workspaces: `shared/` types, `web/` React 18 + zustand 5 +
-Vite 6, `server/` Fastify 5 + ws — and `server/` is the package published to npm.
+Node 24+ (for `node:sqlite`). npm workspaces: `shared/` types, `web/` React 19 + zustand 5 +
+Vite 8, `server/` Fastify 5 + ws — and `server/` is the package published to npm.
 
 **What Kiro Desk does, how to install and configure it, and the full settings table live in
 [README.md](README.md).** Facts belong there once; this file is procedure, rules and the things

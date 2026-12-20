@@ -35,6 +35,16 @@ Tìm kiếm, đổi tên, ghim, nhóm theo ngày. Branch từ bất kỳ lượt
 
 <p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/chats.gif" alt="Quản lý chat" width="85%"/></p>
 
+### Bảng Workspace, xem Git diff và Ask Kiro
+Duyệt file, xem/stage/unstage/discard/commit Git diff và theo dõi artifacts (`show_widget`, sơ đồ Mermaid, file đã chỉnh) trong một bảng tab bên phải. Bôi đen đoạn code trong xem trước file để chèn `@path#Lstart-Lend` kèm trích đoạn thẳng vào ô nhập prompt, chuyển nhanh giữa các nhánh chat và nhận biết model thay đổi theo từng tin nhắn.
+
+<p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/workspace.gif" alt="Bảng Workspace, Git diff, artifacts và Ask Kiro" width="85%"/></p>
+
+### Trang tổng quan Project, duyệt quyền tập trung, hàng đợi prompt và phím tắt
+Mở trang tổng quan project để xem danh sách chat, thống kê credit 30 ngày và chỉnh sửa trực tiếp `AGENTS.md` hoặc `.kiro/steering/*.md`. Duyệt quyền tool và trả lời `show_choice` ngay trên trang Activity, xếp hàng prompt nối tiếp khi lượt đang chạy (`Cmd/Ctrl+Enter`), tạo Temporary chat không lưu vào sidebar, xem lại lịch sử prompt bằng `↑`/`↓` và thao tác nhanh bằng phím tắt toàn cục (`Cmd/Ctrl+K`, `?`).
+
+<p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/workflow.gif" alt="Trang Project, duyệt quyền tập trung, hàng đợi prompt và phím tắt" width="85%"/></p>
+
 ### Hiển thị phong phú
 Markdown, LaTeX, sơ đồ Mermaid, code highlight, tóm tắt tool call, transcript subagent, widget tương tác inline (`show_widget`) và lựa chọn nhanh (`show_choice`).
 
@@ -133,7 +143,7 @@ npm run e2e                       # chạy test end-to-end replay
 
 Cấu trúc workspace:
 - `shared/` — kiểu dữ liệu giao thức và DTO dùng chung
-- `web/` — frontend React 18 + Zustand 5 + Vite 6
+- `web/` — frontend React 19 + Zustand 5 + Vite 8
 - `server/` — backend Fastify 5 + WebSocket và CLI
 
 ## Ghi nhận
