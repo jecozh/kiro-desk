@@ -6229,6 +6229,9 @@ a.btn-secondary {
   align-items: stretch;
   gap: 8px;
 }
+.act-approval-choice .act-approval-main {
+  flex: 0 0 auto;
+}
 .act-approval-main {
   display: flex;
   align-items: center;
