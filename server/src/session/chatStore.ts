@@ -13,9 +13,12 @@ export interface ChatRow {
   /** 'external' for a session adopted from another program; null when Kiro Desk made it. */
   source: 'external' | null;
   permissionMode: PermissionMode;
+  parentChatId: string | null;
+  branchedFromMessageId: string | null;
+  ephemeral: boolean;
 }
 
-const COLUMNS = 'chat_id, session_id, title, cwd, pinned, project_id, source, permission_mode';
+const COLUMNS = 'chat_id, session_id, title, cwd, pinned, project_id, source, permission_mode, parent_chat_id, branched_from_message_id, ephemeral';
 
 interface RawRow {
   chat_id: string;
@@ -26,6 +29,9 @@ interface RawRow {
   project_id: string | null;
   source: string | null;
   permission_mode: string | null;
+  parent_chat_id: string | null;
+  branched_from_message_id: string | null;
+  ephemeral: number;
 }
 
 const toPermissionMode = (v: string | null): PermissionMode =>
@@ -40,6 +46,9 @@ const rowOf = (r: RawRow): ChatRow => ({
   projectId: r.project_id,
   source: r.source === 'external' ? 'external' : null,
   permissionMode: toPermissionMode(r.permission_mode),
+  parentChatId: r.parent_chat_id,
+  branchedFromMessageId: r.branched_from_message_id,
+  ephemeral: r.ephemeral === 1,
 });
 
 /**
@@ -109,6 +118,20 @@ export class ChatStore {
 
   setPermissionMode(chatId: string, mode: PermissionMode): void {
     this.write(chatId, 'permission_mode', mode);
+  }
+
+  /** Returns false when there is no such chat. */
+  setBranchOrigin(chatId: string, parentChatId: string | null, messageId: string | null): boolean {
+    const r = db()
+      .prepare('UPDATE chats SET parent_chat_id = ?, branched_from_message_id = ? WHERE chat_id = ?')
+      .run(parentChatId, messageId, chatId);
+    return Number(r.changes) > 0;
+  }
+
+  /** Returns false when there is no such chat. */
+  setEphemeral(chatId: string, ephemeral: boolean): boolean {
+    const r = db().prepare('UPDATE chats SET ephemeral = ? WHERE chat_id = ?').run(ephemeral ? 1 : 0, chatId);
+    return Number(r.changes) > 0;
   }
 
   /** Returns false when there is no such chat. */

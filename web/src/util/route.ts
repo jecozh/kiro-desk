@@ -25,6 +25,13 @@ export function pathForProjectDraft(projectId: string): string {
   return `${PROJECTS}/${encodeURIComponent(projectId)}`;
 }
 
+/** Project overview page: chats, usage stats, and steering docs editor. */
+export const PROJECT_HOME_ROUTE = `${PROJECTS}/:projectId/overview`;
+
+export function pathForProjectHome(projectId: string): string {
+  return `${PROJECTS}/${encodeURIComponent(projectId)}/overview`;
+}
+
 /** Every chat, with search, an age filter and bulk delete. */
 export const CHATS_PAGE = '/chats';
 

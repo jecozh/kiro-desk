@@ -60,8 +60,10 @@ export const TranscriptEntries = memo(function TranscriptEntries({
     return map;
   }, [entries]);
 
-  const { assistantOwnerIds, lastAssistantIdx } = useMemo(() => {
+  const { assistantOwnerIds, lastAssistantIdx, showModelBadge } = useMemo(() => {
     const ownerIds = new Map<number, string>();
+    const assistantRows: { idx: number; modelId?: string }[] = [];
+    const distinctModels = new Set<string>();
     let currentOwnerId: string | undefined;
     let lastAssistant = -1;
     for (let i = 0; i < entries.length; i++) {
@@ -73,9 +75,20 @@ export const TranscriptEntries = memo(function TranscriptEntries({
       } else if (msg.role === 'assistant') {
         if (currentOwnerId) ownerIds.set(i, currentOwnerId);
         lastAssistant = i;
+        assistantRows.push({ idx: i, modelId: msg.modelId });
+        if (msg.modelId) distinctModels.add(msg.modelId);
       }
     }
-    return { assistantOwnerIds: ownerIds, lastAssistantIdx: lastAssistant };
+    const show = new Set<number>();
+    const multiModel = distinctModels.size > 1;
+    let prevModelId: string | undefined;
+    for (const { idx, modelId } of assistantRows) {
+      if (modelId && (multiModel || (prevModelId !== undefined && prevModelId !== modelId))) {
+        show.add(idx);
+      }
+      if (modelId) prevModelId = modelId;
+    }
+    return { assistantOwnerIds: ownerIds, lastAssistantIdx: lastAssistant, showModelBadge: show };
   }, [entries]);
 
   return (
@@ -153,6 +166,7 @@ export const TranscriptEntries = memo(function TranscriptEntries({
               chatId={chatId}
               branchMessageId={assistantOwnerIds.get(i)}
               isLatest={i === lastAssistantIdx}
+              showModel={showModelBadge.has(i)}
               readOnly={readOnly}
             />
           ) : (
@@ -200,21 +214,31 @@ function AssistantMessage({
   chatId,
   branchMessageId,
   isLatest,
+  showModel,
   readOnly,
 }: {
   message: TranscriptMessage;
   chatId: string | null;
   branchMessageId?: string;
   isLatest: boolean;
+  showModel: boolean;
   readOnly: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const { copied, copy } = useCopyFeedback();
   const idle = useStore((s) => promptsAccepted(s) && s.pending.length === 0);
   const chatTitle = useStore((s) => (chatId ? s.chats.find((c) => c.chatId === chatId)?.title : undefined));
+  const models = useStore((s) => s.models);
+  const currentModelId = useStore((s) => (chatId && s.activeId === chatId ? s.currentModelId : undefined));
 
   const canCopy = message.text.length > 0;
   const canBranch = !readOnly && Boolean(chatId && branchMessageId);
+  const shouldShowModel =
+    Boolean(message.modelId) &&
+    (showModel || Boolean(currentModelId && currentModelId !== message.modelId));
+  const modelLabel = shouldShowModel
+    ? (models.find((m) => m.modelId === message.modelId)?.modelName ?? message.modelId)
+    : undefined;
 
   const branch = async () => {
     if (!branchMessageId || busy) return;
@@ -226,7 +250,7 @@ function AssistantMessage({
   return (
     <div className={`msg msg-assistant${isLatest ? ' is-latest' : ''}`}>
       <MarkdownRenderer text={message.text} />
-      {(canCopy || canBranch) && (
+      {(canCopy || canBranch || modelLabel) && (
         <div className="msg-assistant-actions">
           {canCopy && (
             <button
@@ -266,6 +290,11 @@ function AssistantMessage({
             >
               <DownloadIcon size={14} />
             </button>
+          )}
+          {modelLabel && (
+            <span className="msg-model-badge" title={message.modelId}>
+              {modelLabel}
+            </span>
           )}
         </div>
       )}

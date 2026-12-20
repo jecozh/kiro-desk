@@ -1,5 +1,12 @@
-import { Link, useMatch } from 'react-router';
-import { ACTIVITY_PAGE, ANALYTICS_PAGE, CHATS_PAGE, EXTERNAL_PAGE, pathForChat } from '../../util/route.js';
+import { Link, useMatch, useNavigate } from 'react-router';
+import {
+  ACTIVITY_PAGE,
+  ANALYTICS_PAGE,
+  CHATS_PAGE,
+  EXTERNAL_PAGE,
+  pathForChat,
+  pathForProjectHome,
+} from '../../util/route.js';
 import { groupByDate } from '../../util/chatGroups.js';
 import { EXTERNAL_BADGE, externalDeleteWording } from '../../util/continueSession.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -54,6 +61,9 @@ interface Props {
   /** Reject with the server's reason; the sidebar shows it. */
   onRenameProject?: (projectId: string, name: string) => Promise<void>;
   onDeleteProject?: (projectId: string) => Promise<void>;
+  /** Controlled search modal open state (shared with global Cmd/Ctrl+K shortcut). */
+  searchOpen?: boolean;
+  onSearchOpenChange?: (open: boolean) => void;
 }
 
 /** Key of a project's fold state in `collapsed`. */
@@ -104,12 +114,17 @@ export function Sidebar({
   onProjectAdded,
   onRenameProject,
   onDeleteProject,
+  searchOpen: controlledSearchOpen,
+  onSearchOpenChange,
 }: Props) {
+  const navigate = useNavigate();
   // The page and every session under it.
   const onExternal = useMatch({ path: EXTERNAL_PAGE, end: false }) !== null;
   const onActivity = useMatch(ACTIVITY_PAGE) !== null;
   const onAnalytics = useMatch(ANALYTICS_PAGE) !== null;
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [internalSearchOpen, setInternalSearchOpen] = useState(false);
+  const searchOpen = controlledSearchOpen ?? internalSearchOpen;
+  const setSearchOpen = onSearchOpenChange ?? setInternalSearchOpen;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [menuId, setMenuId] = useState<string | null>(null);
   /** The row's ⋮ button, which the portaled menu measures itself against. */
@@ -159,17 +174,19 @@ export function Sidebar({
     setRenamingId(null);
   };
 
+  // Temporary chats stay out of persistent sidebar history.
+  const persistent = sessions.filter((s) => !s.ephemeral);
   // A chat whose project is gone (or not loaded yet) is listed with Scratch, like the server does.
   const known = new Set(projects.map((p) => p.projectId));
   const inProject = (s: ChatSummary) => !!s.projectId && known.has(s.projectId);
   // Pinned chats stay in the one Pinned list at the top, whichever project they belong to.
-  const pinned = sessions.filter((s) => s.pinned);
+  const pinned = persistent.filter((s) => s.pinned);
   // The open chat stays listed even when it is older than the ones shown.
   const recentOf = (list: ChatSummary[]) =>
     list.filter((s) => !s.pinned).filter((s, i) => i < SIDEBAR_CHATS || s.chatId === activeId);
-  const unpinned = recentOf(sessions.filter((s) => !inProject(s)));
+  const unpinned = recentOf(persistent.filter((s) => !inProject(s)));
   const hasProjects = projects.length > 0;
-  const activeChat = sessions.find((s) => s.chatId === activeId);
+  const activeChat = persistent.find((s) => s.chatId === activeId);
   const activeKey = activeChat && inProject(activeChat) ? projectKey(activeChat.projectId!) : null;
 
   // Opening a chat from elsewhere (search, a link) unfolds the project it is in.
@@ -182,7 +199,7 @@ export function Sidebar({
       return next;
     });
   }, [activeId, activeKey]);
-  const viewAll = sessions.length > 0 && (
+  const viewAll = persistent.length > 0 && (
     <Link className="sidebar-viewall" to={CHATS_PAGE} onClick={onViewAll}>
       View all
     </Link>
@@ -264,7 +281,7 @@ export function Sidebar({
   const projectSection = (p: ProjectSummary) => {
     const key = projectKey(p.projectId);
     const open = !collapsed.has(key);
-    const all = sessions.filter((s) => s.projectId === p.projectId);
+    const all = persistent.filter((s) => s.projectId === p.projectId);
     const rest = all.filter((s) => !s.pinned);
     const shown = recentOf(all);
     const renaming = renamingProjectId === p.projectId;
@@ -328,6 +345,17 @@ export function Sidebar({
                 className="menu-item"
                 onClick={() => {
                   closeProjectMenu();
+                  onViewAll();
+                  navigate(pathForProjectHome(p.projectId));
+                }}
+              >
+                Project overview
+              </button>
+              <button
+                role="menuitem"
+                className="menu-item"
+                onClick={() => {
+                  closeProjectMenu();
                   setProjectDraft(p.name);
                   setRenamingProjectId(p.projectId);
                 }}
@@ -367,7 +395,7 @@ export function Sidebar({
 
   /** Chats outside any project. With no projects it is the plain list the sidebar always had. */
   const scratchSection = () => {
-    if (sessions.length === 0) {
+    if (persistent.length === 0) {
       return (
         <>
           {sectionHead(hasProjects ? 'Scratch' : 'Chats', hasProjects ? undefined : groupButton)}
@@ -501,7 +529,7 @@ export function Sidebar({
   const confirmingProject = projects.find((p) => p.projectId === confirmingProjectId);
   const confirmingChat = sessions.find((c) => c.chatId === confirmingId);
   const confirmingWording = confirmingChat ? externalDeleteWording([confirmingChat]) : null;
-  const confirmingProjectChats = sessions.filter((s) => s.projectId === confirmingProjectId).length;
+  const confirmingProjectChats = persistent.filter((s) => s.projectId === confirmingProjectId).length;
 
   return (
     <aside className="sidebar">
@@ -604,7 +632,7 @@ export function Sidebar({
 
       {searchOpen && (
         <SearchModal
-          sessions={sessions}
+          sessions={persistent}
           onOpen={onOpen}
           onClose={() => setSearchOpen(false)}
         />

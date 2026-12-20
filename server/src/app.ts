@@ -16,6 +16,7 @@ import { registerExternalRoutes } from './routes/external.js';
 import { registerProjectRoutes } from './routes/projects.js';
 import { registerSubagentRoutes } from './routes/subagents.js';
 import { registerWorkspaceRoutes } from './routes/workspace.js';
+import { registerGitRoutes } from './routes/git.js';
 import { registerUploadRoutes } from './routes/uploads.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerPushRoutes } from './routes/push.js';
@@ -70,6 +71,7 @@ export async function buildApp(): Promise<KiroDeskApp> {
   registerExternalRoutes(app, manager);
   registerSubagentRoutes(app, manager);
   registerWorkspaceRoutes(app, manager);
+  registerGitRoutes(app, manager);
   registerUploadRoutes(app);
   registerPushRoutes(app);
   registerAnalyticsRoutes(app, manager);

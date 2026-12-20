@@ -44,6 +44,12 @@ export interface PendingPermission {
   options: PermissionOption[];
 }
 
+export interface PendingChoiceSummary {
+  toolCallId: string;
+  title: string;
+  options: string[];
+}
+
 export interface ChatSummary {
   chatId: string;
   /** The project the chat belongs to; absent for a Scratch chat. */
@@ -65,6 +71,13 @@ export interface ChatSummary {
   permissionMode?: PermissionMode;
   waitingFor?: 'choice' | 'permission';
   lastTurnStatus?: 'ok' | 'failed' | 'interrupted';
+  /** The chat this one was branched from. */
+  parentChatId?: string;
+  branchedFromMessageId?: string;
+  /** A throwaway chat, not kept in the chat list. */
+  ephemeral?: boolean;
+  pendingPermission?: PendingPermission;
+  pendingChoice?: PendingChoiceSummary;
 }
 
 export interface ChatListResponse {
@@ -103,6 +116,7 @@ export interface CreateChatRequest {
   freshWorkspace?: boolean;
   /** The server generates one if absent or malformed. */
   chatId?: string;
+  ephemeral?: boolean;
 }
 
 /** One file attached to a prompt, recorded per message rather than parsed from the text. */
@@ -124,6 +138,8 @@ export interface TranscriptMessage {
   /** Sent while a turn ran, into that turn. A steer is no prompt of its own, so it cannot
    *  be edited or branched from. */
   steer?: boolean;
+  /** The model that wrote an assistant message. */
+  modelId?: string;
 }
 
 /** What one turn took, shown under its reply. */
@@ -499,4 +515,54 @@ export interface UsageAnalyticsResponse {
   daily: UsageAnalyticsDaily[];
   byModel: UsageAnalyticsModel[];
   byProject: UsageAnalyticsProject[];
+}
+
+export interface GitFileStatus {
+  path: string;
+  /** Index (staged) status letter, ' ' if none. */
+  index: string;
+  /** Worktree status letter, ' ' if none. */
+  worktree: string;
+  staged: boolean;
+  untracked: boolean;
+}
+
+export interface GitStatusResponse {
+  isRepo: boolean;
+  branch?: string;
+  files: GitFileStatus[];
+}
+
+export interface GitDiffResponse {
+  path: string;
+  staged: boolean;
+  diff: string;
+}
+
+export interface GitPathsRequest {
+  paths: string[];
+}
+
+export interface GitCommitRequest {
+  message: string;
+}
+
+export interface ProjectDocInfo {
+  /** File name relative to the project folder, e.g. AGENTS.md. */
+  name: string;
+  exists: boolean;
+  size?: number;
+  /** The file's text, when it exists. */
+  content?: string;
+}
+
+export interface ProjectDocsResponse {
+  docs: ProjectDocInfo[];
+}
+
+export interface SaveProjectDocRequest {
+  /** Same as `path`; either names the file. */
+  name?: string;
+  path?: string;
+  content: string;
 }

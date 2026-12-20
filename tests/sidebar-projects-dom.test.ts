@@ -234,7 +234,7 @@ describe('project controls', () => {
     assert.deepEqual(calls, ['new-in:p2', 'new-in:p1']);
   });
 
-  it('the menu offers Rename and Delete project, and marks its header while open', () => {
+  it('the menu offers Project overview, Rename and Delete project, and marks its header while open', () => {
     mount();
     const section = projectSection('Alpha');
     const button = byLabel(section, 'Project actions');
@@ -242,7 +242,7 @@ describe('project controls', () => {
     click(button);
     assert.deepEqual(
       [...floatingMenu()!.querySelectorAll('.menu-item')].map((b) => b.textContent),
-      ['Rename', 'Delete project'],
+      ['Project overview', 'Rename', 'Delete project'],
     );
     assert.equal(button.getAttribute('aria-expanded'), 'true');
     assert.ok(section.querySelector('.sproj-head')!.classList.contains('is-menu-open'));

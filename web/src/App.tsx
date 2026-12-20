@@ -9,10 +9,12 @@ import { Sidebar } from './components/layout/Sidebar.js';
 import { ChatsPage } from './components/layout/ChatsPage.js';
 import { ActivityPage } from './components/layout/ActivityPage.js';
 import { AnalyticsPage } from './components/layout/AnalyticsPage.js';
+import { ProjectHomePage } from './components/layout/ProjectHomePage.js';
 import { ExternalSessionsPage } from './components/layout/ExternalSessionsPage.js';
 import { ExternalSessionView } from './components/layout/ExternalSessionView.js';
 import { ChatPane } from './components/layout/ChatPane.js';
 import { TokenGate } from './components/common/TokenGate.js';
+import { ShortcutsModal } from './components/common/ShortcutsModal.js';
 import {
   ACTIVITY_PAGE,
   ANALYTICS_PAGE,
@@ -22,11 +24,28 @@ import {
   EXTERNAL_PAGE,
   EXTERNAL_ROUTE,
   PROJECT_DRAFT_ROUTE,
+  PROJECT_HOME_ROUTE,
 } from './util/route.js';
 
 type AuthState = 'checking' | 'gate' | 'ready';
 
 const MOBILE_MAX = 768;
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el || typeof el.tagName !== 'string') return false;
+  const tag = el.tagName.toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (el.isContentEditable) return true;
+  if (typeof el.getAttribute === 'function') {
+    const ce = el.getAttribute('contenteditable');
+    if (ce === '' || ce === 'true') return true;
+  }
+  return (
+    typeof el.closest === 'function' &&
+    Boolean(el.closest('[contenteditable="true"], [contenteditable=""]'))
+  );
+}
 
 export function App() {
   const [auth, setAuth] = useState<AuthState>('checking');
@@ -52,6 +71,7 @@ export function App() {
           <Route index element={null} />
           <Route path={DRAFT_PATH} element={null} />
           <Route path={PROJECT_DRAFT_ROUTE} element={null} />
+          <Route path={PROJECT_HOME_ROUTE} element={null} />
           <Route path={CHATS_PAGE} element={null} />
           <Route path={ACTIVITY_PAGE} element={null} />
           <Route path={ANALYTICS_PAGE} element={null} />
@@ -70,7 +90,7 @@ export function App() {
  * selectors, not the whole store: streaming mutates streamingText on every
  * chunk, and this renders both panes.
  */
-function Shell({ onLock }: { onLock: () => void }) {
+export function Shell({ onLock }: { onLock: () => void }) {
   const sessions = useStore((s) => s.chats);
   const activeId = useStore((s) => s.activeId);
   const watchedPaths = useStore((s) => s.watchedPaths);
@@ -78,8 +98,17 @@ function Shell({ onLock }: { onLock: () => void }) {
   const loadingChatId = useStore((s) => s.loadingChatId);
   const projects = useStore((s) => s.projects);
   const navigate = useNavigate();
-  const { matchedId, projectId, onChatsPage, onActivityPage, onAnalyticsPage, onExternalList, externalId, isDraft } =
-    useShellRoute();
+  const {
+    matchedId,
+    projectId,
+    projectHomeId,
+    onChatsPage,
+    onActivityPage,
+    onAnalyticsPage,
+    onExternalList,
+    externalId,
+    isDraft,
+  } = useShellRoute();
 
   // Re-attached rather than set once: navigate's identity changes with router state.
   useEffect(() => {
@@ -109,12 +138,58 @@ function Shell({ onLock }: { onLock: () => void }) {
   }, []);
 
   const [navOpen, setNavOpen] = useState(() => window.innerWidth > MOBILE_MAX);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
   useEffect(() => {
     const mq = window.matchMedia(`(max-width: ${MOBILE_MAX}px)`);
     const onChange = (e: MediaQueryListEvent) => setNavOpen(!e.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
+
+  // Global keyboard shortcuts (Cmd/Ctrl+K, Cmd/Ctrl+Shift+O, Cmd/Ctrl+B, Cmd/Ctrl+Shift+F, ?).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+
+      if (mod && !e.altKey && !e.shiftKey && key === 'k') {
+        e.preventDefault();
+        setShortcutsOpen(false);
+        setSearchOpen((o) => !o);
+        return;
+      }
+      if (mod && !e.altKey && e.shiftKey && key === 'o') {
+        e.preventDefault();
+        setSearchOpen(false);
+        setShortcutsOpen(false);
+        sessionController.startDraft();
+        return;
+      }
+      if (mod && !e.altKey && !e.shiftKey && key === 'b') {
+        e.preventDefault();
+        setNavOpen((o) => !o);
+        return;
+      }
+      if (mod && !e.altKey && e.shiftKey && key === 'f') {
+        if (useStore.getState().activeId) {
+          e.preventDefault();
+          useStore.getState().toggleWorkspacePanel();
+        }
+        return;
+      }
+      if (!mod && !e.altKey && e.key === '?' && !isEditableTarget(e.target)) {
+        e.preventDefault();
+        setSearchOpen(false);
+        setShortcutsOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const closeNavOnMobile = useCallback(() => {
     if (window.innerWidth <= MOBILE_MAX) setNavOpen(false);
   }, []);
@@ -125,6 +200,8 @@ function Shell({ onLock }: { onLock: () => void }) {
         sessions={sessions}
         activeId={activeId}
         loadingId={loadingChatId}
+        searchOpen={searchOpen}
+        onSearchOpenChange={setSearchOpen}
         onOpen={(id) => {
           sessionController.markLoading(id);
           closeNavOnMobile();
@@ -167,6 +244,12 @@ function Shell({ onLock }: { onLock: () => void }) {
         />
       ) : onExternalList ? (
         <ExternalSessionsPage navOpen={navOpen} onToggleNav={() => setNavOpen((o) => !o)} />
+      ) : projectHomeId !== null ? (
+        <ProjectHomePage
+          projectId={projectHomeId}
+          navOpen={navOpen}
+          onToggleNav={() => setNavOpen((o) => !o)}
+        />
       ) : onActivityPage ? (
         <ActivityPage
           sessions={sessions}
@@ -189,6 +272,7 @@ function Shell({ onLock }: { onLock: () => void }) {
           isDraft={isDraft}
         />
       )}
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }

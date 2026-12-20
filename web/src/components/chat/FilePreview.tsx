@@ -13,6 +13,7 @@ import {
   EyeIcon,
   ShrinkIcon,
   Spinner,
+  SparkIcon,
 } from '../common/icons.js';
 import { useModalFocus } from '../common/useModalFocus.js';
 import { MarkdownRenderer } from './MarkdownRenderer.js';
@@ -36,6 +37,22 @@ interface PreviewState {
 
 const basename = (p: string): string => p.split('/').pop() || p;
 
+/** "@path#Lstart-Lend" plus the snippet in a fence that no backtick run inside it can close. */
+export function askKiroText(path: string, content: string | null, selected: string, lang: string): string {
+  const snippet = selected.replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '');
+  const norm = content ? content.replace(/\r\n/g, '\n') : null;
+  let ref = `@${path}`;
+  const at = norm && snippet ? norm.indexOf(snippet) : -1;
+  if (norm && at >= 0) {
+    const start = norm.slice(0, at).split('\n').length;
+    const end = start + snippet.split('\n').length - 1;
+    ref += end > start ? `#L${start}-L${end}` : `#L${start}`;
+  }
+  const longest = Math.max(2, ...(snippet.match(/`+/g) ?? []).map((r) => r.length));
+  const fence = '`'.repeat(longest + 1);
+  return `${ref}\n${fence}${lang}\n${snippet}\n${fence}\n`;
+}
+
 function PreviewModal({
   preview,
   chatId,
@@ -49,7 +66,22 @@ function PreviewModal({
   const [full, setFull] = useState(false);
   const [sourceByPath, setSourceByPath] = useState<Record<string, boolean>>({});
   const panelRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const insertIntoComposer = useStore((s) => s.insertIntoComposer);
+  const [selected, setSelected] = useState('');
   useModalFocus(panelRef);
+
+  useEffect(() => {
+    const onSel = () => {
+      const sel = document.getSelection();
+      const body = bodyRef.current;
+      const inside = !!sel && !sel.isCollapsed && !!body && !!sel.anchorNode && body.contains(sel.anchorNode) && !!sel.focusNode && body.contains(sel.focusNode);
+      setSelected(inside ? sel.toString() : '');
+    };
+    document.addEventListener('selectionchange', onSel);
+    return () => document.removeEventListener('selectionchange', onSel);
+  }, []);
+  useEffect(() => setSelected(''), [preview.path]);
 
   const download = () => {
     window.open(api.downloadUrl(chatId, preview.path), '_blank');
@@ -71,6 +103,14 @@ function PreviewModal({
   const canRender = preview.kind === 'html' || preview.kind === 'markdown';
   const showRendered = canRender && !showSource;
   const showText = preview.kind !== 'image' && preview.kind !== 'pdf' && !showRendered;
+
+  const canAsk = showText || (preview.kind === 'markdown' && showRendered);
+  const askKiro = () => {
+    if (!selected.trim()) return;
+    const text = askKiroText(preview.path, preview.content, selected, showText ? langFromFilename(preview.name) ?? '' : '');
+    onClose();
+    insertIntoComposer(text);
+  };
 
   return (
     <div className="fpreview-backdrop" onClick={onBackdropClick}>
@@ -101,6 +141,20 @@ function PreviewModal({
           <span className="fpreview-name" title={preview.path}>
             {preview.name}
           </span>
+          {canAsk && !preview.error && (
+            <button
+              type="button"
+              className="fpreview-ask"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={askKiro}
+              disabled={!selected.trim()}
+              title={selected.trim() ? 'Ask Kiro about the selection' : 'Select text to ask Kiro about it'}
+              aria-label="Ask Kiro"
+            >
+              <SparkIcon size={15} />
+              <span className="fpreview-ask-label">Ask Kiro</span>
+            </button>
+          )}
           <button
             className="fpreview-dl"
             onClick={download}
@@ -121,7 +175,7 @@ function PreviewModal({
             <CloseIcon size={18} />
           </button>
         </div>
-        <div className="fpreview-body">
+        <div className="fpreview-body" ref={bodyRef}>
           {preview.loading && (
             <div className="fpreview-loading">
               <Spinner size={48} />

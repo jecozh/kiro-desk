@@ -11,6 +11,10 @@ import type {
   DirListing,
   ExternalOrigin,
   ExternalSessionListResponse,
+  GitDiffResponse,
+  GitStatusResponse,
+  ProjectDocInfo,
+  ProjectDocsResponse,
   ExternalTranscriptResponse,
   ModelsResponse,
   PermissionMode,
@@ -186,6 +190,28 @@ export const api = {
       'GET',
       `/api/chats/${id}/files?q=${encodeURIComponent(q)}&limit=${limit}`,
     ),
+  gitStatus: (id: string) => req<GitStatusResponse>('GET', `/api/chats/${id}/git/status`),
+  gitDiff: (id: string, path: string, staged: boolean) =>
+    req<GitDiffResponse>(
+      'GET',
+      `/api/chats/${id}/git/diff?path=${encodeURIComponent(path)}&staged=${staged ? '1' : '0'}`,
+    ),
+  gitStage: (id: string, paths: string[]) =>
+    req<{ ok: boolean }>('POST', `/api/chats/${id}/git/stage`, { paths }),
+  gitUnstage: (id: string, paths: string[]) =>
+    req<{ ok: boolean }>('POST', `/api/chats/${id}/git/unstage`, { paths }),
+  gitDiscard: (id: string, paths: string[]) =>
+    req<{ ok: boolean }>('POST', `/api/chats/${id}/git/discard`, { paths }),
+  gitCommit: (id: string, message: string) =>
+    req<{ ok: boolean }>('POST', `/api/chats/${id}/git/commit`, { message }),
+  answerPermissionRest: (id: string, body: { requestId: string; optionId?: string; cancelled?: boolean }) =>
+    req<{ ok: boolean }>('POST', `/api/chats/${id}/permission`, body),
+  answerChoiceRest: (id: string, toolCallId: string, answer: string) =>
+    req<{ ok: boolean }>('POST', `/api/chats/${id}/choice`, { toolCallId, answer }),
+  projectDocs: (projectId: string) =>
+    req<ProjectDocsResponse>('GET', `/api/projects/${encodeURIComponent(projectId)}/docs`),
+  saveProjectDoc: (projectId: string, path: string, content: string) =>
+    req<ProjectDocInfo>('PUT', `/api/projects/${encodeURIComponent(projectId)}/docs`, { path, content }),
   searchTranscripts: (q: string, opts?: { projectId?: string; limit?: number }) => {
     const qs = new URLSearchParams({ q });
     if (opts?.projectId) qs.set('projectId', opts.projectId);
