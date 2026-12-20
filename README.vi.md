@@ -107,19 +107,12 @@ kiro-cli mcp add --name kiro-desk --agent <agent> --command kiro-desk --args mcp
 
 ## Ứng dụng Desktop
 
-Tải bộ cài độc lập cho macOS (`.dmg` / `.zip`), Linux (`.AppImage` / `.deb`) hoặc Windows (`.msi` / `.exe`) — cũng như binary CLI Rust độc lập `kiro-desk` — tại [GitHub Releases](https://github.com/luandnh/kiro-desk/releases). Cả phiên bản Electron (nhúng runtime Node 24) và phiên bản Tauri v2 (nhúng backend Rust native) đều tự động đăng nhập cục bộ, tiếp tục chạy tác vụ ở khay hệ thống (system tray / menu bar) khi đóng cửa sổ, hỗ trợ thông báo gốc và chọn thư mục của hệ điều hành.
+Tải bộ cài native Tauri v2 độc lập cho macOS (`.dmg`), Linux (`.AppImage` / `.deb`) hoặc Windows (`.msi` / `.exe`) — cũng như binary CLI Rust độc lập `kiro-desk` — tại [GitHub Releases](https://github.com/luandnh/kiro-desk/releases). Ứng dụng nhúng trực tiếp backend Rust native (không cần Node.js runtime), tự động đăng nhập cục bộ, tiếp tục chạy tác vụ ở khay hệ thống (system tray / menu bar) khi đóng cửa sổ, hỗ trợ thông báo gốc và chọn thư mục của hệ điều hành.
 
 Trên macOS, bản build chưa ký có thể bị Gatekeeper chặn. Chạy lệnh sau một lần sau khi chép vào `/Applications`:
 
 ```bash
 xattr -cr "/Applications/Kiro Desk.app"
-```
-
-Chạy hoặc đóng gói ứng dụng Desktop (Electron) từ mã nguồn:
-
-```bash
-npm run dev:desktop       # build và khởi chạy ứng dụng desktop Electron cục bộ
-npm run package:desktop   # đóng gói bộ cài Electron vào desktop/release/
 ```
 
 Chạy hoặc đóng gói ứng dụng Desktop native Tauri v2 từ mã nguồn (yêu cầu Rust >= 1.85 qua `rustup`, Tauri v2 CLI và các thư viện WebKitGTK trên Linux bên dưới):
@@ -165,11 +158,10 @@ Kiro Desk tự động cho phép (một lần) mọi tool call mà kiro yêu c�
 
 ```bash
 npm install
-KIRO_DESK_TOKEN=dev npm run dev   # chạy song song dev server và web
-npm run typecheck                 # kiểm tra type tất cả workspace
-npm test                          # chạy unit test và DOM test
-npm run build                     # build shared, web và bundle server
-npm run e2e                       # chạy test end-to-end replay
+KIRO_DESK_TOKEN=dev npm run dev   # chạy song song backend Rust và dev server web
+npm run typecheck                 # kiểm tra type các workspace TS
+npm test                          # chạy web DOM test và bộ test đối chiếu Rust
+npm run build                     # build shared và bundle web (web/dist)
 ```
 
 ### Backend Rust & Tauri v2
@@ -188,8 +180,6 @@ npm run build:tauri                       # đóng gói bộ cài desktop Tauri 
 Cấu trúc workspace:
 - `shared/` — kiểu dữ liệu giao thức và DTO dùng chung
 - `web/` — frontend React 19 + Zustand 5 + Vite 8
-- `server/` — backend Fastify 5 + WebSocket và CLI
-- `desktop/` — ứng dụng desktop Electron độc lập và cấu hình đóng gói
 - `crates/` — backend Rust native (`kiro-desk-core`, `kiro-desk-mcp`, `kiro-desk-server`, `kiro-desk-cli`)
 - `src-tauri/` — ứng dụng desktop native Tauri v2
 

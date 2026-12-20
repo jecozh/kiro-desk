@@ -107,19 +107,12 @@ kiro-cli mcp add --name kiro-desk --agent <agent> --command kiro-desk --args mcp
 
 ## Desktop App
 
-Download a standalone installer for macOS (`.dmg` / `.zip`), Linux (`.AppImage` / `.deb`), or Windows (`.msi` / `.exe`) — as well as the standalone native Rust `kiro-desk` CLI binary — from [GitHub Releases](https://github.com/luandnh/kiro-desk/releases). Both the Electron app (bundled Node 24 runtime) and the native Tauri v2 app (embedded Rust backend) auto-sign in locally, keep tasks running in the system tray when the window is closed, and provide native notifications and folder picking.
+Download a standalone native Tauri v2 installer for macOS (`.dmg`), Linux (`.AppImage` / `.deb`), or Windows (`.msi` / `.exe`) — as well as the standalone native Rust `kiro-desk` CLI binary — from [GitHub Releases](https://github.com/luandnh/kiro-desk/releases). The desktop app embeds the Rust backend in-process (no Node.js runtime required), auto-signs in locally, keeps tasks running in the system tray when the window is closed, and provides native notifications and folder picking.
 
 On macOS, unsigned builds may be quarantined by Gatekeeper. Clear the quarantine flag once after copying to `/Applications`:
 
 ```bash
 xattr -cr "/Applications/Kiro Desk.app"
-```
-
-To run or package the Electron desktop app from source:
-
-```bash
-npm run dev:desktop       # build and launch the Electron desktop app locally
-npm run package:desktop   # build Electron installers into desktop/release/
 ```
 
 To run or build the native Tauri v2 desktop app from source (requires Rust >= 1.85 via `rustup`, the Tauri v2 CLI, and Linux WebKitGTK libs below):
@@ -165,11 +158,10 @@ Kiro Desk allows every tool call kiro asks permission for, once, so treat access
 
 ```bash
 npm install
-KIRO_DESK_TOKEN=dev npm run dev   # run server and web dev servers together
-npm run typecheck                 # type-check all workspaces
-npm test                          # run unit and DOM tests
-npm run build                     # build shared, web, and server bundle
-npm run e2e                       # end-to-end replay test
+KIRO_DESK_TOKEN=dev npm run dev   # run Rust backend and web dev server together
+npm run typecheck                 # type-check TS workspaces
+npm test                          # run web DOM and Rust contract parity tests
+npm run build                     # build shared types and web bundle (web/dist)
 ```
 
 ### Rust Backend & Tauri v2
@@ -188,8 +180,6 @@ npm run build:tauri                       # package Tauri v2 desktop installers
 Workspaces:
 - `shared/` — shared protocol and DTO types
 - `web/` — React 19 + Zustand 5 + Vite 8 frontend
-- `server/` — Fastify 5 + WebSocket backend and CLI
-- `desktop/` — Electron standalone desktop app and packaging config
 - `crates/` — native Rust backend (`kiro-desk-core`, `kiro-desk-mcp`, `kiro-desk-server`, `kiro-desk-cli`)
 - `src-tauri/` — Tauri v2 native desktop app
 

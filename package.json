@@ -5,9 +5,7 @@
   "license": "MIT",
   "workspaces": [
     "shared",
-    "server",
-    "web",
-    "desktop"
+    "web"
   ],
   "engines": {
     "node": ">=24.0.0"
@@ -15,19 +13,15 @@
   "scripts": {
     "build:shared": "npm run build --workspace @kiro-desk/shared",
     "dev": "npm run build:shared && concurrently -n server,web -c cyan,magenta \"npm:dev:server\" \"npm:dev:web\"",
-    "dev:server": "npm run dev --workspace @luandnh/kiro-desk",
+    "dev:server": "cargo run -p kiro-desk-cli --bin kiro-desk",
     "dev:web": "npm run dev --workspace @kiro-desk/web",
-    "build": "npm run build:shared && npm run build --workspace @kiro-desk/web && node scripts/bundle.mjs",
-    "build:desktop": "npm run build && npm run build --workspace @kiro-desk/desktop && node scripts/prepare-desktop.mjs",
-    "dev:desktop": "npm run build && npm run build --workspace @kiro-desk/desktop && npm run dev --workspace @kiro-desk/desktop",
-    "package:desktop": "npm run build:desktop && npm run package --workspace @kiro-desk/desktop",
+    "build": "npm run build:shared && npm run build --workspace @kiro-desk/web",
     "dev:tauri": "cargo tauri dev",
     "build:tauri": "cargo tauri build",
     "test:rust": "cargo test --workspace",
-    "start": "npm run start --workspace @luandnh/kiro-desk",
+    "start": "cargo run --release -p kiro-desk-cli --bin kiro-desk",
     "typecheck": "npm run build:shared && npm run typecheck --workspaces --if-present",
-    "test": "npm run build:shared && node --import tsx --test 'tests/**/*.test.ts'",
-    "e2e": "npm run build:shared && tsx tests/bridge-e2e.ts"
+    "test": "npm run build:shared && node --import tsx --test 'tests/**/*.test.ts'"
   },
   "overrides": {
     "glob": "^15.0.9",
@@ -36,11 +30,12 @@
     "katex": "^0.19.1"
   },
   "devDependencies": {
+    "@types/ws": "^8.5.13",
     "concurrently": "^9.1.0",
-    "esbuild": "0.25.0",
     "hast-util-sanitize": "5.0.2",
     "jsdom": "30.0.1",
     "tsx": "^4.19.2",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "ws": "^8.18.0"
   }
 }

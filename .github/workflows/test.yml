@@ -10,9 +10,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-
 jobs:
   test:
     name: test (node ${{ matrix.node-version }})
@@ -22,8 +19,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The package requires Node >=24 for node:sqlite; 26 catches breakage on the
-        # line users will move to next.
         node-version: [24.x, 26.x]
     steps:
       - name: Checkout
@@ -38,8 +33,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # tsx strips types without checking them, so the test run alone would miss
-      # type regressions; type-check the workspaces explicitly.
       - name: Type-check
         run: npm run typecheck
 

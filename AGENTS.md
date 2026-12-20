@@ -3,8 +3,9 @@
 Kiro Desk is a web client for `kiro-cli` over the Agent Client Protocol: a long task keeps running
 server-side, and on reconnect the client replays what it missed.
 
-Node 24+ (for `node:sqlite`). npm workspaces: `shared/` types, `web/` React 19 + zustand 5 +
-Vite 8, `server/` Fastify 5 + ws — and `server/` is the package published to npm.
+Rust (edition 2024, >= 1.85) + Node 24+ (for frontend tooling & DOM tests). Cargo workspaces:
+`crates/kiro-desk-{core,mcp,server,cli}` + `src-tauri/` (Tauri v2 desktop app). npm workspaces:
+`shared/` types, `web/` React 19 + zustand 5 + Vite 8.
 
 **What Kiro Desk does, how to install and configure it, and the full settings table live in
 [README.md](README.md).** Facts belong there once; this file is procedure, rules and the things
@@ -15,19 +16,23 @@ short and durable.
 
 ```bash
 npm install
-KIRO_DESK_TOKEN=dev npm run dev   # server and web dev servers together
-npm run build                  # bundles the server with esbuild, copies the built web app in
-npm test                       # node --test over tests/**/*.test.ts via tsx
-npm run e2e                    # prompt, disconnect mid-turn, reconnect, replay
-npm run typecheck              # all workspaces
+KIRO_DESK_TOKEN=dev npm run dev   # Rust backend + web dev server together
+npm run build                     # build shared types and web bundle (web/dist)
+npm test                          # node --test over tests/**/*.test.ts via tsx
+npm run test:rust                 # cargo test --workspace
+npm run typecheck                 # all TS workspaces
+npm run dev:tauri                 # launch Tauri v2 desktop app in dev mode
+npm run build:tauri               # build native Tauri v2 installers
 ```
 
 `unset NODE_ENV` first: a stray `production` breaks installs and builds here.
 
 ## Testing and verification
 
-- Run `npm run build`, `npm test`, and `npm run typecheck` before reporting a change as done. For
-  unused code too: `npx tsc -p <ws>/tsconfig.json --noEmit --noUnusedLocals --noUnusedParameters`.
+- Run `npm run build`, `npm test`, `npm run typecheck`, `cargo fmt --all -- --check`,
+  `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace` before
+  reporting a change as done. For unused TS code too:
+  `npx tsc -p <ws>/tsconfig.json --noEmit --noUnusedLocals --noUnusedParameters`.
 - Never report a pass you didn't watch happen. Quote the failing command instead.
 - Tests live in `tests/` and import from source. Components can be rendered: `tests/transcript-dom.test.ts`
   is the worked example. Two things bite. Run from the repo root, tsx never reads `web/tsconfig.json`, so
@@ -67,7 +72,9 @@ npm run typecheck              # all workspaces
   Good: `feat(web): add composer file mentions`, `docs(readme): add demo GIFs`.
   Bad: `update code`, `fixed bug login.`, `feat: add login, fix footer, bump deps`.
   `./scripts/install-hooks.sh` installs a `commit-msg` hook that rejects a malformed header.
-- Work lands through a PR from a branch, not a push to `main`. The PR title uses the same
+- Work lands through a PR from a branch, not a push to `main` — except the repo owner's (`luandnh`)
+  own coding agent, which may push directly to `main` without opening a PR (still verifying first
+  and never force-pushing `main`). When opening a PR, its title uses the same
   `<type>(<scope>): <subject>` form, under 70 characters, and the description holds what changed, what
   was tested, anything left blocked, and a screenshot or GIF for UI changes.
 - Merge with squash unless the commits are a deliberate stack. Delete the branch after merging.
@@ -136,7 +143,7 @@ npm run typecheck              # all workspaces
   for a session summary: `summaryOf` in `SessionManager` is the only place one is assembled.
 - Store updates go through `applyEvent`, which drops anything whose `seq` it has seen. Work that
   bypasses it is discarded silently.
-- **Confined file access** is one sequence in `server/src/util/confinedFile.ts`, and it takes two sets
+- **Confined file access** is one sequence in `crates/kiro-desk-core/src/confined_file.rs`, and it takes two sets
   of roots on purpose: lexical (the session cwd, so `../` can't leave the project) and real (fileRoot,
   checked after symlinks). Collapsing them stops serving symlinks that legitimately leave a workspace.
 - A `transform` on an ancestor becomes the containing block for `position: fixed`, which is why modals

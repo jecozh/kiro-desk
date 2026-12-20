@@ -14,7 +14,6 @@ import { buildWidgetShell } from '../web/src/components/chat/widgetShell.js';
 import { SHIKI_THEMES, buildHighlightRequest, parseShikiTheme } from '../web/src/util/highlightTheme.js';
 import { highlightToHtml, shikiThemeFor } from '../web/src/util/highlighter.js';
 import { mermaidConfigFor } from '../web/src/components/chat/MermaidBlock.js';
-import { getGuidelines, MODULES } from '../server/src/mcp/guidelines.js';
 import { CodeBlock } from '../web/src/components/chat/CodeBlock.js';
 import { WidgetBlock } from '../web/src/components/chat/WidgetBlock.js';
 import { usePreferences } from '../web/src/state/preferences.js';
@@ -177,7 +176,11 @@ describe('no leftover Dracula palette', () => {
   });
 
   it('is absent from the widget guidelines', () => {
-    const text = getGuidelines(MODULES);
+    const guidelinesPath = path.resolve(
+      import.meta.dirname,
+      '../crates/kiro-desk-mcp/src/guidelines.rs',
+    );
+    const text = fs.readFileSync(guidelinesPath, 'utf8');
     assert.match(text, /## Colour/);
     assert.doesNotMatch(text, /\bpurple\b|\bpink\b|dracula/i);
     assert.match(text, /light and (a )?dark theme/);
