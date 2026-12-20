@@ -44,6 +44,7 @@ export function registerChatRoutes(
         // the session existed, so dropping it here strands those files under an id nothing
         // refers to again.
         chatId: body.chatId,
+        ephemeral: body.ephemeral === true,
       });
     } catch (err) {
       reply.code(400);
@@ -181,6 +182,51 @@ export function registerChatRoutes(
       return { error: (err as Error).message };
     }
   });
+
+  // Same answers the websocket takes, for approving from outside the chat's own view.
+  app.post<{ Params: { id: string }; Body: { requestId?: string; optionId?: string; cancelled?: boolean } }>(
+    '/api/chats/:id/permission',
+    async (req, reply) => {
+      const { requestId, optionId, cancelled } = req.body ?? {};
+      if (typeof requestId !== 'string' || !requestId) {
+        reply.code(400);
+        return { error: 'requestId is required' };
+      }
+      if (cancelled !== true && (typeof optionId !== 'string' || !optionId)) {
+        reply.code(400);
+        return { error: 'optionId or cancelled is required' };
+      }
+      try {
+        const ok = manager.answerPermission(req.params.id, requestId, optionId, cancelled === true);
+        if (!ok) {
+          reply.code(409);
+          return { error: 'That permission request is no longer waiting' };
+        }
+        return { ok: true };
+      } catch (err) {
+        reply.code(404);
+        return { error: (err as Error).message };
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string }; Body: { toolCallId?: string; answer?: string } }>(
+    '/api/chats/:id/choice',
+    async (req, reply) => {
+      const { toolCallId, answer } = req.body ?? {};
+      if (typeof toolCallId !== 'string' || !toolCallId || typeof answer !== 'string') {
+        reply.code(400);
+        return { error: 'toolCallId and answer are required' };
+      }
+      try {
+        manager.answerChoice(req.params.id, toolCallId, answer);
+        return { ok: true };
+      } catch (err) {
+        reply.code(409);
+        return { error: (err as Error).message };
+      }
+    },
+  );
 
   app.post<{ Params: { id: string }; Body: SetPermissionModeRequest }>(
     '/api/chats/:id/permission-mode',

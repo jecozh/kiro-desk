@@ -354,7 +354,11 @@ export async function readV3Entries(file: string): Promise<TranscriptEntry[]> {
             out.push({ kind: 'item', item: { type: 'message', message: { id: `t-${line.id}`, role: 'thinking', text: text.trim(), timestamp: at } } });
           }
         } else {
-          out.push({ kind: 'item', item: { type: 'message', message: { id: `a-${line.id}`, role: 'assistant', text, timestamp: at } } });
+          const modelId = assistantModelId(p);
+          out.push({
+            kind: 'item',
+            item: { type: 'message', message: { id: `a-${line.id}`, role: 'assistant', text, timestamp: at, ...(modelId ? { modelId } : {}) } },
+          });
         }
         break;
       }
@@ -464,4 +468,11 @@ export async function readSubExecutions(dir: string): Promise<SubExecution[]> {
 /** A subagent's own conversation file, or undefined for an id that cannot name one. */
 export function subExecutionFile(dir: string, subagentId: string): string | undefined {
   return isValidSessionId(subagentId) ? path.join(dir, 'sub-executions', `${subagentId}.jsonl`) : undefined;
+}
+
+/** The model kiro recorded on an assistant line, if it recorded one. Best effort: kiro's
+ *  files carry no model on most lines, so those messages stay untagged. */
+function assistantModelId(p: Record<string, unknown>): string | undefined {
+  const meta = isRecord(p._meta) && isRecord(p._meta.kiro) ? p._meta.kiro : undefined;
+  return str(p.modelId) ?? str(p.model) ?? str(meta?.modelId);
 }

@@ -552,6 +552,8 @@ export interface ProjectDocInfo {
   name: string;
   exists: boolean;
   size?: number;
+  /** The file's text, when it exists. */
+  content?: string;
 }
 
 export interface ProjectDocsResponse {
@@ -559,6 +561,8 @@ export interface ProjectDocsResponse {
 }
 
 export interface SaveProjectDocRequest {
-  name: string;
+  /** Same as `path`; either names the file. */
+  name?: string;
+  path?: string;
   content: string;
 }

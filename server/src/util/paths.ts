@@ -53,3 +53,21 @@ export function isValidSessionId(id: string): boolean {
 export function isValidChatId(id: string | undefined): id is string {
   return !!id && isValidSessionId(id);
 }
+
+/** Like realConfineToRoot for a path that may not exist yet: the nearest existing ancestor
+ *  is resolved past symlinks and must stay inside `root`. */
+export async function realConfineAncestor(root: string, absPath: string): Promise<boolean> {
+  let current = path.resolve(absPath);
+  for (;;) {
+    if (await realConfineToRoot(root, current)) return true;
+    try {
+      await fsp.lstat(current);
+      return false; // exists, but resolves outside root (or is a broken link)
+    } catch {
+      /* missing: try the parent */
+    }
+    const parent = path.dirname(current);
+    if (parent === current) return false;
+    current = parent;
+  }
+}

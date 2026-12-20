@@ -466,6 +466,10 @@ export class SessionManager {
     return this.projects.create(input);
   }
 
+  getProject(projectId: string): ProjectSummary | undefined {
+    return this.projects.get(projectId);
+  }
+
   renameProject(projectId: string, name: string): boolean {
     return this.projects.rename(projectId, name);
   }
@@ -967,6 +971,7 @@ export class SessionManager {
     chatId?: string;
     /** Takes the project's folder as the cwd, ignoring `cwd` and `freshWorkspace`. */
     projectId?: string;
+    ephemeral?: boolean;
   }): Promise<ChatDetail> {
     const chatId = isValidChatId(opts.chatId) ? opts.chatId : crypto.randomUUID();
     const project = opts.projectId === undefined ? undefined : this.projects.get(opts.projectId);
@@ -983,6 +988,7 @@ export class SessionManager {
       effortLevel: opts.effortLevel ?? (await this.defaultEffort(modelId)),
     });
     this.store.create(chatId);
+    if (opts.ephemeral === true) this.store.setEphemeral(chatId, true);
     if (project) {
       this.store.setProject(chatId, project.projectId);
       this.projects.touch(project.projectId);
@@ -1052,6 +1058,7 @@ export class SessionManager {
 
     this.store.create(branchId);
     this.store.bindSession(branchId, s.sessionId);
+    this.store.setBranchOrigin(branchId, chatId, messageId);
     const parentRow = this.store.get(chatId);
     if (parentRow?.projectId) this.store.setProject(branchId, parentRow.projectId);
     if (parentRow?.title) this.store.setTitle(branchId, parentRow.title);
@@ -1521,6 +1528,11 @@ export class SessionManager {
       contextUsagePercentage:
         snap?.contextUsagePercentage || persisted?.contextUsagePercentage,
       permissionMode: chat.permissionMode ?? 'auto',
+      ...(chat.parentChatId ? { parentChatId: chat.parentChatId } : {}),
+      ...(chat.branchedFromMessageId ? { branchedFromMessageId: chat.branchedFromMessageId } : {}),
+      ...(chat.ephemeral ? { ephemeral: true } : {}),
+      ...(live?.pendingPermission ? { pendingPermission: live.pendingPermission.permission } : {}),
+      ...(live?.choice ? { pendingChoice: { toolCallId: live.choice.toolCallId, title: '', options: [] } } : {}),
       ...(waitingFor ? { waitingFor } : {}),
       ...(lastTurnStatus ? { lastTurnStatus } : {}),
     };
