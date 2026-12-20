@@ -5,6 +5,11 @@ All notable changes to Kiro Desk will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-21
+
+### Removed
+- Removed legacy Electron desktop app (`desktop/`), Node.js backend (`server/`), and npm publish job; Kiro Desk now ships exclusively as the native Rust CLI (`kiro-desk`) and Tauri v2 desktop installers via GitHub Releases.
+
 ## [1.2.0] - 2026-12-21
 
 ### Added
