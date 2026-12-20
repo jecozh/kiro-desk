@@ -62,32 +62,31 @@ Quản lý mặc định của kiro, MCP servers, skills và thiết bị đã �
 
 ## Bắt đầu nhanh
 
+**Ứng dụng Desktop (khuyên dùng — không cần Node.js):** tải bộ cài native Tauri v2 cho macOS (`.dmg`), Linux (`.AppImage` / `.deb`) hoặc Windows (`.msi` / `.exe`) tại [GitHub Releases](https://github.com/luandnh/kiro-desk/releases/latest).
+
+**Cài nhanh bằng 1 dòng lệnh (macOS / Linux):**
+
 ```bash
-git clone https://github.com/luandnh/kiro-desk.git
-cd kiro-desk && npm install && npm run build
-npm start    # in ra access token và URL truy cập
+# Cài binary CLI Rust độc lập `kiro-desk`
+curl -fsSL https://raw.githubusercontent.com/luandnh/kiro-desk/main/scripts/install.sh | sh
+
+# macOS: cài cả CLI lẫn Kiro Desk.app vào /Applications
+curl -fsSL https://raw.githubusercontent.com/luandnh/kiro-desk/main/scripts/install.sh | sh -s -- --app
 ```
 
-Cần Node 24+ và [`kiro-cli`](https://kiro.dev) 3.x đã cài và đăng nhập. Chi tiết bên dưới.
+Cần [`kiro-cli`](https://kiro.dev) 3.x đã cài và đăng nhập.
 
 ## Cài đặt & Chạy
 
-Yêu cầu Node 24+ và [`kiro-cli`](https://kiro.dev) 3.x đã đăng nhập.
+Yêu cầu [`kiro-cli`](https://kiro.dev) 3.x đã cài và đăng nhập.
+
+### CLI độc lập
+
+Cài binary Rust dựng sẵn qua `install.sh` ở trên, tải `kiro-desk-<os>-<arch>` từ [GitHub Releases](https://github.com/luandnh/kiro-desk/releases/latest), hoặc dùng mẫu Homebrew Tap tại [`packaging/homebrew/`](https://github.com/luandnh/kiro-desk/tree/main/packaging/homebrew):
 
 ```bash
-git clone https://github.com/luandnh/kiro-desk.git
-cd kiro-desk
-npm install
-npm run build
-npm start                  # in ra access token và URL truy cập
-```
-
-Có thể link CLI dùng global từ repo:
-
-```bash
-npm link --workspace @luandnh/kiro-desk
-kiro-desk                  # chạy server ở foreground
-kiro-desk service install  # tùy chọn: cài thành systemd user service
+kiro-desk                  # chạy server ở foreground và in access token
+kiro-desk service install  # tùy chọn: cài thành systemd (Linux) hoặc launchd (macOS) user service
 ```
 
 | Lệnh | Mô tả |
@@ -97,7 +96,7 @@ kiro-desk service install  # tùy chọn: cài thành systemd user service
 | `kiro-desk reset-token [value]` | Đặt token mới và đăng xuất tất cả thiết bị |
 | `kiro-desk doctor` | Kiểm tra kiro-cli, cấu hình, thư mục dữ liệu, web app và MCP server |
 | `kiro-desk mcp` | Chạy widget MCP server qua stdio (kiro tự spawn lệnh này) |
-| `kiro-desk service install \| uninstall \| status` | Quản lý systemd user service |
+| `kiro-desk service install \| uninstall \| status` | Quản lý systemd / launchd user service |
 
 Agent `kiro-desk` được cấp sẵn widget tools. Để gắn cho agent khác:
 
@@ -107,13 +106,17 @@ kiro-cli mcp add --name kiro-desk --agent <agent> --command kiro-desk --args mcp
 
 ## Ứng dụng Desktop
 
-Tải bộ cài native Tauri v2 độc lập cho macOS (`.dmg`), Linux (`.AppImage` / `.deb`) hoặc Windows (`.msi` / `.exe`) — cũng như binary CLI Rust độc lập `kiro-desk` — tại [GitHub Releases](https://github.com/luandnh/kiro-desk/releases). Ứng dụng nhúng trực tiếp backend Rust native (không cần Node.js runtime), tự động đăng nhập cục bộ, tiếp tục chạy tác vụ ở khay hệ thống (system tray / menu bar) khi đóng cửa sổ, hỗ trợ thông báo gốc và chọn thư mục của hệ điều hành.
+Tải bộ cài native Tauri v2 độc lập cho macOS (`.dmg`), Linux (`.AppImage` / `.deb`) hoặc Windows (`.msi` / `.exe`) tại [GitHub Releases](https://github.com/luandnh/kiro-desk/releases/latest). Ứng dụng nhúng trực tiếp backend Rust native (không cần Node.js runtime), tự động đăng nhập cục bộ, tiếp tục chạy tác vụ ở khay hệ thống (system tray / menu bar) khi đóng cửa sổ, hỗ trợ kiểm tra cập nhật từ GitHub Releases (**Settings → Desktop → App updates** hoặc **Tray → Check for Updates…**), thông báo gốc và chọn thư mục của hệ điều hành.
 
-Trên macOS, bản build chưa ký có thể bị Gatekeeper chặn. Chạy lệnh sau một lần sau khi chép vào `/Applications`:
+Trên macOS, bản build chưa ký tải thủ công có thể bị Gatekeeper chặn (`install.sh --app` tự động gỡ giúp bạn). Chạy lệnh sau một lần sau khi chép vào `/Applications`:
 
 ```bash
 xattr -cr "/Applications/Kiro Desk.app"
 ```
+
+### Tự động cập nhật có chữ ký (`tauri-plugin-updater`)
+
+Ứng dụng tự kiểm tra `https://github.com/luandnh/kiro-desk/releases/latest/download/latest.json` khi đã cấu hình khóa công khai trong `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`) và secret `TAURI_SIGNING_PRIVATE_KEY` trên GitHub Actions; với bản build chưa ký, ứng dụng tự fallback sang GitHub Releases API để thông báo phiên bản mới và mở trang tải về.
 
 Chạy hoặc đóng gói ứng dụng Desktop native Tauri v2 từ mã nguồn (yêu cầu Rust >= 1.85 qua `rustup`, Tauri v2 CLI và các thư viện WebKitGTK trên Linux bên dưới):
 

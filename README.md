@@ -62,32 +62,31 @@ Manage kiro defaults, MCP servers, skills, and signed-in devices. Light, dark, o
 
 ## Quick start
 
+**Desktop App (recommended — no Node.js required):** download the native Tauri v2 installer for macOS (`.dmg`), Linux (`.AppImage` / `.deb`), or Windows (`.msi` / `.exe`) from [GitHub Releases](https://github.com/luandnh/kiro-desk/releases/latest).
+
+**One-line installer (macOS / Linux):**
+
 ```bash
-git clone https://github.com/luandnh/kiro-desk.git
-cd kiro-desk && npm install && npm run build
-npm start    # prints an access token and the URL to open
+# Install the standalone native Rust `kiro-desk` CLI
+curl -fsSL https://raw.githubusercontent.com/luandnh/kiro-desk/main/scripts/install.sh | sh
+
+# macOS: install both the CLI and Kiro Desk.app into /Applications
+curl -fsSL https://raw.githubusercontent.com/luandnh/kiro-desk/main/scripts/install.sh | sh -s -- --app
 ```
 
-Needs Node 24+ and [`kiro-cli`](https://kiro.dev) 3.x, installed and logged in. Details below.
+Needs [`kiro-cli`](https://kiro.dev) 3.x installed and logged in.
 
 ## Install & Run
 
-Requires Node 24+ and [`kiro-cli`](https://kiro.dev) 3.x (installed and logged in).
+Requires [`kiro-cli`](https://kiro.dev) 3.x (installed and logged in).
+
+### Standalone CLI
+
+Install the prebuilt native Rust binary via `install.sh` above, download `kiro-desk-<os>-<arch>` from [GitHub Releases](https://github.com/luandnh/kiro-desk/releases/latest), or publish/use the Homebrew Tap templates in [`packaging/homebrew/`](https://github.com/luandnh/kiro-desk/tree/main/packaging/homebrew):
 
 ```bash
-git clone https://github.com/luandnh/kiro-desk.git
-cd kiro-desk
-npm install
-npm run build
-npm start                  # prints an access token and the URL to open
-```
-
-You can also link the CLI globally from the checkout:
-
-```bash
-npm link --workspace @luandnh/kiro-desk
-kiro-desk                  # starts the server in the foreground
-kiro-desk service install  # optional: install as a systemd user service
+kiro-desk                  # starts the server in the foreground and prints the access token
+kiro-desk service install  # optional: install as a systemd (Linux) or launchd (macOS) user service
 ```
 
 | Command | Description |
@@ -97,7 +96,7 @@ kiro-desk service install  # optional: install as a systemd user service
 | `kiro-desk reset-token [value]` | Set a new token and sign every device out |
 | `kiro-desk doctor` | Check kiro-cli, settings, data directory, web app, and MCP server |
 | `kiro-desk mcp` | Run the widget MCP server on stdio (kiro spawns this for you) |
-| `kiro-desk service install \| uninstall \| status` | Manage the systemd user service |
+| `kiro-desk service install \| uninstall \| status` | Manage the systemd / launchd user service |
 
 The `kiro-desk` agent gets the widget tools automatically. To enable them for another agent:
 
@@ -107,13 +106,17 @@ kiro-cli mcp add --name kiro-desk --agent <agent> --command kiro-desk --args mcp
 
 ## Desktop App
 
-Download a standalone native Tauri v2 installer for macOS (`.dmg`), Linux (`.AppImage` / `.deb`), or Windows (`.msi` / `.exe`) — as well as the standalone native Rust `kiro-desk` CLI binary — from [GitHub Releases](https://github.com/luandnh/kiro-desk/releases). The desktop app embeds the Rust backend in-process (no Node.js runtime required), auto-signs in locally, keeps tasks running in the system tray when the window is closed, and provides native notifications and folder picking.
+Download a standalone native Tauri v2 installer for macOS (`.dmg`), Linux (`.AppImage` / `.deb`), or Windows (`.msi` / `.exe`) from [GitHub Releases](https://github.com/luandnh/kiro-desk/releases/latest). The desktop app embeds the Rust backend in-process (no Node.js runtime required), auto-signs in locally, keeps tasks running in the system tray when the window is closed, checks for updates from GitHub Releases (**Settings → Desktop → App updates** or **Tray → Check for Updates…**), and provides native notifications and folder picking.
 
-On macOS, unsigned builds may be quarantined by Gatekeeper. Clear the quarantine flag once after copying to `/Applications`:
+On macOS, unsigned builds downloaded manually may be quarantined by Gatekeeper (`install.sh --app` clears this automatically). Clear the quarantine flag once after copying to `/Applications`:
 
 ```bash
 xattr -cr "/Applications/Kiro Desk.app"
 ```
+
+### Signed Auto-Updates (`tauri-plugin-updater`)
+
+The app checks `https://github.com/luandnh/kiro-desk/releases/latest/download/latest.json` when a signing public key is configured in `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`) and `TAURI_SIGNING_PRIVATE_KEY` is set in GitHub Actions Secrets; unsigned builds gracefully fall back to checking the GitHub Releases API and opening the latest release download page.
 
 To run or build the native Tauri v2 desktop app from source (requires Rust >= 1.85 via `rustup`, the Tauri v2 CLI, and Linux WebKitGTK libs below):
 
