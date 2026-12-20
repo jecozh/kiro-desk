@@ -138,6 +138,26 @@ async function existingProjectCwd(cwd: string): Promise<string> {
   return cwd;
 }
 
+function extractChoiceMeta(rawInput: unknown): { title: string; options: string[] } {
+  if (!rawInput || typeof rawInput !== 'object') return { title: '', options: [] };
+  const questions = (rawInput as { questions?: unknown }).questions;
+  if (!Array.isArray(questions) || questions.length === 0) return { title: '', options: [] };
+  const first = questions[0] as { question?: unknown; options?: unknown } | undefined;
+  const title = typeof first?.question === 'string' ? first.question.trim() : '';
+  const options: string[] = [];
+  if (Array.isArray(first?.options)) {
+    for (const item of first.options) {
+      if (typeof item === 'string' && item.trim()) {
+        options.push(item.trim());
+      } else if (item && typeof item === 'object') {
+        const label = (item as { label?: unknown }).label;
+        if (typeof label === 'string' && label.trim()) options.push(label.trim());
+      }
+    }
+  }
+  return { title, options };
+}
+
 // Lets eviction, capacity and session-id adoption be tested without spawning anything.
 export interface ManagedProcess {
   on(event: 'notification', cb: (n: JsonRpcNotification) => void): unknown;
@@ -237,10 +257,10 @@ export class Session {
   // Messages sent into the running turn that the model has not read yet, by kiro's id.
   readonly steers = new Map<string, { text: string; clientId?: string }>();
   // The show_choice calls of the running turn, which are the only calls whose elicitation
-  // Kiro Desk answers.
-  readonly choiceCalls = new Set<string>();
+  // Kiro Desk answers, along with any parsed question/options from rawInput.
+  readonly choiceCalls = new Map<string, { title: string; options: string[] }>();
   // The show_choice call waiting for the user, and kiro's request to answer when they do.
-  choice?: { toolCallId: string; requestId: JsonRpcId; proc: ManagedProcess };
+  choice?: { toolCallId: string; requestId: JsonRpcId; proc: ManagedProcess; title: string; options: string[] };
   // A tool permission request held for the user.
   pendingPermission?: { rpcId: JsonRpcId; proc: ManagedProcess; permission: PendingPermission };
   // Status of the most recently finished turn in this live session.
@@ -758,7 +778,20 @@ export class SessionManager {
       }
       if (subagentId) this.trackSubagentCall(s, subagentId, update);
       if (update.sessionUpdate === 'tool_call' && kiroToolName(update as { title?: string })?.endsWith('show_choice')) {
-        s.choiceCalls.add((update as { toolCallId: string }).toolCallId);
+        const tc = update as { toolCallId: string; rawInput?: unknown };
+        s.choiceCalls.set(tc.toolCallId, extractChoiceMeta(tc.rawInput));
+      } else if (update.sessionUpdate === 'tool_call_update') {
+        const tc = update as { toolCallId?: string; rawInput?: unknown };
+        if (tc.toolCallId && s.choiceCalls.has(tc.toolCallId) && tc.rawInput !== undefined) {
+          const parsed = extractChoiceMeta(tc.rawInput);
+          if (parsed.title || parsed.options.length > 0) {
+            s.choiceCalls.set(tc.toolCallId, parsed);
+            if (s.choice?.toolCallId === tc.toolCallId) {
+              s.choice.title = parsed.title || s.choice.title;
+              if (parsed.options.length > 0) s.choice.options = parsed.options;
+            }
+          }
+        }
       }
       if (s.lastTurn) s.lastTurn.output = true;
       s.record({ kind: 'session_update', update });
@@ -774,7 +807,15 @@ export class SessionManager {
         proc.answerElicitation(id, { action: 'decline' });
         return;
       }
-      s.choice = { toolCallId, requestId: id, proc };
+      const meta = s.choiceCalls.get(toolCallId);
+      const elicitationMsg = typeof params?.elicitation?.message === 'string' ? params.elicitation.message.trim() : '';
+      s.choice = {
+        toolCallId,
+        requestId: id,
+        proc,
+        title: meta?.title || elicitationMsg,
+        options: meta?.options ?? [],
+      };
       s.record({ kind: 'choice_waiting', toolCallId });
       const choiceChatId = this.store.chatIdForSession(s.sessionId);
       if (choiceChatId) this.notifyPush(choiceChatId, 'Waiting for your choice', `choice-${choiceChatId}`);
@@ -1532,7 +1573,7 @@ export class SessionManager {
       ...(chat.branchedFromMessageId ? { branchedFromMessageId: chat.branchedFromMessageId } : {}),
       ...(chat.ephemeral ? { ephemeral: true } : {}),
       ...(live?.pendingPermission ? { pendingPermission: live.pendingPermission.permission } : {}),
-      ...(live?.choice ? { pendingChoice: { toolCallId: live.choice.toolCallId, title: '', options: [] } } : {}),
+      ...(live?.choice ? { pendingChoice: { toolCallId: live.choice.toolCallId, title: live.choice.title, options: live.choice.options } } : {}),
       ...(waitingFor ? { waitingFor } : {}),
       ...(lastTurnStatus ? { lastTurnStatus } : {}),
     };

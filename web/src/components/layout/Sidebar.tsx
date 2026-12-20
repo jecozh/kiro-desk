@@ -1,5 +1,12 @@
-import { Link, useMatch } from 'react-router';
-import { ACTIVITY_PAGE, ANALYTICS_PAGE, CHATS_PAGE, EXTERNAL_PAGE, pathForChat } from '../../util/route.js';
+import { Link, useMatch, useNavigate } from 'react-router';
+import {
+  ACTIVITY_PAGE,
+  ANALYTICS_PAGE,
+  CHATS_PAGE,
+  EXTERNAL_PAGE,
+  pathForChat,
+  pathForProjectHome,
+} from '../../util/route.js';
 import { groupByDate } from '../../util/chatGroups.js';
 import { EXTERNAL_BADGE, externalDeleteWording } from '../../util/continueSession.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -54,6 +61,9 @@ interface Props {
   /** Reject with the server's reason; the sidebar shows it. */
   onRenameProject?: (projectId: string, name: string) => Promise<void>;
   onDeleteProject?: (projectId: string) => Promise<void>;
+  /** Controlled search modal open state (shared with global Cmd/Ctrl+K shortcut). */
+  searchOpen?: boolean;
+  onSearchOpenChange?: (open: boolean) => void;
 }
 
 /** Key of a project's fold state in `collapsed`. */
@@ -104,12 +114,17 @@ export function Sidebar({
   onProjectAdded,
   onRenameProject,
   onDeleteProject,
+  searchOpen: controlledSearchOpen,
+  onSearchOpenChange,
 }: Props) {
+  const navigate = useNavigate();
   // The page and every session under it.
   const onExternal = useMatch({ path: EXTERNAL_PAGE, end: false }) !== null;
   const onActivity = useMatch(ACTIVITY_PAGE) !== null;
   const onAnalytics = useMatch(ANALYTICS_PAGE) !== null;
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [internalSearchOpen, setInternalSearchOpen] = useState(false);
+  const searchOpen = controlledSearchOpen ?? internalSearchOpen;
+  const setSearchOpen = onSearchOpenChange ?? setInternalSearchOpen;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [menuId, setMenuId] = useState<string | null>(null);
   /** The row's ⋮ button, which the portaled menu measures itself against. */
@@ -325,6 +340,17 @@ export function Sidebar({
           </div>
           {projectMenu && menuOpen && (
             <PopoverMenu anchor={projectMenu.anchor} onClose={closeProjectMenu}>
+              <button
+                role="menuitem"
+                className="menu-item"
+                onClick={() => {
+                  closeProjectMenu();
+                  onViewAll();
+                  navigate(pathForProjectHome(p.projectId));
+                }}
+              >
+                Project overview
+              </button>
               <button
                 role="menuitem"
                 className="menu-item"

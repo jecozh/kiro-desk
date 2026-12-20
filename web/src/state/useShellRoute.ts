@@ -9,6 +9,7 @@ import {
   EXTERNAL_PAGE,
   EXTERNAL_ROUTE,
   PROJECT_DRAFT_ROUTE,
+  PROJECT_HOME_ROUTE,
 } from '../util/route.js';
 
 export interface ShellRoute {
@@ -16,6 +17,8 @@ export interface ShellRoute {
   matchedId: string | null;
   /** The project a /p/:id draft belongs to. */
   projectId: string | null;
+  /** The project a /p/:id/overview page shows. */
+  projectHomeId: string | null;
   onChatsPage: boolean;
   onActivityPage: boolean;
   onAnalyticsPage: boolean;
@@ -40,10 +43,28 @@ export function useShellRoute(): ShellRoute {
   const onExternalList = useMatch(EXTERNAL_PAGE) !== null;
   const externalId = useMatch(EXTERNAL_ROUTE)?.params.sessionId ?? null;
   const draftMatch = useMatch(DRAFT_PATH) !== null;
-  const projectId = useMatch(PROJECT_DRAFT_ROUTE)?.params.projectId ?? null;
+  const projectHomeId = useMatch(PROJECT_HOME_ROUTE)?.params.projectId ?? null;
+  const rawProjectId = useMatch(PROJECT_DRAFT_ROUTE)?.params.projectId ?? null;
+  const projectId = projectHomeId !== null ? null : rawProjectId;
   // Pages that list or read things other than the active chat are not a draft, and so leave
   // no draft to keep and no chat socket open for them (syncRoute(null, false)).
-  const onOtherPage = onChatsPage || onActivityPage || onAnalyticsPage || onExternalList || externalId !== null;
+  const onOtherPage =
+    onChatsPage ||
+    onActivityPage ||
+    onAnalyticsPage ||
+    onExternalList ||
+    externalId !== null ||
+    projectHomeId !== null;
   const isDraft = !onOtherPage && (draftMatch || projectId !== null || (!matchedId && activeId === null));
-  return { matchedId, projectId, onChatsPage, onActivityPage, onAnalyticsPage, onExternalList, externalId, isDraft };
+  return {
+    matchedId,
+    projectId,
+    projectHomeId,
+    onChatsPage,
+    onActivityPage,
+    onAnalyticsPage,
+    onExternalList,
+    externalId,
+    isDraft,
+  };
 }

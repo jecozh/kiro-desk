@@ -68,6 +68,9 @@ export function Composer({
   const [loadingSkills, setLoadingSkills] = useState(false);
   const [editingQueueId, setEditingQueueId] = useState<string | null>(null);
   const [editingQueueText, setEditingQueueText] = useState('');
+  const [historyIndex, setHistoryIndex] = useState<number | null>(null);
+  const historyDraftRef = useRef('');
+  const items = useStore((s) => s.items);
   const turnStatus = useStore((s) => s.observability.turnStatus);
   const compacting = useStore((s) => s.observability.compacting);
   const currentModeId = useStore((s) => s.currentModeId);
@@ -206,10 +209,33 @@ export function Composer({
       .map((entry) => entry.item);
   }, [popoverOpen, trigger, chatId, draft, skills, filesVersion]);
 
+  const promptHistory = useMemo(() => {
+    const out: string[] = [];
+    for (const item of items) {
+      if (item.type !== 'message' || item.message.role !== 'user') continue;
+      const t = item.message.text.trim();
+      if (!t) continue;
+      if (out[out.length - 1] !== t) out.push(t);
+    }
+    return out;
+  }, [items]);
+
+  useEffect(() => {
+    setHistoryIndex(null);
+    historyDraftRef.current = '';
+  }, [chatId]);
+
+  useEffect(() => {
+    if (historyIndex !== null && historyIndex >= promptHistory.length) {
+      setHistoryIndex(null);
+    }
+  }, [historyIndex, promptHistory.length]);
+
   useEffect(() => {
     if (!composerInsert) return;
     const add = composerInsert.text;
     clearComposerInsert();
+    setHistoryIndex(null);
     setText((prev) => {
       const next = prev && !prev.endsWith('\n') ? `${prev}\n\n${add}` : `${prev}${add}`;
       setCursor(next.length);
@@ -257,6 +283,7 @@ export function Composer({
       setText(nextText);
       setCursor(nextCursor);
       setDismissedKey(null);
+      setHistoryIndex(null);
       requestAnimationFrame(() => {
         const el = textareaRef.current;
         if (el) {
@@ -346,6 +373,7 @@ export function Composer({
     setText('');
     setCursor(0);
     setDismissedKey(null);
+    setHistoryIndex(null);
     requestAnimationFrame(() => {
       if (textareaRef.current) textareaRef.current.style.height = 'auto';
     });
@@ -356,6 +384,7 @@ export function Composer({
     if (canSteer) {
       sessionController.steer(trimmed);
       setText('');
+      setHistoryIndex(null);
       requestAnimationFrame(() => {
         if (textareaRef.current) textareaRef.current.style.height = 'auto';
       });
@@ -400,6 +429,7 @@ export function Composer({
       uploaded.map((u) => ({ path: u.path, name: u.name, size: u.size, kind: u.kind })),
     );
     setText('');
+    setHistoryIndex(null);
     atts.forEach((a) => a.previewUrl && URL.revokeObjectURL(a.previewUrl));
     setAttachments([]);
     requestAnimationFrame(() => {
@@ -431,6 +461,56 @@ export function Composer({
           if (chosen) selectPopoverItem(chosen);
           return;
         }
+      }
+    }
+    if (
+      !popoverOpen &&
+      promptHistory.length > 0 &&
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.shiftKey
+    ) {
+      if (e.key === 'ArrowUp' && (historyIndex !== null || text === '')) {
+        e.preventDefault();
+        if (historyIndex === null) {
+          historyDraftRef.current = text;
+        }
+        const nextIdx =
+          historyIndex === null ? promptHistory.length - 1 : Math.max(0, historyIndex - 1);
+        const nextText = promptHistory[nextIdx]!;
+        setHistoryIndex(nextIdx);
+        setText(nextText);
+        setCursor(nextText.length);
+        requestAnimationFrame(() => {
+          const el = textareaRef.current;
+          if (el) el.setSelectionRange(nextText.length, nextText.length);
+        });
+        return;
+      }
+      if (e.key === 'ArrowDown' && historyIndex !== null) {
+        e.preventDefault();
+        if (historyIndex < promptHistory.length - 1) {
+          const nextIdx = historyIndex + 1;
+          const nextText = promptHistory[nextIdx]!;
+          setHistoryIndex(nextIdx);
+          setText(nextText);
+          setCursor(nextText.length);
+          requestAnimationFrame(() => {
+            const el = textareaRef.current;
+            if (el) el.setSelectionRange(nextText.length, nextText.length);
+          });
+        } else {
+          const restored = historyDraftRef.current;
+          setHistoryIndex(null);
+          setText(restored);
+          setCursor(restored.length);
+          requestAnimationFrame(() => {
+            const el = textareaRef.current;
+            if (el) el.setSelectionRange(restored.length, restored.length);
+          });
+        }
+        return;
       }
     }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && canQueue) {
@@ -628,6 +708,7 @@ export function Composer({
             setText(next);
             setCursor(e.target.selectionStart ?? next.length);
             setDismissedKey(null);
+            setHistoryIndex(null);
           }}
           onClick={(e) => {
             setCursor(e.currentTarget.selectionStart ?? e.currentTarget.value.length);
