@@ -24,7 +24,10 @@ CREATE TABLE IF NOT EXISTS chats (
   pinned          INTEGER NOT NULL DEFAULT 0,
   project_id      TEXT,
   source          TEXT,
-  permission_mode TEXT NOT NULL DEFAULT 'auto'
+  permission_mode TEXT NOT NULL DEFAULT 'auto',
+  parent_chat_id  TEXT,
+  branched_from_message_id TEXT,
+  ephemeral       INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS projects (
   project_id   TEXT PRIMARY KEY,
@@ -123,6 +126,13 @@ function open(): DatabaseSync {
   if (!columns('chats').includes('pinned')) d.exec('ALTER TABLE chats ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
   if (!columns('chats').includes('project_id')) d.exec('ALTER TABLE chats ADD COLUMN project_id TEXT');
   if (!columns('chats').includes('source')) d.exec('ALTER TABLE chats ADD COLUMN source TEXT');
+  if (!columns('chats').includes('parent_chat_id')) d.exec('ALTER TABLE chats ADD COLUMN parent_chat_id TEXT');
+  if (!columns('chats').includes('branched_from_message_id')) {
+    d.exec('ALTER TABLE chats ADD COLUMN branched_from_message_id TEXT');
+  }
+  if (!columns('chats').includes('ephemeral')) {
+    d.exec('ALTER TABLE chats ADD COLUMN ephemeral INTEGER NOT NULL DEFAULT 0');
+  }
   if (!columns('chats').includes('permission_mode')) {
     d.exec("ALTER TABLE chats ADD COLUMN permission_mode TEXT NOT NULL DEFAULT 'auto'");
   }
