@@ -71,6 +71,8 @@ export function Composer({
   const live = draft || connStatus === 'connected';
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const composerInsert = useStore((s) => s.composerInsert);
+  const clearComposerInsert = useStore((s) => s.clearComposerInsert);
   const mountedRef = useRef(true);
   const filesCacheRef = useRef<Map<string, string[]>>(new Map());
   const filesFetchingRef = useRef<Set<string>>(new Set());
@@ -188,6 +190,26 @@ export function Composer({
       .slice(0, 12)
       .map((entry) => entry.item);
   }, [popoverOpen, trigger, chatId, draft, skills, filesVersion]);
+
+  useEffect(() => {
+    if (!composerInsert) return;
+    const add = composerInsert.text;
+    clearComposerInsert();
+    setText((prev) => {
+      const next = prev && !prev.endsWith('\n') ? `${prev}\n\n${add}` : `${prev}${add}`;
+      setCursor(next.length);
+      return next;
+    });
+    setDismissedKey(null);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        const len = el.value.length;
+        el.setSelectionRange(len, len);
+      }
+    });
+  }, [composerInsert, clearComposerInsert]);
 
   useEffect(() => {
     setActiveIndex(0);

@@ -8,7 +8,7 @@ import {
   slugifyFilename,
 } from '../../util/exportMarkdown.js';
 import { Transcript } from '../chat/Transcript.js';
-import { FileTree } from '../chat/FileTree.js';
+import { WorkspacePanel } from '../chat/WorkspacePanel.js';
 import { FilePreview } from '../chat/FilePreview.js';
 import { Composer } from '../chat/Composer.js';
 import { ProjectPicker } from '../controls/ProjectPicker.js';
@@ -47,7 +47,9 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
   const turnRunning = useStore((s) => s.observability.turnStatus === 'running');
   const dismissChatNotice = useStore((s) => s.dismissChatNotice);
   const draftProject = useStore((s) => s.projects.find((p) => p.projectId === s.draftProjectId));
-  const [showTree, setShowTree] = useState(false);
+  const showTree = useStore((s) => s.workspacePanelOpen);
+  const setShowTree = useStore((s) => s.setWorkspacePanelOpen);
+  const toggleTree = useStore((s) => s.toggleWorkspacePanel);
   const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null);
   const [exporting, setExporting] = useState(false);
   const [copiedMd, setCopiedMd] = useState(false);
@@ -56,7 +58,7 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
   // Tied to the session: without this a switch keeps the panel open as component
   // state, and a new session pops it open as soon as the first prompt gives it an id.
   useEffect(() => {
-    setShowTree(false);
+    useStore.getState().setWorkspacePanelOpen(false);
     setExportAnchor(null);
     setCopiedMd(false);
     clearTimeout(copiedTimer.current);
@@ -279,7 +281,7 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
           {!isDraft && (
             <button
               className={`chat-head-btn ftree-toggle ${showTree ? 'is-active' : ''}`}
-              onClick={() => setShowTree((v) => !v)}
+              onClick={toggleTree}
               title="Toggle file tree"
               aria-label="Toggle file tree"
               aria-pressed={showTree}
@@ -294,7 +296,7 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
 
       {activeId && (
         <aside className={`ftree-aside ${showTree ? 'is-open' : ''}`}>
-          {showTree && <FileTree chatId={activeId} onClose={() => setShowTree(false)} />}
+          {showTree && <WorkspacePanel chatId={activeId} />}
           <FilePreview />
         </aside>
       )}

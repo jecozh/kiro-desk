@@ -85,6 +85,9 @@ export interface KiroDeskState {
   createError: string | null;
   reloadingId: string | null;
   previewPath: string | null;
+  /** Text queued for the composer (e.g. from "Ask Kiro"); the composer clears it once inserted. */
+  composerInsert: { id: number; text: string } | null;
+  workspacePanelOpen: boolean;
 
   bumpFsPath: (path: string) => void;
   setWatchedPaths: (paths: string[]) => void;
@@ -111,6 +114,10 @@ export interface KiroDeskState {
   setCreateError: (message: string | null) => void;
   setReloadingId: (id: string | null) => void;
   openFilePreview: (path: string) => void;
+  insertIntoComposer: (text: string) => void;
+  clearComposerInsert: () => void;
+  setWorkspacePanelOpen: (open: boolean) => void;
+  toggleWorkspacePanel: () => void;
   closeFilePreview: () => void;
   setSubagents: (subagents: SubagentSummary[]) => void;
   markCancelling: () => void;
@@ -151,6 +158,8 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   createError: null,
   reloadingId: null,
   previewPath: null,
+  composerInsert: null,
+  workspacePanelOpen: false,
 
   setConnStatus: (connStatus) => set({ connStatus }),
   setCreateError: (createError) => set({ createError }),
@@ -158,6 +167,10 @@ export const useStore = create<KiroDeskState>((set, get) => ({
 
   openFilePreview: (previewPath) => set({ previewPath }),
   closeFilePreview: () => set({ previewPath: null }),
+  insertIntoComposer: (text) => set((s) => ({ composerInsert: { id: (s.composerInsert?.id ?? 0) + 1, text } })),
+  clearComposerInsert: () => set({ composerInsert: null }),
+  setWorkspacePanelOpen: (workspacePanelOpen) => set({ workspacePanelOpen }),
+  toggleWorkspacePanel: () => set((s) => ({ workspacePanelOpen: !s.workspacePanelOpen })),
   setSubagents: (subagents) => set({ subagents }),
 
   markCancelling: () =>
