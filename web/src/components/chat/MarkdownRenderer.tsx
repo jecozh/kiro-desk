@@ -33,10 +33,10 @@ const MD_COMPONENTS: Components = {
     if (lang === 'mermaid') return <MermaidBlock code={raw} />;
     return <CodeBlock code={raw} lang={lang} />;
   },
-  a(props) {
+  a({ ref: _ref, node: _node, ...props }) {
     return <a {...props} target="_blank" rel="noreferrer noopener" />;
   },
-  table(props) {
+  table({ ref: _ref, node: _node, ...props }) {
     return (
       <div className="md-table">
         <table {...props} />
