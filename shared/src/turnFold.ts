@@ -12,7 +12,12 @@ export interface TurnDraft {
 export const emptyDraft = (): TurnDraft => ({ items: [], streamingText: '', streamingThought: '' });
 
 /** baseId must be unique per commit so React keys stay stable. */
-export function commitDraft(draft: TurnDraft, baseId: string, ts = Date.now()): TranscriptItem[] {
+export function commitDraft(
+  draft: TurnDraft,
+  baseId: string,
+  ts = Date.now(),
+  modelId?: string,
+): TranscriptItem[] {
   const next = [...draft.items];
   if (draft.streamingThought.trim()) {
     next.push({
@@ -28,7 +33,13 @@ export function commitDraft(draft: TurnDraft, baseId: string, ts = Date.now()): 
   if (draft.streamingText.trim()) {
     next.push({
       type: 'message',
-      message: { id: `a-${baseId}`, role: 'assistant', text: draft.streamingText, timestamp: ts },
+      message: {
+        id: `a-${baseId}`,
+        role: 'assistant',
+        text: draft.streamingText,
+        timestamp: ts,
+        ...(modelId ? { modelId } : {}),
+      },
     });
   }
   return next;
@@ -49,6 +60,7 @@ export function foldSessionUpdate(
   u: SessionUpdate,
   seq: number,
   ts: number,
+  modelId?: string,
 ): TurnDraft {
   if (u.sessionUpdate === 'agent_message_chunk') {
     const chunk = (u as { content?: { text?: string } }).content?.text ?? '';
@@ -63,7 +75,7 @@ export function foldSessionUpdate(
     const toolName = kiroToolName(tc);
     return {
       items: [
-        ...commitDraft(draft, `s-${seq}`, ts),
+        ...commitDraft(draft, `s-${seq}`, ts, modelId),
         {
           type: 'tool_call',
           tool: {

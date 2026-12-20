@@ -6,7 +6,16 @@ import { sessionController } from '../../state/sessionController.js';
 import { api } from '../../api/rest.js';
 import type { ConnStatus } from '../../api/SessionSocket.js';
 import { fuzzyScore } from '../../util/fuzzy.js';
-import { PlusIcon, ArrowUpIcon, StopIcon, Spinner, FileIcon, CloseIcon } from '../common/icons.js';
+import {
+  PlusIcon,
+  ArrowUpIcon,
+  StopIcon,
+  Spinner,
+  FileIcon,
+  CloseIcon,
+  PencilIcon,
+  CheckIcon,
+} from '../common/icons.js';
 import { Dropdown } from '../common/Dropdown.js';
 import { AgentPicker, ModelPicker } from '../controls/Pickers.js';
 import { ContextRing } from '../observability/ContextRing.js';
@@ -57,6 +66,8 @@ export function Composer({
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [loadingSkills, setLoadingSkills] = useState(false);
+  const [editingQueueId, setEditingQueueId] = useState<string | null>(null);
+  const [editingQueueText, setEditingQueueText] = useState('');
   const turnStatus = useStore((s) => s.observability.turnStatus);
   const compacting = useStore((s) => s.observability.compacting);
   const currentModeId = useStore((s) => s.currentModeId);
@@ -73,6 +84,10 @@ export function Composer({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const composerInsert = useStore((s) => s.composerInsert);
   const clearComposerInsert = useStore((s) => s.clearComposerInsert);
+  const promptQueue = useStore((s) => s.promptQueue);
+  const enqueuePrompt = useStore((s) => s.enqueuePrompt);
+  const updateQueuedPrompt = useStore((s) => s.updateQueuedPrompt);
+  const removeQueuedPrompt = useStore((s) => s.removeQueuedPrompt);
   const mountedRef = useRef(true);
   const filesCacheRef = useRef<Map<string, string[]>>(new Map());
   const filesFetchingRef = useRef<Set<string>>(new Set());
@@ -322,6 +337,19 @@ export function Composer({
 
   // While a turn runs, a typed message goes into that turn. Files wait for the next prompt.
   const canSteer = running && live && !compacting && !!text.trim() && attachments.length === 0;
+  const canQueue = running && live && !compacting && Boolean(text.trim());
+
+  const enqueueCurrent = () => {
+    const trimmed = text.trim();
+    if (!canQueue || !trimmed) return;
+    enqueuePrompt(trimmed);
+    setText('');
+    setCursor(0);
+    setDismissedKey(null);
+    requestAnimationFrame(() => {
+      if (textareaRef.current) textareaRef.current.style.height = 'auto';
+    });
+  };
 
   const submit = async () => {
     const trimmed = text.trim();
@@ -405,6 +433,11 @@ export function Composer({
         }
       }
     }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && canQueue) {
+      e.preventDefault();
+      enqueueCurrent();
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       submit();
@@ -465,6 +498,93 @@ export function Composer({
       <PermissionPanel />
       <ChoicePanel />
       {error && <div className="composer-error">{error}</div>}
+      {promptQueue.length > 0 && (
+        <div className="composer-queue" aria-label="Queued prompts">
+          <div className="composer-queue-head">
+            <span className="composer-queue-count">Queued ({promptQueue.length})</span>
+          </div>
+          <ul className="composer-queue-list">
+            {promptQueue.map((item, idx) => {
+              const editing = editingQueueId === item.id;
+              return (
+                <li key={item.id} className="composer-queue-item">
+                  <span className="composer-queue-idx">{idx + 1}.</span>
+                  {editing ? (
+                    <>
+                      <input
+                        type="text"
+                        className="composer-queue-edit"
+                        aria-label="Edit queued prompt"
+                        value={editingQueueText}
+                        autoFocus
+                        onChange={(e) => setEditingQueueText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            updateQueuedPrompt(item.id, editingQueueText);
+                            setEditingQueueId(null);
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setEditingQueueId(null);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="composer-queue-act"
+                        aria-label="Save queued prompt"
+                        title="Save"
+                        onClick={() => {
+                          updateQueuedPrompt(item.id, editingQueueText);
+                          setEditingQueueId(null);
+                        }}
+                      >
+                        <CheckIcon size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="composer-queue-act"
+                        aria-label="Cancel edit"
+                        title="Cancel"
+                        onClick={() => setEditingQueueId(null)}
+                      >
+                        <CloseIcon size={13} />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="composer-queue-text" title={item.text}>
+                        {item.text}
+                      </span>
+                      <button
+                        type="button"
+                        className="composer-queue-act"
+                        aria-label="Edit queued prompt"
+                        title="Edit queued prompt"
+                        onClick={() => {
+                          setEditingQueueId(item.id);
+                          setEditingQueueText(item.text);
+                        }}
+                      >
+                        <PencilIcon size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="composer-queue-act"
+                        aria-label="Remove queued prompt"
+                        title="Remove queued prompt"
+                        onClick={() => removeQueuedPrompt(item.id)}
+                      >
+                        <CloseIcon size={13} />
+                      </button>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       <div className="composer-box">
         {popoverOpen && trigger && (
           <ComposerPopover
@@ -552,6 +672,17 @@ export function Composer({
               onChange={(id) => sessionController.changeModel(id)}
               onEffortChange={(level) => sessionController.changeEffort(level)}
             />
+            {canQueue && (
+              <button
+                type="button"
+                className="composer-queue-btn"
+                onClick={enqueueCurrent}
+                aria-label="Queue prompt"
+                title="Queue to send after this turn (Cmd/Ctrl+Enter)"
+              >
+                Queue
+              </button>
+            )}
             {/* While a turn runs, the one button stops it, or sends typed text into it. */}
             {canSteer ? (
               <button

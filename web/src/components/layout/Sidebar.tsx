@@ -159,17 +159,19 @@ export function Sidebar({
     setRenamingId(null);
   };
 
+  // Temporary chats stay out of persistent sidebar history.
+  const persistent = sessions.filter((s) => !s.ephemeral);
   // A chat whose project is gone (or not loaded yet) is listed with Scratch, like the server does.
   const known = new Set(projects.map((p) => p.projectId));
   const inProject = (s: ChatSummary) => !!s.projectId && known.has(s.projectId);
   // Pinned chats stay in the one Pinned list at the top, whichever project they belong to.
-  const pinned = sessions.filter((s) => s.pinned);
+  const pinned = persistent.filter((s) => s.pinned);
   // The open chat stays listed even when it is older than the ones shown.
   const recentOf = (list: ChatSummary[]) =>
     list.filter((s) => !s.pinned).filter((s, i) => i < SIDEBAR_CHATS || s.chatId === activeId);
-  const unpinned = recentOf(sessions.filter((s) => !inProject(s)));
+  const unpinned = recentOf(persistent.filter((s) => !inProject(s)));
   const hasProjects = projects.length > 0;
-  const activeChat = sessions.find((s) => s.chatId === activeId);
+  const activeChat = persistent.find((s) => s.chatId === activeId);
   const activeKey = activeChat && inProject(activeChat) ? projectKey(activeChat.projectId!) : null;
 
   // Opening a chat from elsewhere (search, a link) unfolds the project it is in.
@@ -182,7 +184,7 @@ export function Sidebar({
       return next;
     });
   }, [activeId, activeKey]);
-  const viewAll = sessions.length > 0 && (
+  const viewAll = persistent.length > 0 && (
     <Link className="sidebar-viewall" to={CHATS_PAGE} onClick={onViewAll}>
       View all
     </Link>
@@ -264,7 +266,7 @@ export function Sidebar({
   const projectSection = (p: ProjectSummary) => {
     const key = projectKey(p.projectId);
     const open = !collapsed.has(key);
-    const all = sessions.filter((s) => s.projectId === p.projectId);
+    const all = persistent.filter((s) => s.projectId === p.projectId);
     const rest = all.filter((s) => !s.pinned);
     const shown = recentOf(all);
     const renaming = renamingProjectId === p.projectId;
@@ -367,7 +369,7 @@ export function Sidebar({
 
   /** Chats outside any project. With no projects it is the plain list the sidebar always had. */
   const scratchSection = () => {
-    if (sessions.length === 0) {
+    if (persistent.length === 0) {
       return (
         <>
           {sectionHead(hasProjects ? 'Scratch' : 'Chats', hasProjects ? undefined : groupButton)}
@@ -501,7 +503,7 @@ export function Sidebar({
   const confirmingProject = projects.find((p) => p.projectId === confirmingProjectId);
   const confirmingChat = sessions.find((c) => c.chatId === confirmingId);
   const confirmingWording = confirmingChat ? externalDeleteWording([confirmingChat]) : null;
-  const confirmingProjectChats = sessions.filter((s) => s.projectId === confirmingProjectId).length;
+  const confirmingProjectChats = persistent.filter((s) => s.projectId === confirmingProjectId).length;
 
   return (
     <aside className="sidebar">
@@ -604,7 +606,7 @@ export function Sidebar({
 
       {searchOpen && (
         <SearchModal
-          sessions={sessions}
+          sessions={persistent}
           onOpen={onOpen}
           onClose={() => setSearchOpen(false)}
         />

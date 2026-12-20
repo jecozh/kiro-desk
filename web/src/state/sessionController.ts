@@ -275,6 +275,7 @@ export class SessionController {
         // kiro persists the session shortly after a turn ends; this delay waits for that.
         if (e.payload.kind === 'turn_ended') {
           setTimeout(() => this.refreshSessions(), this.turnEndedRefreshMs);
+          this.dispatchNextQueuedPrompt(id, e.payload.stopReason);
         }
       },
       onStatus: (status) => {
@@ -311,6 +312,25 @@ export class SessionController {
     };
   }
 
+  private dispatchNextQueuedPrompt(chatId: string, stopReason: string): void {
+    if (stopReason === 'cancelled') return;
+    const s = this.state;
+    if (s.activeId !== chatId) return;
+    if (
+      s.observability.turnStatus !== 'idle' ||
+      s.observability.compacting ||
+      s.observability.waitingChoice ||
+      s.observability.waitingPermission ||
+      s.pending.length > 0 ||
+      s.promptQueue.length === 0
+    ) {
+      return;
+    }
+    const next = s.shiftQueuedPrompt();
+    if (!next) return;
+    this.send([{ type: 'text', text: next.text }]);
+  }
+
   private async refetch(id: string): Promise<void> {
     const fresh = await this.api.getChat(id);
     if (this.openTarget !== id) return;
@@ -333,7 +353,9 @@ export class SessionController {
         modelId: opts.modelId,
         effortLevel: opts.effortLevel,
         freshWorkspace: !opts.cwd && !opts.projectId,
+        ...(opts.ephemeral ? { ephemeral: true } : {}),
       });
+      this.state.setDraftEphemeral(false);
       this.refreshSessions();
       // Creating a chat in a project moves its lastUsedAt.
       if (opts.projectId) this.refreshProjects();
@@ -437,12 +459,13 @@ export class SessionController {
     this.state.addPending({ id, text, attachments, content });
 
     if (this.isDraft) {
-      const { currentModeId, currentModelId, currentEffort } = this.state;
+      const { currentModeId, currentModelId, currentEffort, draftEphemeral } = this.state;
       void this.createChat({
         agentId: currentModeId,
         modelId: currentModelId,
         effortLevel: currentEffort,
         projectId: this.state.draftProjectId ?? undefined,
+        ...(draftEphemeral ? { ephemeral: true } : {}),
       }).then((created) => {
         if (created) this.firstPrompt = { id, content, attachments };
         else this.state.markPendingFailed(id, 'Could not start the session.');

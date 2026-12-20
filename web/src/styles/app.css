@@ -1553,6 +1553,21 @@
   opacity: 0;
   transition: opacity 0.12s;
 }
+.msg-model-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  margin-left: 4px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--n2);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--n4);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .msg-assistant:hover .msg-assistant-actions,
 .msg-assistant-actions:focus-within,
 .msg-assistant.is-latest .msg-assistant-actions {
@@ -2842,6 +2857,104 @@ a.websearch-row:hover {
   color: var(--aurora-red);
   padding: 0 4px 8px;
 }
+.composer-queue {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  background: var(--n0);
+  border: 1px solid var(--n2);
+  border-radius: var(--r-lg);
+}
+.composer-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.composer-queue-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--n4);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.composer-queue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.composer-queue-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--n5);
+}
+.composer-queue-idx {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--n4);
+  font-variant-numeric: tabular-nums;
+}
+.composer-queue-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-queue-edit {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--frost);
+  border-radius: var(--r-sm);
+  background: var(--n-abyss);
+  color: var(--n5);
+  font-size: 13px;
+}
+.composer-queue-edit:focus {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--frost);
+}
+.composer-queue-act {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-sm);
+  color: var(--n4);
+  transition: background 0.12s, color 0.12s;
+}
+.composer-queue-act:hover {
+  background: var(--row-hover);
+  color: var(--n5);
+}
+.composer-queue-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--n2);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--n5);
+  background: transparent;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s;
+}
+.composer-queue-btn:hover {
+  background: var(--row-hover);
+}
 .composer-box {
   position: relative;
   display: flex;
@@ -3308,6 +3421,84 @@ a.websearch-row:hover {
 .chat-head-btn:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+.chat-branch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--n2);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--n4);
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s;
+}
+.chat-branch-pill:hover,
+.chat-branch-pill[aria-expanded='true'] {
+  background: var(--row-hover);
+  color: var(--n5);
+}
+.chat-branch-heading {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--n4);
+}
+.chat-branch-item {
+  gap: 8px;
+  justify-content: flex-start;
+  max-width: 280px;
+}
+.chat-branch-item-meta {
+  font-size: 12px;
+  color: var(--n4);
+  flex-shrink: 0;
+}
+.chat-branch-item-icon {
+  color: var(--n4);
+  flex-shrink: 0;
+}
+.chat-branch-item-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.chat-temp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 4px 0 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--n2);
+  background: var(--n1);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--n5);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.chat-temp-delete {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-pill);
+  color: var(--n4);
+  transition: background 0.12s, color 0.12s;
+}
+.chat-temp-delete:hover {
+  background: var(--danger-tint);
+  color: var(--aurora-red);
 }
 
 /* margin-left: auto on the first of the pair pushes both to the right edge. */
@@ -5516,6 +5707,29 @@ a.btn-secondary {
 .draft-project-path.is-scratch {
   font-family: inherit;
 }
+.draft-temp-toggle {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--n2);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--n4);
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.draft-temp-toggle:hover {
+  background: var(--row-hover);
+  color: var(--n5);
+}
+.draft-temp-toggle.is-on {
+  background: var(--n2);
+  border-color: var(--n2);
+  color: var(--n5);
+}
 .pp {
   flex: 0 1 auto;
   min-width: 0;
@@ -6041,8 +6255,13 @@ a.btn-secondary {
   .sidebar-section-btn,
   .composer-btn,
   .composer-plus,
+  .composer-queue-btn,
+  .composer-queue-act,
   .composer-actions-right .dd-trigger,
   .pp-trigger,
+  .draft-temp-toggle,
+  .chat-branch-pill,
+  .chat-temp-delete,
   .msg-action,
   .compaction-head,
   .git-act {
@@ -6054,8 +6273,13 @@ a.btn-secondary {
   .sidebar-section-btn::after,
   .composer-btn::after,
   .composer-plus::after,
+  .composer-queue-btn::after,
+  .composer-queue-act::after,
   .composer-actions-right .dd-trigger::after,
   .pp-trigger::after,
+  .draft-temp-toggle::after,
+  .chat-branch-pill::after,
+  .chat-temp-delete::after,
   .msg-action::after,
   .compaction-head::after,
   .git-act::after {
@@ -6063,7 +6287,8 @@ a.btn-secondary {
     position: absolute;
     inset: -8px;
   }
-  .git-commit-input {
+  .git-commit-input,
+  .composer-queue-edit {
     font-size: 16px;
   }
   .msg-action::after {

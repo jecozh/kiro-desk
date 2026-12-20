@@ -46,6 +46,11 @@ export interface ChatNotice {
   detail: string;
 }
 
+export interface QueuedPrompt {
+  id: string;
+  text: string;
+}
+
 export interface KiroDeskState {
   chats: ChatSummary[];
   /** Most recently used first. */
@@ -54,6 +59,8 @@ export interface KiroDeskState {
   projectsLoaded: boolean;
   /** The project a draft will create its chat in; null is Scratch. Follows the URL. */
   draftProjectId: string | null;
+  /** Whether the next draft chat should be created as a temporary (ephemeral) chat. */
+  draftEphemeral: boolean;
   models: ModelInfo[];
   agents: AgentMode[];
   defaultAgentId: string;
@@ -88,6 +95,8 @@ export interface KiroDeskState {
   /** Text queued for the composer (e.g. from "Ask Kiro"); the composer clears it once inserted. */
   composerInsert: { id: number; text: string } | null;
   workspacePanelOpen: boolean;
+  /** Follow-up prompts queued while a turn runs, dispatched FIFO once turns finish. */
+  promptQueue: QueuedPrompt[];
 
   bumpFsPath: (path: string) => void;
   setWatchedPaths: (paths: string[]) => void;
@@ -97,6 +106,7 @@ export interface KiroDeskState {
   /** Drops the project and moves its chats to Scratch, as the server does. */
   removeProject: (id: string) => void;
   setDraftProject: (id: string | null) => void;
+  setDraftEphemeral: (ephemeral: boolean) => void;
   setModels: (m: ModelInfo[]) => void;
   setAgents: (a: AgentMode[], defaultAgentId: string) => void;
   setLoadingChat: (id: string | null) => void;
@@ -118,6 +128,11 @@ export interface KiroDeskState {
   clearComposerInsert: () => void;
   setWorkspacePanelOpen: (open: boolean) => void;
   toggleWorkspacePanel: () => void;
+  enqueuePrompt: (text: string) => void;
+  updateQueuedPrompt: (id: string, text: string) => void;
+  removeQueuedPrompt: (id: string) => void;
+  shiftQueuedPrompt: () => QueuedPrompt | null;
+  clearPromptQueue: () => void;
   closeFilePreview: () => void;
   setSubagents: (subagents: SubagentSummary[]) => void;
   markCancelling: () => void;
@@ -136,6 +151,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   projects: [],
   projectsLoaded: false,
   draftProjectId: null,
+  draftEphemeral: false,
   models: [],
   agents: [],
   defaultAgentId: 'vibe',
@@ -160,6 +176,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   previewPath: null,
   composerInsert: null,
   workspacePanelOpen: false,
+  promptQueue: [],
 
   setConnStatus: (connStatus) => set({ connStatus }),
   setCreateError: (createError) => set({ createError }),
@@ -171,6 +188,29 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   clearComposerInsert: () => set({ composerInsert: null }),
   setWorkspacePanelOpen: (workspacePanelOpen) => set({ workspacePanelOpen }),
   toggleWorkspacePanel: () => set((s) => ({ workspacePanelOpen: !s.workspacePanelOpen })),
+  enqueuePrompt: (text) => {
+    const clean = text.trim();
+    if (!clean) return;
+    set((s) => ({ promptQueue: [...s.promptQueue, { id: uuid(), text: clean }] }));
+  },
+  updateQueuedPrompt: (id, text) => {
+    const clean = text.trim();
+    set((s) => ({
+      promptQueue: clean
+        ? s.promptQueue.map((item) => (item.id === id ? { ...item, text: clean } : item))
+        : s.promptQueue.filter((item) => item.id !== id),
+    }));
+  },
+  removeQueuedPrompt: (id) =>
+    set((s) => ({ promptQueue: s.promptQueue.filter((item) => item.id !== id) })),
+  shiftQueuedPrompt: () => {
+    const queue = get().promptQueue;
+    if (queue.length === 0) return null;
+    const [first, ...rest] = queue;
+    set({ promptQueue: rest });
+    return first ?? null;
+  },
+  clearPromptQueue: () => set({ promptQueue: [] }),
   setSubagents: (subagents) => set({ subagents }),
 
   markCancelling: () =>
@@ -240,6 +280,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       draftProjectId: s.draftProjectId === id ? null : s.draftProjectId,
     })),
   setDraftProject: (draftProjectId) => set({ draftProjectId }),
+  setDraftEphemeral: (draftEphemeral) => set({ draftEphemeral }),
   setModels: (models) => set({ models }),
   setAgents: (agents, defaultAgentId) => set({ agents, defaultAgentId }),
   setLoadingChat: (loadingChatId) => set({ loadingChatId }),
@@ -261,6 +302,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       streamingText: '',
       streamingThought: '',
       pending: opts?.keepPending ? s.pending : [],
+      promptQueue: s.activeId !== d.summary.chatId ? [] : s.promptQueue,
       chatNotice: null,
       subagents: [],
     })),
@@ -289,6 +331,8 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       streamingText: '',
       streamingThought: '',
       pending: [],
+      promptQueue: [],
+      draftEphemeral: false,
       chatNotice: null,
       currentModeId: undefined,
       currentModelId: undefined,
@@ -356,7 +400,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       }
 
       case 'session_update': {
-        const next = foldSessionUpdate(state, p.update, e.seq, e.ts);
+        const next = foldSessionUpdate(state, p.update, e.seq, e.ts, state.currentModelId);
         if (next !== state) {
           set({
             items: next.items,
@@ -368,7 +412,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       }
 
       case 'turn_ended': {
-        const committed = commitDraft(state, `s-${e.seq}`, e.ts);
+        const committed = commitDraft(state, `s-${e.seq}`, e.ts, state.currentModelId);
         const ended: TranscriptItem[] =
           p.stopReason === 'cancelled'
             ? [...settleTools(committed), { type: 'turn_interrupted', id: `int-${e.seq}`, timestamp: e.ts }]
@@ -387,7 +431,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
         const failure = classifyTurnFailure(p.message);
         set({
           items: [
-            ...settleTools(commitDraft(state, `s-${e.seq}`, e.ts)),
+            ...settleTools(commitDraft(state, `s-${e.seq}`, e.ts, state.currentModelId)),
             { type: 'turn_error', id: `err-${e.seq}`, message: p.message, timestamp: e.ts },
           ],
           chatNotice: failure.sessionWide
@@ -432,7 +476,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
         // Shown where the model read it, after what the turn had said so far.
         set({
           items: [
-            ...commitDraft(state, `s-${e.seq}`, e.ts),
+            ...commitDraft(state, `s-${e.seq}`, e.ts, state.currentModelId),
             { type: 'message', message: { id: `s-${e.seq}`, role: 'user', text: p.text, timestamp: e.ts, steer: true } },
           ],
           streamingText: '',

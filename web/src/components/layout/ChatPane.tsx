@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import { useStore } from '../../state/store.js';
 import { sessionController } from '../../state/sessionController.js';
 import {
@@ -16,12 +16,14 @@ import { WidthToggleButton } from '../controls/AppearanceControls.js';
 import { ConnDot } from '../common/ConnBanner.js';
 import { PopoverMenu } from '../common/PopoverMenu.js';
 import {
+  BranchIcon,
   Spinner,
   CheckIcon,
   DownloadIcon,
   FilesIcon,
   MenuIcon,
   RefreshIcon,
+  TrashIcon,
   WarningIcon,
   CloseIcon,
 } from '../common/icons.js';
@@ -36,6 +38,7 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
   const loadingChatId = useStore((s) => s.loadingChatId);
   const connStatus = useStore((s) => s.connStatus);
   const createError = useStore((s) => s.createError);
+  const chats = useStore((s) => s.chats);
   const activeSummary = useStore((s) => s.chats.find((x) => x.chatId === s.activeId));
   const title = activeSummary?.title;
   const hasItems = useStore((s) => s.items.length > 0);
@@ -47,18 +50,38 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
   const turnRunning = useStore((s) => s.observability.turnStatus === 'running');
   const dismissChatNotice = useStore((s) => s.dismissChatNotice);
   const draftProject = useStore((s) => s.projects.find((p) => p.projectId === s.draftProjectId));
+  const draftEphemeral = useStore((s) => s.draftEphemeral);
+  const setDraftEphemeral = useStore((s) => s.setDraftEphemeral);
   const showTree = useStore((s) => s.workspacePanelOpen);
   const setShowTree = useStore((s) => s.setWorkspacePanelOpen);
   const toggleTree = useStore((s) => s.toggleWorkspacePanel);
+  const [branchAnchor, setBranchAnchor] = useState<HTMLElement | null>(null);
   const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null);
   const [exporting, setExporting] = useState(false);
   const [copiedMd, setCopiedMd] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
+  const parentChat = useMemo(
+    () => (activeSummary?.parentChatId ? chats.find((c) => c.chatId === activeSummary.parentChatId) : undefined),
+    [chats, activeSummary?.parentChatId],
+  );
+  const childBranches = useMemo(
+    () => (activeId ? chats.filter((c) => c.parentChatId === activeId) : []),
+    [chats, activeId],
+  );
+  const hasLineage = Boolean(activeSummary?.parentChatId || childBranches.length > 0);
+  const branchLabel =
+    childBranches.length > 0
+      ? childBranches.length === 1
+        ? '1 branch'
+        : `${childBranches.length} branches`
+      : 'Branched';
+
   // Tied to the session: without this a switch keeps the panel open as component
   // state, and a new session pops it open as soon as the first prompt gives it an id.
   useEffect(() => {
     useStore.getState().setWorkspacePanelOpen(false);
+    setBranchAnchor(null);
     setExportAnchor(null);
     setCopiedMd(false);
     clearTimeout(copiedTimer.current);
@@ -201,6 +224,19 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
         >
           {draftProject ? draftProject.cwd : 'Empty workspace'}
         </span>
+        <button
+          type="button"
+          className={`draft-temp-toggle${draftEphemeral ? ' is-on' : ''}`}
+          aria-pressed={draftEphemeral}
+          title={
+            draftEphemeral
+              ? 'Temporary chat: hidden from sidebar history'
+              : 'Start a temporary chat (hidden from sidebar history)'
+          }
+          onClick={() => setDraftEphemeral(!draftEphemeral)}
+        >
+          Temporary chat
+        </button>
       </div>
       {composer}
     </div>
@@ -230,6 +266,78 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
           {!isDraft && (
             <span className="chat-title" title={title}>
               {title ?? 'Session'}
+            </span>
+          )}
+          {!isDraft && activeId && hasLineage && (
+            <>
+              <button
+                type="button"
+                className="chat-branch-pill"
+                onClick={(e) => {
+                  const anchor = e.currentTarget;
+                  setBranchAnchor((prev) => (prev ? null : anchor));
+                }}
+                aria-label="Branch lineage"
+                aria-haspopup="menu"
+                aria-expanded={branchAnchor !== null}
+                title={parentChat ? `Branched from ${parentChat.title}` : 'Branch lineage'}
+              >
+                <BranchIcon size={13} />
+                <span>{branchLabel}</span>
+              </button>
+              {branchAnchor && (
+                <PopoverMenu anchor={branchAnchor} onClose={() => setBranchAnchor(null)}>
+                  {activeSummary?.parentChatId && (
+                    <button
+                      role="menuitem"
+                      className="menu-item chat-branch-item"
+                      onClick={() => {
+                        setBranchAnchor(null);
+                        sessionController.goToChat(activeSummary.parentChatId!);
+                      }}
+                    >
+                      <span className="chat-branch-item-meta">Branched from</span>
+                      <span className="chat-branch-item-title">{parentChat?.title ?? 'Parent chat'}</span>
+                    </button>
+                  )}
+                  {childBranches.length > 0 && (
+                    <>
+                      {activeSummary?.parentChatId && <div className="menu-sep" role="separator" />}
+                      <div className="chat-branch-heading">
+                        {childBranches.length === 1 ? 'Branch' : `Branches (${childBranches.length})`}
+                      </div>
+                      {childBranches.map((child) => (
+                        <button
+                          key={child.chatId}
+                          role="menuitem"
+                          className="menu-item chat-branch-item"
+                          onClick={() => {
+                            setBranchAnchor(null);
+                            sessionController.goToChat(child.chatId);
+                          }}
+                        >
+                          <BranchIcon size={13} className="chat-branch-item-icon" />
+                          <span className="chat-branch-item-title">{child.title}</span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </PopoverMenu>
+              )}
+            </>
+          )}
+          {!isDraft && activeId && activeSummary?.ephemeral && (
+            <span className="chat-temp-pill" title="Temporary chat: hidden from sidebar history">
+              <span>Temporary</span>
+              <button
+                type="button"
+                className="chat-temp-delete"
+                aria-label="Delete temporary chat"
+                title="Delete temporary chat"
+                onClick={() => void sessionController.deleteChat(activeId)}
+              >
+                <TrashIcon size={13} />
+              </button>
             </span>
           )}
           {!isDraft && <ConnDot status={connStatus} />}
