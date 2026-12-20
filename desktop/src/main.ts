@@ -1,9 +1,12 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import url from 'node:url';
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Notification,
@@ -12,7 +15,16 @@ import {
   shell,
 } from 'electron';
 import { loginAndGetCookie } from './authBridge.js';
+import {
+  DEFAULT_DESKTOP_SETTINGS,
+  loadDesktopSettings,
+  resolveLanUrls,
+  saveDesktopSettings,
+  supportsOpenAtLogin,
+  type DesktopSettings,
+} from './desktopSettings.js';
 import { NotificationWatcher, type DesktopNotificationEvent } from './notifications.js';
+import type { DesktopSettingsSnapshot, LanAccessResult } from './preload.js';
 import { startEmbeddedServer, type EmbeddedServerHandle } from './serverProcess.js';
 import { resolveLoginShellEnv } from './shellEnv.js';
 import {
@@ -36,42 +48,126 @@ interface DesktopPaths {
   serverEntry: string;
   webDist: string;
   iconPath: string;
+  trayIconPath: string;
   preloadPath: string;
   windowStatePath: string;
+  desktopSettingsPath: string;
 }
 
 function resolveDesktopPaths(): DesktopPaths {
   const preloadPath = path.join(__dirname, 'preload.cjs');
-  const windowStatePath = path.join(app.getPath('userData'), 'window-state.json');
+  const userData = app.getPath('userData');
+  const windowStatePath = path.join(userData, 'window-state.json');
+  const desktopSettingsPath = path.join(userData, 'desktop-settings.json');
+  const isMac = process.platform === 'darwin';
 
   if (app.isPackaged) {
+    const iconPath = path.join(process.resourcesPath, 'icon.png');
     return {
       serverEntry: path.join(process.resourcesPath, 'server', 'dist', 'server.js'),
       webDist: path.join(process.resourcesPath, 'server', 'dist', 'web'),
-      iconPath: path.join(process.resourcesPath, 'icon.png'),
+      iconPath,
+      trayIconPath: isMac ? path.join(process.resourcesPath, 'trayTemplate.png') : iconPath,
       preloadPath,
       windowStatePath,
+      desktopSettingsPath,
     };
   }
 
   const repoRoot = path.resolve(__dirname, '../..');
+  const iconPath = path.join(repoRoot, 'web', 'public', 'icons', 'icon-512.png');
   return {
     serverEntry: path.join(repoRoot, 'server', 'dist', 'server.js'),
     webDist: path.join(repoRoot, 'server', 'dist', 'web'),
-    iconPath: path.join(repoRoot, 'web', 'public', 'icons', 'icon-512.png'),
+    iconPath,
+    trayIconPath: isMac
+      ? path.join(repoRoot, 'desktop', 'assets', 'trayTemplate.png')
+      : iconPath,
     preloadPath,
     windowStatePath,
+    desktopSettingsPath,
   };
 }
 
+let desktopPaths: DesktopPaths | null = null;
+let shellEnv: Record<string, string> = {};
+let desktopSettings: DesktopSettings = { ...DEFAULT_DESKTOP_SETTINGS };
 let mainWindow: BrowserWindow | null = null;
 let serverHandle: EmbeddedServerHandle | null = null;
+let currentServerToken: string | null = null;
 let trayHandle: DesktopTrayHandle | null = null;
 let watcher: NotificationWatcher | null = null;
 let runningCount = 0;
+let waitingCount = 0;
 let isQuitting = false;
 let quitInProgress = false;
 let shutdownCompleted = false;
+let lanChangeInFlight: Promise<LanAccessResult> | null = null;
+
+function resolveLanToken(env: Record<string, string>): string {
+  const xdgHome = env.XDG_CONFIG_HOME?.trim() || process.env.XDG_CONFIG_HOME?.trim();
+  const base = xdgHome || path.join(os.homedir(), '.config');
+  const configPath = path.join(base, 'kiro-desk', 'config.json');
+  try {
+    const raw = fs.readFileSync(configPath, 'utf8');
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const token = (parsed as { token?: unknown }).token;
+      if (typeof token === 'string' && token.trim() !== '') {
+        return token.trim();
+      }
+    }
+  } catch {
+    // No saved CLI token; fall back to a fresh random token in main-process memory.
+  }
+  return crypto.randomBytes(32).toString('hex');
+}
+
+function currentLanUrls(): string[] {
+  if (!desktopSettings.lanAccess || !serverHandle) return [];
+  return resolveLanUrls(os.networkInterfaces(), serverHandle.port);
+}
+
+function currentSettingsSnapshot(): DesktopSettingsSnapshot {
+  return {
+    lanAccess: desktopSettings.lanAccess,
+    lanPort: desktopSettings.lanPort,
+    lanUrls: currentLanUrls(),
+    openAtLogin: desktopSettings.openAtLogin,
+    canSetOpenAtLogin: supportsOpenAtLogin(),
+    appVersion: app.getVersion(),
+  };
+}
+
+function applyOpenAtLogin(enabled: boolean): void {
+  if (!supportsOpenAtLogin()) return;
+  try {
+    app.setLoginItemSettings({ openAtLogin: enabled });
+  } catch {
+    // Login item registration may fail in unpackaged dev runs; ignore gracefully.
+  }
+}
+
+function refreshTray(): void {
+  trayHandle?.updateStatus(runningCount, waitingCount, {
+    openAtLogin: desktopSettings.openAtLogin,
+    lanUrls: currentLanUrls(),
+  });
+}
+
+function updateOpenAtLogin(enabled: boolean): DesktopSettingsSnapshot {
+  desktopSettings = { ...desktopSettings, openAtLogin: enabled };
+  if (desktopPaths) {
+    try {
+      saveDesktopSettings(desktopPaths.desktopSettingsPath, desktopSettings);
+    } catch {
+      // Best-effort persistence.
+    }
+  }
+  applyOpenAtLogin(enabled);
+  refreshTray();
+  return currentSettingsSnapshot();
+}
 
 function showMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -93,6 +189,146 @@ function openSettingsInWindow(): void {
   void mainWindow.webContents.executeJavaScript(
     `document.querySelector('.sidebar-foot .snav-item')?.click();`,
   );
+}
+
+function reloadMainWindowToServer(baseUrl: string): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  let target = baseUrl;
+  try {
+    const currentUrl = new URL(mainWindow.webContents.getURL());
+    target = new URL(`${currentUrl.pathname}${currentUrl.search}`, baseUrl).toString();
+  } catch {
+    // Fall back to the server root.
+  }
+  void mainWindow.loadURL(target);
+}
+
+interface StartedServerRuntime {
+  handle: EmbeddedServerHandle;
+  token: string;
+  watcher: NotificationWatcher;
+}
+
+async function startServerAndWatcher(
+  paths: DesktopPaths,
+  env: Record<string, string>,
+  settings: DesktopSettings,
+): Promise<StartedServerRuntime> {
+  const host = settings.lanAccess ? '0.0.0.0' : '127.0.0.1';
+  const port = settings.lanAccess ? settings.lanPort : 0;
+  const token = settings.lanAccess
+    ? resolveLanToken(env)
+    : crypto.randomBytes(32).toString('hex');
+
+  const handle = await startEmbeddedServer({
+    serverEntry: paths.serverEntry,
+    webDist: paths.webDist,
+    host,
+    port,
+    token,
+    env,
+  });
+
+  try {
+    const cookie = await loginAndGetCookie(handle.baseUrl, token);
+    await session.defaultSession.cookies.set({
+      url: handle.baseUrl,
+      name: cookie.name,
+      value: cookie.value,
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+    });
+
+    const nextWatcher = new NotificationWatcher({
+      baseUrl: handle.baseUrl,
+      cookieHeader: `${cookie.name}=${cookie.value}`,
+      shouldNotify: () =>
+        !mainWindow ||
+        mainWindow.isDestroyed() ||
+        !mainWindow.isVisible() ||
+        !mainWindow.isFocused(),
+      onNotify: (event) => showDesktopNotification(event),
+      onUpdate: (chats) => {
+        runningCount = chats.filter((c) => c.running).length;
+        waitingCount = chats.filter((c) => c.waitingFor !== undefined).length;
+        refreshTray();
+      },
+    });
+
+    return { handle, token, watcher: nextWatcher };
+  } catch (err) {
+    await handle.stop();
+    throw err;
+  }
+}
+
+async function performRestartServerForLan(enabled: boolean): Promise<LanAccessResult> {
+  if (!desktopPaths || !serverHandle) {
+    return {
+      ok: false,
+      error: 'Embedded server is not running.',
+      settings: currentSettingsSnapshot(),
+    };
+  }
+  if (desktopSettings.lanAccess === enabled) {
+    return { ok: true, settings: currentSettingsSnapshot() };
+  }
+  if (runningCount > 0) {
+    return {
+      ok: false,
+      error: 'Wait for running tasks to finish before changing LAN access.',
+      settings: currentSettingsSnapshot(),
+    };
+  }
+
+  const previousSettings = desktopSettings;
+  const nextSettings: DesktopSettings = { ...desktopSettings, lanAccess: enabled };
+
+  watcher?.stop();
+  watcher = null;
+  await serverHandle.stop();
+  serverHandle = null;
+  currentServerToken = null;
+
+  try {
+    const started = await startServerAndWatcher(desktopPaths, shellEnv, nextSettings);
+    desktopSettings = nextSettings;
+    saveDesktopSettings(desktopPaths.desktopSettingsPath, desktopSettings);
+    serverHandle = started.handle;
+    currentServerToken = started.token;
+    watcher = started.watcher;
+    watcher.start();
+    reloadMainWindowToServer(serverHandle.baseUrl);
+    refreshTray();
+    return { ok: true, settings: currentSettingsSnapshot() };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    try {
+      const recovered = await startServerAndWatcher(desktopPaths, shellEnv, previousSettings);
+      desktopSettings = previousSettings;
+      serverHandle = recovered.handle;
+      currentServerToken = recovered.token;
+      watcher = recovered.watcher;
+      watcher.start();
+      reloadMainWindowToServer(serverHandle.baseUrl);
+      refreshTray();
+    } catch {
+      // Recovery failed; surface the original error.
+    }
+    return { ok: false, error: message, settings: currentSettingsSnapshot() };
+  }
+}
+
+async function restartServerForLan(enabled: boolean): Promise<LanAccessResult> {
+  if (lanChangeInFlight) return lanChangeInFlight;
+  const task = performRestartServerForLan(enabled);
+  lanChangeInFlight = task;
+  try {
+    return await task;
+  } finally {
+    if (lanChangeInFlight === task) lanChangeInFlight = null;
+  }
 }
 
 function createMainWindow(paths: DesktopPaths, baseUrl: string): BrowserWindow {
@@ -174,9 +410,9 @@ function createMainWindow(paths: DesktopPaths, baseUrl: string): BrowserWindow {
     return { action: 'deny' };
   });
 
-  const allowedOrigin = new URL(baseUrl).origin;
   win.webContents.on('will-navigate', (event, targetUrl) => {
     try {
+      const allowedOrigin = new URL(serverHandle?.baseUrl ?? baseUrl).origin;
       const targetOrigin = new URL(targetUrl).origin;
       if (targetOrigin === allowedOrigin) return;
     } catch {
@@ -217,6 +453,36 @@ function registerIpcHandlers(): void {
     }
     // Never expose the raw launch token to renderer code.
     return { url: serverHandle.baseUrl };
+  });
+
+  ipcMain.handle('kiro-desk:get-desktop-settings', () => {
+    return currentSettingsSnapshot();
+  });
+
+  ipcMain.handle('kiro-desk:set-open-at-login', (_event, rawEnabled: unknown) => {
+    if (typeof rawEnabled !== 'boolean') {
+      return currentSettingsSnapshot();
+    }
+    return updateOpenAtLogin(rawEnabled);
+  });
+
+  ipcMain.handle('kiro-desk:set-lan-access', async (_event, rawEnabled: unknown) => {
+    if (typeof rawEnabled !== 'boolean') {
+      return {
+        ok: false,
+        error: 'Invalid LAN access setting.',
+        settings: currentSettingsSnapshot(),
+      } satisfies LanAccessResult;
+    }
+    return restartServerForLan(rawEnabled);
+  });
+
+  ipcMain.handle('kiro-desk:copy-lan-token', () => {
+    if (!desktopSettings.lanAccess || !currentServerToken) {
+      return { ok: false };
+    }
+    clipboard.writeText(currentServerToken);
+    return { ok: true };
   });
 }
 
@@ -273,27 +539,15 @@ async function confirmAndShutdown(): Promise<void> {
 
 async function bootstrap(): Promise<void> {
   const paths = resolveDesktopPaths();
-  const shellEnv = resolveLoginShellEnv();
-  const launchToken = crypto.randomBytes(32).toString('hex');
+  desktopPaths = paths;
+  shellEnv = resolveLoginShellEnv();
+  desktopSettings = loadDesktopSettings(paths.desktopSettingsPath);
+  applyOpenAtLogin(desktopSettings.openAtLogin);
 
-  serverHandle = await startEmbeddedServer({
-    serverEntry: paths.serverEntry,
-    webDist: paths.webDist,
-    host: '127.0.0.1',
-    port: 0,
-    token: launchToken,
-    env: shellEnv,
-  });
-
-  const cookie = await loginAndGetCookie(serverHandle.baseUrl, launchToken);
-  await session.defaultSession.cookies.set({
-    url: serverHandle.baseUrl,
-    name: cookie.name,
-    value: cookie.value,
-    path: '/',
-    httpOnly: true,
-    sameSite: 'lax',
-  });
+  const started = await startServerAndWatcher(paths, shellEnv, desktopSettings);
+  serverHandle = started.handle;
+  currentServerToken = started.token;
+  watcher = started.watcher;
 
   registerIpcHandlers();
 
@@ -303,24 +557,17 @@ async function bootstrap(): Promise<void> {
     openActivity: () => navigateTo('/activity'),
     openSettings: () => openSettingsInWindow(),
     quit: () => void confirmAndShutdown(),
+    canSetOpenAtLogin: supportsOpenAtLogin(),
+    openAtLogin: desktopSettings.openAtLogin,
+    onToggleOpenAtLogin: (enabled: boolean) => {
+      updateOpenAtLogin(enabled);
+    },
+    lanUrls: currentLanUrls(),
   };
 
   setupApplicationMenu(actions);
-  trayHandle = createDesktopTray(paths.iconPath, actions);
+  trayHandle = createDesktopTray(paths.trayIconPath, actions);
   mainWindow = createMainWindow(paths, serverHandle.baseUrl);
-
-  watcher = new NotificationWatcher({
-    baseUrl: serverHandle.baseUrl,
-    cookieHeader: `${cookie.name}=${cookie.value}`,
-    shouldNotify: () =>
-      !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || !mainWindow.isFocused(),
-    onNotify: (event) => showDesktopNotification(event),
-    onUpdate: (chats) => {
-      runningCount = chats.filter((c) => c.running).length;
-      const waitingCount = chats.filter((c) => c.waitingFor !== undefined).length;
-      trayHandle?.updateStatus(runningCount, waitingCount);
-    },
-  });
   watcher.start();
 }
 

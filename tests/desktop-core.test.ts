@@ -27,9 +27,18 @@ import {
 import { formatTrayStatus, isAllowedExternalUrl } from '../desktop/src/trayAndMenu.js';
 import { startEmbeddedServer } from '../desktop/src/serverProcess.js';
 import {
+  DEFAULT_DESKTOP_SETTINGS,
+  loadDesktopSettings,
+  resolveLanUrls,
+  saveDesktopSettings,
+  supportsOpenAtLogin,
+} from '../desktop/src/desktopSettings.js';
+import {
+  readReleaseVersion,
   resolveRuntimePackages,
   stageDesktopResources,
 } from '../scripts/prepare-desktop.mjs';
+import { buildPackageArgs } from '../desktop/scripts/package.mjs';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kiro-desk-data-desktop-core-'));
 const sessionsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kiro-desk-sessions-desktop-core-'));
@@ -359,6 +368,34 @@ describe('startEmbeddedServer', () => {
     assert.equal(handle.isRunning(), false);
   });
 
+  it('uses 127.0.0.1 for baseUrl when server binds 0.0.0.0', async () => {
+    const fakeServer = path.join(dataDir, 'fake-lan-server.mjs');
+    fs.writeFileSync(
+      fakeServer,
+      `
+      process.send?.({ type: 'ready', host: process.env.KIRO_DESK_HOST, port: 4319 });
+      process.on('SIGTERM', () => process.exit(0));
+      setInterval(() => {}, 10000);
+      `,
+    );
+
+    const handle = await startEmbeddedServer({
+      serverEntry: fakeServer,
+      webDist: dataDir,
+      host: '0.0.0.0',
+      port: 4319,
+      token: 'lan-token',
+      startupTimeoutMs: 5000,
+    });
+    try {
+      assert.equal(handle.host, '0.0.0.0');
+      assert.equal(handle.port, 4319);
+      assert.equal(handle.baseUrl, 'http://127.0.0.1:4319');
+    } finally {
+      await handle.stop();
+    }
+  });
+
   it('rejects when child exits before becoming ready', async () => {
     const failingServer = path.join(dataDir, 'failing-server.mjs');
     fs.writeFileSync(failingServer, `console.error('boom'); process.exit(1);`);
@@ -384,14 +421,17 @@ describe('prepare-desktop staging', () => {
       fs.mkdirSync(path.join(fakeRoot, 'server/dist/web'), { recursive: true });
       fs.mkdirSync(path.join(fakeRoot, 'server/dist/agents'), { recursive: true });
       fs.mkdirSync(path.join(fakeRoot, 'web/public/icons'), { recursive: true });
+      fs.mkdirSync(path.join(fakeRoot, 'desktop/assets'), { recursive: true });
       fs.writeFileSync(path.join(fakeRoot, 'server/dist/server.js'), '// server');
       fs.writeFileSync(path.join(fakeRoot, 'server/dist/mcp.js'), '// mcp');
       fs.writeFileSync(path.join(fakeRoot, 'server/dist/web/index.html'), '<html></html>');
       fs.writeFileSync(path.join(fakeRoot, 'server/dist/agents/prompt.txt'), 'prompt');
       fs.writeFileSync(path.join(fakeRoot, 'web/public/icons/icon-512.png'), 'png');
+      fs.writeFileSync(path.join(fakeRoot, 'desktop/assets/trayTemplate.png'), 'png1x');
+      fs.writeFileSync(path.join(fakeRoot, 'desktop/assets/trayTemplate@2x.png'), 'png2x');
       fs.writeFileSync(
         path.join(fakeRoot, 'server/package.json'),
-        JSON.stringify({ dependencies: { '@scope/pkg': '^1.0.0' } }),
+        JSON.stringify({ version: '1.2.3', dependencies: { '@scope/pkg': '^1.0.0' } }),
       );
 
       // Synthetic node_modules graph: @scope/pkg -> leaf-dep
@@ -418,8 +458,186 @@ describe('prepare-desktop staging', () => {
       assert.ok(fs.existsSync(path.join(result.stagedServerDir, 'node_modules/@scope/pkg/package.json')));
       assert.ok(fs.existsSync(path.join(result.stagedServerDir, 'node_modules/leaf-dep/package.json')));
       assert.ok(fs.existsSync(path.join(result.resourcesDir, 'icon.png')));
+      assert.ok(fs.existsSync(path.join(result.resourcesDir, 'trayTemplate.png')));
+      assert.ok(fs.existsSync(path.join(result.resourcesDir, 'trayTemplate@2x.png')));
     } finally {
       fs.rmSync(fakeRoot, { recursive: true, force: true });
     }
+  });
+
+  it('ships valid 22x22 and 44x44 RGBA macOS tray template PNG icons', () => {
+    const repoRoot = path.resolve(import.meta.dirname, '..');
+    const checks: Array<[string, number, number]> = [
+      ['desktop/assets/trayTemplate.png', 22, 22],
+      ['desktop/assets/trayTemplate@2x.png', 44, 44],
+    ];
+    for (const [rel, expectedW, expectedH] of checks) {
+      const buf = fs.readFileSync(path.join(repoRoot, rel));
+      assert.deepEqual(
+        [...buf.subarray(0, 8)],
+        [137, 80, 78, 71, 13, 10, 26, 10],
+        `${rel} must start with PNG signature`,
+      );
+      assert.equal(buf.subarray(12, 16).toString('ascii'), 'IHDR');
+      assert.equal(buf.readUInt32BE(16), expectedW, `${rel} width`);
+      assert.equal(buf.readUInt32BE(20), expectedH, `${rel} height`);
+      assert.equal(buf[25], 6, `${rel} must be RGBA (color type 6)`);
+    }
+  });
+});
+
+describe('desktopSettings and LAN discovery', () => {
+  it('returns defaults on missing or invalid files and falls back invalid ports', () => {
+    const missingFile = path.join(dataDir, 'nonexistent-desktop-settings.json');
+    assert.deepEqual(loadDesktopSettings(missingFile), DEFAULT_DESKTOP_SETTINGS);
+
+    const invalidFile = path.join(dataDir, 'invalid-desktop-settings.json');
+    fs.writeFileSync(invalidFile, '{broken');
+    assert.deepEqual(loadDesktopSettings(invalidFile), DEFAULT_DESKTOP_SETTINGS);
+
+    fs.writeFileSync(
+      invalidFile,
+      JSON.stringify({ lanAccess: true, lanPort: 99999, openAtLogin: 'yes' }),
+    );
+    assert.deepEqual(loadDesktopSettings(invalidFile), {
+      lanAccess: true,
+      lanPort: 4319,
+      openAtLogin: false,
+    });
+
+    fs.writeFileSync(invalidFile, JSON.stringify({ lanAccess: false, lanPort: 0 }));
+    assert.equal(loadDesktopSettings(invalidFile).lanPort, 4319);
+  });
+
+  it('round-trips settings and writes with 0600 permissions on POSIX', () => {
+    const settingsFile = path.join(dataDir, 'nested', 'desktop-settings.json');
+    saveDesktopSettings(settingsFile, {
+      lanAccess: true,
+      lanPort: 8443,
+      openAtLogin: true,
+    });
+
+    assert.deepEqual(loadDesktopSettings(settingsFile), {
+      lanAccess: true,
+      lanPort: 8443,
+      openAtLogin: true,
+    });
+
+    if (process.platform !== 'win32') {
+      const mode = fs.statSync(settingsFile).mode & 0o777;
+      assert.equal(mode, 0o600);
+    }
+  });
+
+  it('resolves deduplicated sorted non-internal non-link-local IPv4 LAN URLs', () => {
+    const urls = resolveLanUrls(
+      {
+        lo0: [
+          {
+            address: '127.0.0.1',
+            netmask: '255.0.0.0',
+            family: 'IPv4',
+            mac: '00:00:00:00:00:00',
+            internal: true,
+            cidr: '127.0.0.1/8',
+          },
+          {
+            address: '::1',
+            netmask: 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff',
+            family: 'IPv6',
+            mac: '00:00:00:00:00:00',
+            internal: true,
+            cidr: '::1/128',
+            scopeid: 0,
+          },
+        ],
+        en0: [
+          {
+            address: 'fe80::1',
+            netmask: 'ffff:ffff:ffff:ffff::',
+            family: 'IPv6',
+            mac: 'aa:bb:cc:dd:ee:ff',
+            internal: false,
+            cidr: 'fe80::1/64',
+            scopeid: 4,
+          },
+          {
+            address: '192.168.1.42',
+            netmask: '255.255.255.0',
+            family: 'IPv4',
+            mac: 'aa:bb:cc:dd:ee:ff',
+            internal: false,
+            cidr: '192.168.1.42/24',
+          },
+          {
+            address: '169.254.12.34',
+            netmask: '255.255.0.0',
+            family: 'IPv4',
+            mac: 'aa:bb:cc:dd:ee:ff',
+            internal: false,
+            cidr: '169.254.12.34/16',
+          },
+        ],
+        en1: [
+          {
+            address: '10.0.0.8',
+            netmask: '255.255.255.0',
+            family: 'IPv4',
+            mac: '11:22:33:44:55:66',
+            internal: false,
+            cidr: '10.0.0.8/24',
+          },
+          {
+            address: '192.168.1.42',
+            netmask: '255.255.255.0',
+            family: 'IPv4',
+            mac: '11:22:33:44:55:66',
+            internal: false,
+            cidr: '192.168.1.42/24',
+          },
+        ],
+      },
+      4319,
+    );
+
+    assert.deepEqual(urls, ['http://10.0.0.8:4319', 'http://192.168.1.42:4319']);
+    assert.deepEqual(resolveLanUrls({}, 0), []);
+  });
+
+  it('reports Launch at Login support on macOS and Windows only', () => {
+    assert.equal(supportsOpenAtLogin('darwin'), true);
+    assert.equal(supportsOpenAtLogin('win32'), true);
+    assert.equal(supportsOpenAtLogin('linux'), false);
+  });
+});
+
+describe('release version sync and packaging args', () => {
+  it('reads authoritative release version from server/package.json', () => {
+    const repoRoot = path.resolve(import.meta.dirname, '..');
+    const serverPkg = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, 'server/package.json'), 'utf8'),
+    ) as { version: string };
+    assert.equal(readReleaseVersion(repoRoot), serverPkg.version);
+
+    const emptyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kiro-desk-ver-'));
+    try {
+      fs.mkdirSync(path.join(emptyRoot, 'server'), { recursive: true });
+      fs.writeFileSync(path.join(emptyRoot, 'server/package.json'), JSON.stringify({ version: ' ' }));
+      assert.throws(() => readReleaseVersion(emptyRoot), /Missing or empty "version"/);
+    } finally {
+      fs.rmSync(emptyRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('builds electron-builder args with version metadata and forwards extra flags', () => {
+    assert.deepEqual(buildPackageArgs('1.1.0', ['--dir']), [
+      '--config',
+      'electron-builder.yml',
+      '--publish',
+      'never',
+      '-c.extraMetadata.version=1.1.0',
+      '--dir',
+    ]);
+    assert.throws(() => buildPackageArgs('   '), /non-empty/);
   });
 });

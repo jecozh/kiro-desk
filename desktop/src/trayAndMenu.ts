@@ -28,10 +28,19 @@ export interface DesktopMenuActions {
   openActivity: () => void;
   openSettings: () => void;
   quit: () => void;
+  canSetOpenAtLogin?: boolean;
+  openAtLogin?: boolean;
+  onToggleOpenAtLogin?: (enabled: boolean) => void;
+  lanUrls?: string[];
+}
+
+export interface TrayStatusOptions {
+  openAtLogin?: boolean;
+  lanUrls?: string[];
 }
 
 export interface DesktopTrayHandle {
-  updateStatus: (runningCount: number, waitingCount: number) => void;
+  updateStatus: (runningCount: number, waitingCount: number, opts?: TrayStatusOptions) => void;
   destroy: () => void;
 }
 
@@ -160,27 +169,54 @@ export function createDesktopTray(
 
   let image = nativeImage.createFromPath(iconPath);
   if (!image.isEmpty()) {
-    const size = isMac ? 18 : 22;
-    image = image.resize({ width: size, height: size });
+    if (isMac) {
+      image.setTemplateImage(true);
+    } else {
+      image = image.resize({ width: 22, height: 22 });
+    }
   }
 
   const tray: Tray = new ElectronTray(image);
+  let currentOpenAtLogin = actions.openAtLogin ?? false;
+  let currentLanUrls = actions.lanUrls ?? [];
 
-  const updateStatus = (runningCount: number, waitingCount: number) => {
+  const updateStatus = (
+    runningCount: number,
+    waitingCount: number,
+    opts?: TrayStatusOptions,
+  ) => {
+    if (opts?.openAtLogin !== undefined) currentOpenAtLogin = opts.openAtLogin;
+    if (opts?.lanUrls !== undefined) currentLanUrls = opts.lanUrls;
+
     const status = formatTrayStatus(runningCount, waitingCount);
     tray.setToolTip(`Kiro Desk — ${status}`);
 
-    const menu = Menu.buildFromTemplate([
+    const menuItems: MenuItemConstructorOptions[] = [
       { label: `Status: ${status}`, enabled: false },
+      ...(currentLanUrls.length > 0
+        ? [{ label: `LAN: ${currentLanUrls[0]}`, enabled: false }]
+        : []),
       { type: 'separator' },
       { label: 'Show Kiro Desk', click: () => actions.showWindow() },
       { label: 'New Chat', click: () => actions.newChat() },
       { label: 'Activity', click: () => actions.openActivity() },
       { label: 'Settings', click: () => actions.openSettings() },
+      ...(actions.canSetOpenAtLogin && actions.onToggleOpenAtLogin
+        ? [
+            { type: 'separator' as const },
+            {
+              label: 'Launch at Login',
+              type: 'checkbox' as const,
+              checked: currentOpenAtLogin,
+              click: (item: { checked: boolean }) => actions.onToggleOpenAtLogin?.(item.checked),
+            },
+          ]
+        : []),
       { type: 'separator' },
       { label: 'Quit', click: () => actions.quit() },
-    ]);
-    tray.setContextMenu(menu);
+    ];
+
+    tray.setContextMenu(Menu.buildFromTemplate(menuItems));
   };
 
   if (!isMac) {

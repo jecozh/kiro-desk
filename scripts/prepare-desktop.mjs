@@ -8,6 +8,17 @@ function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
 }
 
+/** Reads the authoritative release version from server/package.json. */
+export function readReleaseVersion(rootDir) {
+  const pkgPath = path.join(rootDir, 'server', 'package.json');
+  const pkg = readJson(pkgPath);
+  const version = typeof pkg.version === 'string' ? pkg.version.trim() : '';
+  if (!version) {
+    throw new Error(`Missing or empty "version" in ${pkgPath}`);
+  }
+  return version;
+}
+
 function findInstalledPackage(pkgName, searchRoots) {
   for (const base of searchRoots) {
     const candidate = path.join(base, pkgName);
@@ -97,6 +108,14 @@ export function stageDesktopResources(rootDir, targetResourcesDir = path.join(ro
     throw new Error(`Missing desktop icon: ${iconSrc}`);
   }
 
+  const trayTemplateIcons = ['trayTemplate.png', 'trayTemplate@2x.png'];
+  for (const name of trayTemplateIcons) {
+    const src = path.join(rootDir, 'desktop', 'assets', name);
+    if (!fs.existsSync(src)) {
+      throw new Error(`Missing desktop tray icon: ${src}`);
+    }
+  }
+
   const serverPkg = readJson(path.join(rootDir, 'server', 'package.json'));
   const directDeps = Object.keys(serverPkg.dependencies ?? {});
   const searchRoots = [
@@ -143,6 +162,12 @@ export function stageDesktopResources(rootDir, targetResourcesDir = path.join(ro
   }
 
   fs.copyFileSync(iconSrc, path.join(targetResourcesDir, 'icon.png'));
+  for (const name of trayTemplateIcons) {
+    fs.copyFileSync(
+      path.join(rootDir, 'desktop', 'assets', name),
+      path.join(targetResourcesDir, name),
+    );
+  }
 
   return {
     resourcesDir: targetResourcesDir,
