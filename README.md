@@ -105,6 +105,23 @@ The `kiro-desk` agent gets the widget tools automatically. To enable them for an
 kiro-cli mcp add --name kiro-desk --agent <agent> --command kiro-desk --args mcp
 ```
 
+## Desktop App
+
+Download a standalone installer for macOS (`.dmg` / `.zip`), Linux (`.AppImage` / `.deb`), or Windows (`.exe`) from [GitHub Releases](https://github.com/luandnh/kiro-desk/releases). The desktop app bundles the Kiro Desk server on Electron's embedded Node 24 runtime, auto-signs in locally, runs tasks in the system tray when the window is closed, and uses native notifications and folder picking.
+
+On macOS, unsigned builds may be quarantined by Gatekeeper. Clear the quarantine flag once after copying to `/Applications`:
+
+```bash
+xattr -cr "/Applications/Kiro Desk.app"
+```
+
+To run or package the desktop app from source:
+
+```bash
+npm run dev:desktop       # build and launch the desktop app locally
+npm run package:desktop   # build installers into desktop/release/
+```
+
 ## Configuration
 
 Settings live in `~/.config/kiro-desk/config.json` (written `0600`). Launch-specific settings can also be set via environment variables, which override the file.
@@ -145,6 +162,7 @@ Workspaces:
 - `shared/` — shared protocol and DTO types
 - `web/` — React 19 + Zustand 5 + Vite 8 frontend
 - `server/` — Fastify 5 + WebSocket backend and CLI
+- `desktop/` — Electron standalone desktop app and packaging config
 
 Design tokens and UI conventions are documented in [DESIGN.md](https://github.com/luandnh/kiro-desk/blob/main/DESIGN.md) and [PRODUCT.md](https://github.com/luandnh/kiro-desk/blob/main/PRODUCT.md). Architecture and development guidelines live in [AGENTS.md](https://github.com/luandnh/kiro-desk/blob/main/AGENTS.md).
 

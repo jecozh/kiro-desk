@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/rest.js';
+import { isDesktop, pickDirectory } from '../../util/desktop.js';
 import { useModalFocus } from '../common/useModalFocus.js';
 import { DirectoryPicker } from './DirectoryPicker.js';
 
@@ -19,6 +20,7 @@ interface Props {
  */
 export function ChangeFolderSheet({ chatId, currentCwd, onChanged, onClose }: Props) {
   const [cwd, setCwd] = useState(currentCwd ?? '');
+  const [pickerSeed, setPickerSeed] = useState({ path: currentCwd ?? '', key: 0 });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /**
@@ -28,6 +30,7 @@ export function ChangeFolderSheet({ chatId, currentCwd, onChanged, onClose }: Pr
   const pressedBackdrop = useRef(false);
   const panelRef = useRef<HTMLDivElement>(null);
   useModalFocus(panelRef);
+  const desktop = isDesktop();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -37,6 +40,19 @@ export function ChangeFolderSheet({ chatId, currentCwd, onChanged, onClose }: Pr
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  const browse = async () => {
+    if (saving) return;
+    try {
+      const picked = await pickDirectory();
+      const target = picked?.trim();
+      if (!target) return;
+      setCwd(target);
+      setPickerSeed((prev) => ({ path: target, key: prev.key + 1 }));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
 
   const submit = async () => {
     const target = cwd.trim();
@@ -72,12 +88,25 @@ export function ChangeFolderSheet({ chatId, currentCwd, onChanged, onClose }: Pr
         aria-modal="true"
         aria-labelledby="change-folder-title"
       >
-        <h2 className="sheet-title" id="change-folder-title">
-          Change working directory
-        </h2>
+        <div className="sheet-head">
+          <h2 className="sheet-title" id="change-folder-title">
+            Change working directory
+          </h2>
+          {desktop && (
+            <button
+              type="button"
+              className="btn-secondary sheet-browse-btn"
+              onClick={() => void browse()}
+              disabled={saving}
+            >
+              Browse…
+            </button>
+          )}
+        </div>
 
         <DirectoryPicker
-          initialPath={currentCwd ?? ''}
+          key={pickerSeed.key}
+          initialPath={pickerSeed.path}
           onChange={setCwd}
           onSubmit={submit}
         />
