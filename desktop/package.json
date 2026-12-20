@@ -10,7 +10,7 @@
     "build": "tsc -p tsconfig.json && node scripts/build-preload.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "electron .",
-    "package": "electron-builder --config electron-builder.yml --publish never"
+    "package": "node scripts/package.mjs"
   },
   "devDependencies": {
     "electron": "^45.8.2",
