@@ -5,6 +5,22 @@ All notable changes to Kiro Desk will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-20
+
+### Added
+- **Tabbed Workspace Panel (`Files` | `Changes` | `Artifacts`)**: Inspect Git status and inline unified diffs, stage/unstage/discard files, commit from the browser, and browse session artifacts (`show_widget`, Mermaid diagrams, written/edited files).
+- **Interactive "Ask Kiro" selection**: Highlight code or text in `FilePreview` to insert `@path#Lstart-Lend` and a fenced snippet into the Composer.
+- **Centralized Approvals**: Approve/deny pending tool permissions and answer `show_choice` prompts inline on `/activity` without switching chats.
+- **Prompt Queue**: Queue follow-up prompts while a turn runs (`Queue` / `Cmd/Ctrl+Enter`), edit or remove queued items, and auto-dispatch them sequentially as each turn finishes.
+- **Branch Lineage Switcher**: Persist `parentChatId` and `branchedFromMessageId` on branched chats with a header popover to jump between parent and child branches.
+- **Project Home & Steering Editor (`/p/:projectId/overview`)**: View project chats, 30-day usage stats, and edit `AGENTS.md` and `.kiro/steering/*.md` inline (confined to `fileRoot`).
+- **Global Shortcuts & Prompt History**: Added `Cmd/Ctrl+K` (Search), `Cmd/Ctrl+Shift+O` (New chat), `Cmd/Ctrl+B` (Sidebar), `Cmd/Ctrl+Shift+F` (Workspace panel), `?` (`ShortcutsModal`), and `↑`/`↓` prompt history recall in an empty Composer.
+- **Per-Message Model Badge & Temporary Chat**: Show a zero-shift model badge inside the assistant action row on multi-model chats, and add a Temporary chat (`ephemeral`) toggle kept out of persistent sidebar history.
+- Feature demo GIFs (`workspace.gif` and `workflow.gif`) in `README.md` and `README.vi.md`.
+
+### Changed
+- Upgraded dependencies: React & ReactDOM 19, TypeScript 7 (`tsconfig.base.json` migrated off deprecated `baseUrl`), Vite 8 & `@vitejs/plugin-react` 6, Pino 10, `@fastify/websocket` 11.3.8, and GitHub Actions (`checkout@v7`, `setup-node@v7`).
+
 ## [1.0.1] - 2026-12-19
 
 ### Fixed
