@@ -148,7 +148,6 @@ jobs:
 
   publish-updater-manifest:
     needs: release-tauri
-    if: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -163,7 +162,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "TAURI_SIGNING_PRIVATE_KEY is not set; skipping latest.json."
+            exit 0
+          fi
           mkdir -p updater-sigs
           gh release download "$TAG" --pattern "*.sig" --dir updater-sigs || true
           node -e '
