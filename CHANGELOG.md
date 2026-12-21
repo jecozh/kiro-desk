@@ -5,6 +5,13 @@ All notable changes to Kiro Desk will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.2] - 2026-12-21
+
+### Added
+- **Signed Auto-Updater (`tauri-plugin-updater`)**: In-app update checks and 1-click signed installs from GitHub Releases (`latest.json`) via **Settings → Desktop → App updates** and **Tray → Check for Updates…**, with GitHub Releases API fallback on unsigned builds.
+- **One-line installer & Homebrew Tap**: Added `scripts/install.sh` (CLI + `--app` macOS `.dmg` install) and Homebrew Formula/Cask templates under `packaging/homebrew/`.
+- Updated `README.md` and `README.vi.md` install guides to point directly to GitHub Releases and `install.sh`.
+
 ## [1.2.1] - 2026-12-21
 
 ### Removed
