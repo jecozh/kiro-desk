@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { PermissionMode, PromptContentBlock, SkillInfo, UploadedFile } from '@kiro-desk/shared';
+import type { PermissionMode, PromptContentBlock, SkillInfo, UploadedFile, WorkflowEntry } from '@kiro-desk/shared';
 import { ATTACHMENTS_PREFIX } from '@kiro-desk/shared';
 import { useStore } from '../../state/store.js';
 import { sessionController } from '../../state/sessionController.js';
@@ -15,6 +15,7 @@ import {
   CloseIcon,
   PencilIcon,
   CheckIcon,
+  BranchIcon,
 } from '../common/icons.js';
 import { Dropdown } from '../common/Dropdown.js';
 import { AgentPicker, ModelPicker } from '../controls/Pickers.js';
@@ -66,6 +67,8 @@ export function Composer({
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [loadingSkills, setLoadingSkills] = useState(false);
+  const [workflowsVersion, setWorkflowsVersion] = useState(0);
+  const [loadingWorkflows, setLoadingWorkflows] = useState(false);
   const [editingQueueId, setEditingQueueId] = useState<string | null>(null);
   const [editingQueueText, setEditingQueueText] = useState('');
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
@@ -76,9 +79,16 @@ export function Composer({
   const currentModeId = useStore((s) => s.currentModeId);
   const currentModelId = useStore((s) => s.currentModelId);
   const currentEffort = useStore((s) => s.currentEffort);
-  const permissionMode = useStore(
-    (s) => s.chats.find((c) => c.chatId === s.activeId)?.permissionMode ?? 'auto',
+  const activeSummary = useStore((s) => s.chats.find((c) => c.chatId === s.activeId));
+  const draftProjectId = useStore((s) => s.draftProjectId);
+  const permissionMode = activeSummary?.permissionMode ?? 'auto';
+  const summaryGitBranch = activeSummary?.gitBranch ?? null;
+  const summaryCwd = activeSummary?.cwd;
+  const [gitBranch, setGitBranch] = useState<string | null>(() =>
+    !draft && chatId ? summaryGitBranch : null,
   );
+  const [gitRefreshTick, setGitRefreshTick] = useState(0);
+  const prevTurnStatusRef = useRef(turnStatus);
   const choiceWaiting = useStore((s) => !!s.observability.waitingChoice);
   const running = turnStatus === 'running';
   const cancelling = turnStatus === 'cancelling';
@@ -96,6 +106,8 @@ export function Composer({
   const filesFetchingRef = useRef<Set<string>>(new Set());
   const skillsLoadedRef = useRef(false);
   const skillsFetchingRef = useRef(false);
+  const workflowsCacheRef = useRef<Map<string, WorkflowEntry[]>>(new Map());
+  const workflowsFetchingRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     mountedRef.current = true;
@@ -103,6 +115,58 @@ export function Composer({
       mountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    const prev = prevTurnStatusRef.current;
+    prevTurnStatusRef.current = turnStatus;
+    if (prev === 'running' && turnStatus === 'idle' && !draft && chatId) {
+      setGitRefreshTick((n) => n + 1);
+    }
+  }, [turnStatus, draft, chatId]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (draft) {
+      if (!draftProjectId) {
+        setGitBranch(null);
+        return;
+      }
+      setGitBranch(null);
+      void api
+        .projectGit(draftProjectId)
+        .then((res) => {
+          if (cancelled) return;
+          setGitBranch(res.isRepo && res.branch ? res.branch : null);
+        })
+        .catch(() => {
+          if (!cancelled) setGitBranch(null);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (!chatId) {
+      setGitBranch(null);
+      return;
+    }
+
+    setGitBranch(summaryGitBranch);
+    void api
+      .gitStatus(chatId)
+      .then((res) => {
+        if (cancelled) return;
+        setGitBranch(res.isRepo && res.branch ? res.branch : null);
+      })
+      .catch(() => {
+        /* Keep summary branch quietly on transient or unstubbed git errors. */
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [draft, draftProjectId, chatId, summaryCwd, summaryGitBranch, gitRefreshTick]);
 
   const rawTrigger = detectComposerTrigger(text, cursor);
   const trigger =
@@ -135,6 +199,42 @@ export function Composer({
 
   useEffect(() => {
     if (!popoverOpen || trigger?.kind !== 'slash') return;
+    if (!draft && chatId) {
+      if (!workflowsCacheRef.current.has(chatId) && !workflowsFetchingRef.current.has(chatId)) {
+        workflowsFetchingRef.current.add(chatId);
+        setLoadingWorkflows(true);
+        void api
+          .chatWorkflows(chatId)
+          .then((res) => {
+            workflowsCacheRef.current.set(chatId, res.workflows ?? []);
+            if (mountedRef.current) setWorkflowsVersion((v) => v + 1);
+          })
+          .catch(() => {
+            if (skillsLoadedRef.current || skillsFetchingRef.current) return;
+            skillsFetchingRef.current = true;
+            setLoadingSkills(true);
+            void api
+              .tools()
+              .then((res) => {
+                skillsLoadedRef.current = true;
+                if (mountedRef.current) setSkills(res.skills ?? []);
+              })
+              .catch(() => {
+                skillsLoadedRef.current = true;
+                if (mountedRef.current) setSkills([]);
+              })
+              .finally(() => {
+                skillsFetchingRef.current = false;
+                if (mountedRef.current) setLoadingSkills(false);
+              });
+          })
+          .finally(() => {
+            workflowsFetchingRef.current.delete(chatId);
+            if (mountedRef.current) setLoadingWorkflows(false);
+          });
+      }
+      return;
+    }
     if (skillsLoadedRef.current || skillsFetchingRef.current) return;
     skillsFetchingRef.current = true;
     setLoadingSkills(true);
@@ -152,7 +252,7 @@ export function Composer({
         skillsFetchingRef.current = false;
         if (mountedRef.current) setLoadingSkills(false);
       });
-  }, [popoverOpen, trigger?.kind]);
+  }, [popoverOpen, trigger?.kind, draft, chatId]);
 
   const popoverItems = useMemo<ComposerPopoverItem[]>(() => {
     if (!popoverOpen || !trigger) return [];
@@ -187,15 +287,39 @@ export function Composer({
       run: cmd.run,
     }));
 
-    const skillItems: ComposerPopoverItem[] = skills.map((skill) => ({
-      id: `skill:${skill.name}`,
-      kind: 'skill',
-      label: `/${skill.name}`,
-      description: skill.description || undefined,
-      value: `/${skill.name}`,
-    }));
+    const seenLabels = new Set(commandItems.map((c) => c.label));
+    const extraItems: ComposerPopoverItem[] = [];
+    const chatWorkflows = hasChat && chatId ? workflowsCacheRef.current.get(chatId) : undefined;
 
-    const combined = [...commandItems, ...skillItems];
+    if (chatWorkflows) {
+      for (const wf of chatWorkflows) {
+        const label = `/${wf.name}`;
+        if (seenLabels.has(label)) continue;
+        seenLabels.add(label);
+        extraItems.push({
+          id: `${wf.kind}:${wf.source}:${wf.name}`,
+          kind: wf.kind,
+          label,
+          description: wf.description || undefined,
+          value: label,
+        });
+      }
+    } else {
+      for (const skill of skills) {
+        const label = `/${skill.name}`;
+        if (seenLabels.has(label)) continue;
+        seenLabels.add(label);
+        extraItems.push({
+          id: `skill:${skill.name}`,
+          kind: 'skill',
+          label,
+          description: skill.description || undefined,
+          value: label,
+        });
+      }
+    }
+
+    const combined = [...commandItems, ...extraItems];
     if (!trigger.query) return combined.slice(0, 12);
 
     return combined
@@ -207,7 +331,7 @@ export function Composer({
       .sort((a, b) => b.score - a.score)
       .slice(0, 12)
       .map((entry) => entry.item);
-  }, [popoverOpen, trigger, chatId, draft, skills, filesVersion]);
+  }, [popoverOpen, trigger, chatId, draft, skills, filesVersion, workflowsVersion]);
 
   const promptHistory = useMemo(() => {
     const out: string[] = [];
@@ -671,7 +795,7 @@ export function Composer({
             kind={trigger.kind}
             items={popoverItems}
             activeIndex={clampedActiveIndex}
-            loading={trigger.kind === 'file' ? loadingFiles : loadingSkills}
+            loading={trigger.kind === 'file' ? loadingFiles : loadingWorkflows || loadingSkills}
             onHover={setActiveIndex}
             onSelect={selectPopoverItem}
           />
@@ -722,15 +846,36 @@ export function Composer({
           rows={1}
         />
         <div className="composer-actions">
-          <button
-            className="composer-plus"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={!live || uploading}
-            title="Add photos & files"
-            aria-label="Add photos and files"
-          >
-            <PlusIcon size={18} />
-          </button>
+          <div className="composer-actions-left">
+            <button
+              className="composer-plus"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={!live || uploading}
+              title="Add photos & files"
+              aria-label="Add photos and files"
+            >
+              <PlusIcon size={18} />
+            </button>
+            {gitBranch && (
+              !draft && chatId ? (
+                <button
+                  type="button"
+                  className="composer-branch"
+                  title={`Git branch: ${gitBranch} — view changes`}
+                  aria-label={`Git branch ${gitBranch}, open changes`}
+                  onClick={() => useStore.getState().openWorkspaceTab('changes')}
+                >
+                  <BranchIcon size={13} className="composer-branch-icon" />
+                  <span className="composer-branch-name">{gitBranch}</span>
+                </button>
+              ) : (
+                <span className="composer-branch is-static" title={`Git branch: ${gitBranch}`}>
+                  <BranchIcon size={13} className="composer-branch-icon" />
+                  <span className="composer-branch-name">{gitBranch}</span>
+                </span>
+              )
+            )}
+          </div>
           <div className="composer-actions-right">
             <ContextRing />
             {!draft && chatId && (

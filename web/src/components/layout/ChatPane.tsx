@@ -122,6 +122,7 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
   // state, and a new session pops it open as soon as the first prompt gives it an id.
   useEffect(() => {
     useStore.getState().setWorkspacePanelOpen(false);
+    useStore.getState().setWorkspacePanelTab('files');
     setBranchAnchor(null);
     setExportAnchor(null);
     setCopiedMd(false);

@@ -28,6 +28,8 @@ import type { ConnStatus } from '../api/SessionSocket.js';
 
 export type ToolCallView = TranscriptToolCall;
 
+export type WorkspaceTab = 'files' | 'changes' | 'artifacts' | 'workflow';
+
 interface PendingMessage {
   id: string;
   text: string;
@@ -95,6 +97,7 @@ export interface KiroDeskState {
   /** Text queued for the composer (e.g. from "Ask Kiro"); the composer clears it once inserted. */
   composerInsert: { id: number; text: string } | null;
   workspacePanelOpen: boolean;
+  workspacePanelTab: WorkspaceTab;
   /** Follow-up prompts queued while a turn runs, dispatched FIFO once turns finish. */
   promptQueue: QueuedPrompt[];
 
@@ -127,6 +130,8 @@ export interface KiroDeskState {
   insertIntoComposer: (text: string) => void;
   clearComposerInsert: () => void;
   setWorkspacePanelOpen: (open: boolean) => void;
+  setWorkspacePanelTab: (tab: WorkspaceTab) => void;
+  openWorkspaceTab: (tab: WorkspaceTab) => void;
   toggleWorkspacePanel: () => void;
   enqueuePrompt: (text: string) => void;
   updateQueuedPrompt: (id: string, text: string) => void;
@@ -176,6 +181,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   previewPath: null,
   composerInsert: null,
   workspacePanelOpen: false,
+  workspacePanelTab: 'files',
   promptQueue: [],
 
   setConnStatus: (connStatus) => set({ connStatus }),
@@ -187,6 +193,8 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   insertIntoComposer: (text) => set((s) => ({ composerInsert: { id: (s.composerInsert?.id ?? 0) + 1, text } })),
   clearComposerInsert: () => set({ composerInsert: null }),
   setWorkspacePanelOpen: (workspacePanelOpen) => set({ workspacePanelOpen }),
+  setWorkspacePanelTab: (workspacePanelTab) => set({ workspacePanelTab }),
+  openWorkspaceTab: (workspacePanelTab) => set({ workspacePanelOpen: true, workspacePanelTab }),
   toggleWorkspacePanel: () => set((s) => ({ workspacePanelOpen: !s.workspacePanelOpen })),
   enqueuePrompt: (text) => {
     const clean = text.trim();
@@ -303,6 +311,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       streamingThought: '',
       pending: opts?.keepPending ? s.pending : [],
       promptQueue: s.activeId !== d.summary.chatId ? [] : s.promptQueue,
+      workspacePanelTab: s.activeId !== d.summary.chatId ? 'files' : s.workspacePanelTab,
       chatNotice: null,
       subagents: [],
     })),
@@ -338,6 +347,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       currentModelId: undefined,
       currentEffort: undefined,
       previewPath: null,
+      workspacePanelTab: 'files',
       subagents: [],
     }),
 
