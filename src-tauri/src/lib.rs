@@ -42,9 +42,11 @@ use crate::commands::{
     DesktopServerInfo, DesktopSettingsSnapshot, LanAccessResult, is_allowed_external_url,
 };
 use crate::tray::{TrayViewState, setup_tray, update_tray};
+#[cfg(any(target_os = "macos", test))]
+use crate::window_state::{DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH};
 use crate::window_state::{
-    DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH, DisplayArea, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
-    WindowBounds, clamp_window_bounds, load_window_state, save_window_state,
+    DisplayArea, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowBounds, clamp_window_bounds,
+    load_window_state, save_window_state,
 };
 
 #[derive(Debug, Clone)]
