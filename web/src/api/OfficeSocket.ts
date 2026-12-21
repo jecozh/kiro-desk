@@ -63,7 +63,7 @@ export class OfficeSocket {
   connect(): void {
     if (this.closedByUser) return;
     if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
+      window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
 
@@ -155,11 +155,11 @@ export class OfficeSocket {
     window.removeEventListener('online', this.eager);
     document.removeEventListener('visibilitychange', this.onVisibility);
     if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
+      window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
     if (this.watchdog !== null) {
-      clearInterval(this.watchdog);
+      window.clearInterval(this.watchdog);
       this.watchdog = null;
     }
     const ws = this.ws;

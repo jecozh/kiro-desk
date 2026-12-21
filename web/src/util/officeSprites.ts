@@ -96,6 +96,12 @@ const ACCENT_COLORS: readonly PersonaColor[] = [
 const HAIR_COLORS: readonly PersonaColor[] = ['n2', 'n3', 'n5', 'n6'];
 const MEMBER_ACCESSORIES: readonly Accessory[] = ['none', 'helmet', 'glasses', 'book'];
 
+/** The shared team colour for a session hue (0..359); every member's shirt uses it. */
+export function teamColorForHue(hue: number): PersonaColor {
+  const h = normalizeHue(hue);
+  return TEAM_COLORS[Math.floor(h / 45) % TEAM_COLORS.length]!;
+}
+
 function wordsOf(text: string): string[] {
   return text
     .toLowerCase()
@@ -146,7 +152,7 @@ export function personaForAgent(
   const archetype = archetypeForAgent(agent);
   const isLead = archetype === 'lead';
   const hue = normalizeHue(zoneHue ?? hueForSeed(agent.id));
-  const shirt = TEAM_COLORS[Math.floor(hue / 45) % TEAM_COLORS.length]!;
+  const shirt = teamColorForHue(hue);
 
   let accent: PersonaColor = 'n6';
   if (!isLead) {
