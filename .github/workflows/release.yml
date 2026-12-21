@@ -51,7 +51,7 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            bundles: dmg
+            bundles: dmg,app
           - os: ubuntu-latest
             bundles: deb,appimage
           - os: windows-latest
@@ -210,3 +210,57 @@ jobs:
           if [ -f latest.json ]; then
             gh release upload "$TAG" latest.json --clobber
           fi
+
+  update-homebrew-tap:
+    needs: release-tauri
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update luandnh/homebrew-tap formula and cask
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "HOMEBREW_TAP_TOKEN is not set; skipping Homebrew tap update."
+            exit 0
+          fi
+          VERSION="${TAG#v}"
+          mkdir -p tap-assets
+          gh release download "$TAG" --repo "$REPO" --dir tap-assets \
+            --pattern "kiro-desk-macos-arm64.tar.gz" \
+            --pattern "kiro-desk-linux-x64.tar.gz" \
+            --pattern "Kiro.Desk_${VERSION}_aarch64.dmg"
+          SHA_MAC_CLI="$(sha256sum tap-assets/kiro-desk-macos-arm64.tar.gz | awk '{print $1}')"
+          SHA_LINUX_CLI="$(sha256sum tap-assets/kiro-desk-linux-x64.tar.gz | awk '{print $1}')"
+          SHA_MAC_DMG="$(sha256sum "tap-assets/Kiro.Desk_${VERSION}_aarch64.dmg" | awk '{print $1}')"
+
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/luandnh/homebrew-tap.git" homebrew-tap
+          cd homebrew-tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          VERSION="$VERSION" SHA_MAC_CLI="$SHA_MAC_CLI" SHA_LINUX_CLI="$SHA_LINUX_CLI" SHA_MAC_DMG="$SHA_MAC_DMG" node -e '
+            const fs = require("node:fs");
+            const v = process.env.VERSION;
+            let formula = fs.readFileSync("Formula/kiro-desk.rb", "utf8");
+            formula = formula.replace(/version "[^"]+"/, `version "${v}"`);
+            formula = formula.replace(/(kiro-desk-macos-arm64\.tar\.gz"\s*\n\s*sha256 ")[^"]+(")/, `$1${process.env.SHA_MAC_CLI}$2`);
+            formula = formula.replace(/(kiro-desk-linux-x64\.tar\.gz"\s*\n\s*sha256 ")[^"]+(")/, `$1${process.env.SHA_LINUX_CLI}$2`);
+            fs.writeFileSync("Formula/kiro-desk.rb", formula);
+
+            let cask = fs.readFileSync("Casks/kiro-desk.rb", "utf8");
+            cask = cask.replace(/version "[^"]+"/, `version "${v}"`);
+            cask = cask.replace(/sha256 "[^"]+"/, `sha256 "${process.env.SHA_MAC_DMG}"`);
+            fs.writeFileSync("Casks/kiro-desk.rb", cask);
+          '
+
+          if git diff --quiet; then
+            echo "Homebrew tap already up to date for ${TAG}."
+            exit 0
+          fi
+          git add Formula/kiro-desk.rb Casks/kiro-desk.rb
+          git commit -m "chore: bump kiro-desk to ${TAG}"
+          git push origin main

@@ -7,14 +7,14 @@ class KiroDesk < Formula
   on_macos do
     on_arm do
       url "https://github.com/luandnh/kiro-desk/releases/download/v#{version}/kiro-desk-macos-arm64.tar.gz"
-      sha256 "REPLACE_WITH_MACOS_ARM64_SHA256"
+      sha256 "3827505f080240dca760d372c2f50c5135246dbcb11b58ee61cfdbe9e00edd8c"
     end
   end
 
   on_linux do
     on_intel do
       url "https://github.com/luandnh/kiro-desk/releases/download/v#{version}/kiro-desk-linux-x64.tar.gz"
-      sha256 "REPLACE_WITH_LINUX_X64_SHA256"
+      sha256 "592f02ed0aebf9434e35e1049bb3e24ed4e9160d578bc7db81e41e0b8683c0ad"
     end
   end
 

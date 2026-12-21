@@ -64,6 +64,13 @@ Manage kiro defaults, MCP servers, skills, and signed-in devices. Light, dark, o
 
 **Desktop App (recommended — no Node.js required):** download the native Tauri v2 installer for macOS (`.dmg`), Linux (`.AppImage` / `.deb`), or Windows (`.msi` / `.exe`) from [GitHub Releases](https://github.com/luandnh/kiro-desk/releases/latest).
 
+**Homebrew (macOS / Linux):**
+
+```bash
+brew install --cask luandnh/tap/kiro-desk   # macOS Desktop App
+brew install luandnh/tap/kiro-desk          # standalone Rust CLI
+```
+
 **One-line installer (macOS / Linux):**
 
 ```bash

@@ -1,6 +1,6 @@
 cask "kiro-desk" do
   version "1.2.3"
-  sha256 "REPLACE_WITH_MACOS_DMG_SHA256"
+  sha256 "5d21f6b226dcf15814e0e39b99070e6bed27c1852734554c6bd16d9bc3ff4ae8"
 
   url "https://github.com/luandnh/kiro-desk/releases/download/v#{version}/Kiro.Desk_#{version}_aarch64.dmg",
       verified: "github.com/luandnh/kiro-desk/"

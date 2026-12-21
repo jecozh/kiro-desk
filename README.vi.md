@@ -64,6 +64,13 @@ Quản lý mặc định của kiro, MCP servers, skills và thiết bị đã �
 
 **Ứng dụng Desktop (khuyên dùng — không cần Node.js):** tải bộ cài native Tauri v2 cho macOS (`.dmg`), Linux (`.AppImage` / `.deb`) hoặc Windows (`.msi` / `.exe`) tại [GitHub Releases](https://github.com/luandnh/kiro-desk/releases/latest).
 
+**Homebrew (macOS / Linux):**
+
+```bash
+brew install --cask luandnh/tap/kiro-desk   # ứng dụng Desktop macOS
+brew install luandnh/tap/kiro-desk          # binary CLI Rust độc lập
+```
+
 **Cài nhanh bằng 1 dòng lệnh (macOS / Linux):**
 
 ```bash
