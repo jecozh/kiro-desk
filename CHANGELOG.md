@@ -5,6 +5,15 @@ All notable changes to Kiro Desk will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-21
+
+### Added
+- **Resizable Left Sidebar & Right Workspace Panel**: Drag or keyboard-adjust both the left sidebar (`200–420px`) and right workspace panel (`240–640px`) on desktop with viewport-safe clamping, double-click/Enter reset to defaults, and `localStorage` persistence.
+- **Desktop Window Maximize Toggle & Titlebar Double-Click**: Toggle maximize/restore in the Tauri v2 desktop app via header double-click (`.sidebar-head`, `.chat-head`, `.chats-head`, `.wsp-tabs`) or the desktop-only header maximize button, with deterministic macOS monitor work-area sizing and saved restore bounds.
+- **Fuzzy ("Like") Directory Picker & Repo Branch Badges**: Upgraded `GET /api/fs/dirs` and `DirectoryPicker` from prefix-only matching to ranked case-insensitive substring and fuzzy subsequence matching with instant local filtering, match highlights, clear button, folder icons, and fast `.git/HEAD` branch badges.
+- **Composer Git Branch Indicator**: Displays the checked-out Git branch right inside the composer box for active chats (clicking opens `Changes` and refreshes after turns) and selected draft projects (`GET /api/projects/{id}/git`).
+- **Workflow Panel & Slash Discovery**: Added a `Workflow` tab to `WorkspacePanel` showing the live `todo_list` task checklist, subagent pipeline, and discovered project + global workflows/prompts/skills (`GET /api/chats/{id}/workflows` covering `.kiro/prompts`, `.kiro/workflows`, `.agents/workflows`, `.kiro/skills`, `.agents/skills`, and `~/.kiro/*`) with preview, one-click Insert, and `/` Composer autocomplete integration.
+
 ## [1.2.3] - 2026-12-21
 
 ### Changed
