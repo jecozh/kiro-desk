@@ -77,6 +77,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         )
         .route("/api/chats/{id}/rename", post(chats::rename_chat))
         .route("/api/chats/{id}/pin", post(chats::pin_chat))
+        .route("/api/chats/{id}/archive", post(chats::archive_chat))
+        .route("/api/chats/{id}/icon", post(chats::set_chat_icon))
         .route("/api/chats/{id}/cwd", post(chats::set_chat_cwd))
         .route("/api/chats/{id}/reload", post(chats::reload_chat))
         // Subagents & Office
@@ -100,6 +102,22 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/chats/{id}/download", get(workspace::download_file))
         .route("/api/chats/{id}/preview", get(workspace::preview_file))
         .route("/api/chats/{id}/workflows", get(workspace::list_workflows))
+        .route(
+            "/api/chats/{id}/kiro-config",
+            get(workspace::get_kiro_config),
+        )
+        .route(
+            "/api/chats/{id}/fs/create",
+            post(workspace::create_fs_entry),
+        )
+        .route(
+            "/api/chats/{id}/fs/rename",
+            post(workspace::rename_fs_entry),
+        )
+        .route(
+            "/api/chats/{id}/fs/delete",
+            post(workspace::delete_fs_entry),
+        )
         .route("/api/chats/{id}/git/status", get(git::git_status))
         .route("/api/chats/{id}/git/diff", get(git::git_diff))
         .route("/api/chats/{id}/git/stage", post(git::git_stage))

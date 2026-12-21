@@ -565,6 +565,10 @@ pub struct ChatSummary {
     pub effort_level: Option<String>,
     pub running: bool,
     pub pinned: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<ChatSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -4,6 +4,7 @@
 //! Invokes `git` directly via `tokio::process::Command` with `--literal-pathspecs` and `--`,
 //! never through a shell, confined to chat cwd + `fileRoot`, with a 512 KB diff cap.
 
+use std::collections::HashMap;
 use std::path::{Path as StdPath, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -26,6 +27,8 @@ use crate::state::AppState;
 
 const MAX_BUFFER: usize = 4 * 1024 * 1024;
 const MAX_DIFF_BYTES: usize = 512 * 1024;
+const MAX_UNTRACKED_STAT_FILES: usize = 200;
+const MAX_UNTRACKED_STAT_BYTES: u64 = 256 * 1024;
 
 #[derive(Debug, Default, Deserialize)]
 pub struct GitDiffQuery {
@@ -42,6 +45,10 @@ pub struct GitFileStatus {
     pub worktree: String,
     pub staged: bool,
     pub untracked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub additions: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deletions: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +58,10 @@ pub struct GitStatusResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     pub files: Vec<GitFileStatus>,
+    #[serde(default)]
+    pub total_additions: u64,
+    #[serde(default)]
+    pub total_deletions: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,19 +280,69 @@ where
             },
             staged: !untracked && index_ch != ' ',
             untracked,
+            additions: None,
+            deletions: None,
         });
     }
     (branch, files)
 }
 
+/// Parses `git diff --numstat -z` output into `rel_path -> (additions, deletions)`.
+fn parse_numstat<F>(raw: &str, root_to_cwd: F) -> HashMap<String, (u64, u64)>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let parts: Vec<&str> = raw.split('\0').collect();
+    let mut out: HashMap<String, (u64, u64)> = HashMap::new();
+    let mut i = 0usize;
+    while i < parts.len() {
+        let entry = parts[i];
+        i += 1;
+        if entry.is_empty() {
+            continue;
+        }
+        let mut fields = entry.splitn(3, '\t');
+        let add = fields.next().unwrap_or("");
+        let del = fields.next().unwrap_or("");
+        let path = fields.next().unwrap_or("");
+        let path = if path.is_empty() {
+            // Rename/copy: the old path and then the new path follow as separate fields.
+            if i < parts.len() {
+                i += 1;
+            }
+            if i < parts.len() {
+                let new_path = parts[i];
+                i += 1;
+                new_path
+            } else {
+                ""
+            }
+        } else {
+            path
+        };
+        let (Ok(a), Ok(d)) = (add.parse::<u64>(), del.parse::<u64>()) else {
+            continue;
+        };
+        if let Some(rel) = root_to_cwd(path) {
+            let entry = out.entry(rel).or_insert((0, 0));
+            entry.0 += a;
+            entry.1 += d;
+        }
+    }
+    out
+}
+
 async fn repo_status(cwd: &StdPath) -> GitStatusResponse {
+    let empty = || GitStatusResponse {
+        is_repo: false,
+        branch: None,
+        files: Vec::new(),
+        total_additions: 0,
+        total_deletions: 0,
+    };
     let top = run_git(cwd, &["rev-parse", "--show-toplevel"]).await;
     if !top.ok {
-        return GitStatusResponse {
-            is_repo: false,
-            branch: None,
-            files: Vec::new(),
-        };
+        return empty();
     }
     let root_raw = PathBuf::from(top.stdout.trim());
     let root = std::fs::canonicalize(&root_raw).unwrap_or(root_raw);
@@ -289,24 +350,74 @@ async fn repo_status(cwd: &StdPath) -> GitStatusResponse {
 
     let st = run_git(cwd, &["status", "--porcelain=v1", "-z", "-b", "-uall"]).await;
     if !st.ok {
-        return GitStatusResponse {
-            is_repo: false,
-            branch: None,
-            files: Vec::new(),
-        };
+        return empty();
     }
 
-    let (branch, files) = parse_status(&st.stdout, |p| {
+    let rel_of = |p: &str| -> Option<String> {
         let joined = root.join(p);
         let rel = joined.strip_prefix(&real_cwd).ok()?;
         let s = rel.to_string_lossy().replace('\\', "/");
         if s.starts_with("..") { None } else { Some(s) }
-    });
+    };
+    let (branch, mut files) = parse_status(&st.stdout, rel_of);
+
+    let mut stats: HashMap<String, (u64, u64)> = HashMap::new();
+    let unstaged = run_git(cwd, &["diff", "--numstat", "-z", "--"]).await;
+    if unstaged.ok {
+        for (path, (a, d)) in parse_numstat(&unstaged.stdout, rel_of) {
+            let entry = stats.entry(path).or_insert((0, 0));
+            entry.0 += a;
+            entry.1 += d;
+        }
+    }
+    let staged = run_git(cwd, &["diff", "--cached", "--numstat", "-z", "--"]).await;
+    if staged.ok {
+        for (path, (a, d)) in parse_numstat(&staged.stdout, rel_of) {
+            let entry = stats.entry(path).or_insert((0, 0));
+            entry.0 += a;
+            entry.1 += d;
+        }
+    }
+
+    let mut untracked_checked = 0usize;
+    for f in &mut files {
+        if f.untracked && untracked_checked < MAX_UNTRACKED_STAT_FILES {
+            untracked_checked += 1;
+            let abs = real_cwd.join(&f.path);
+            let Ok(meta) = tokio::fs::symlink_metadata(&abs).await else {
+                continue;
+            };
+            if !meta.is_file() || meta.len() > MAX_UNTRACKED_STAT_BYTES {
+                continue;
+            }
+            let Ok(bytes) = tokio::fs::read(&abs).await else {
+                continue;
+            };
+            if bytes.contains(&0) {
+                continue;
+            }
+            let Ok(text) = std::str::from_utf8(&bytes) else {
+                continue;
+            };
+            let lines = text.lines().count() as u64;
+            let entry = stats.entry(f.path.clone()).or_insert((0, 0));
+            entry.0 += lines;
+        }
+        if let Some(&(a, d)) = stats.get(&f.path) {
+            f.additions = Some(a);
+            f.deletions = Some(d);
+        }
+    }
+
+    let total_additions = files.iter().filter_map(|f| f.additions).sum();
+    let total_deletions = files.iter().filter_map(|f| f.deletions).sum();
 
     GitStatusResponse {
         is_repo: true,
         branch,
         files,
+        total_additions,
+        total_deletions,
     }
 }
 

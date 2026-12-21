@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS chats (
   title           TEXT,
   cwd             TEXT,
   pinned          INTEGER NOT NULL DEFAULT 0,
+  archived        INTEGER NOT NULL DEFAULT 0,
+  icon            TEXT,
   project_id      TEXT,
   source          TEXT,
   permission_mode TEXT NOT NULL DEFAULT 'auto',
@@ -95,7 +97,7 @@ CREATE TABLE IF NOT EXISTS transcript_fts_meta (
 );
 "#;
 
-const CHAT_COLUMNS: &str = "chat_id, session_id, title, cwd, pinned, project_id, source, permission_mode, parent_chat_id, branched_from_message_id, ephemeral";
+const CHAT_COLUMNS: &str = "chat_id, session_id, title, cwd, pinned, project_id, source, permission_mode, parent_chat_id, branched_from_message_id, ephemeral, archived, icon";
 const PROJECT_COLUMNS: &str = "project_id, name, cwd, created_at, last_used_at";
 const MAX_QUERY_TOKENS: usize = 12;
 
@@ -177,6 +179,8 @@ pub struct ChatRow {
     pub parent_chat_id: Option<String>,
     pub branched_from_message_id: Option<String>,
     pub ephemeral: bool,
+    pub archived: bool,
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -554,6 +558,26 @@ impl Database {
             let changed = conn.execute(
                 "UPDATE chats SET pinned = ?1 WHERE chat_id = ?2",
                 params![i32::from(pinned), chat_id],
+            )?;
+            Ok(changed > 0)
+        })
+    }
+
+    pub fn set_chat_archived(&self, chat_id: &str, archived: bool) -> DbResult<bool> {
+        self.with_conn(|conn| {
+            let changed = conn.execute(
+                "UPDATE chats SET archived = ?1 WHERE chat_id = ?2",
+                params![i32::from(archived), chat_id],
+            )?;
+            Ok(changed > 0)
+        })
+    }
+
+    pub fn set_chat_icon(&self, chat_id: &str, icon: Option<&str>) -> DbResult<bool> {
+        self.with_conn(|conn| {
+            let changed = conn.execute(
+                "UPDATE chats SET icon = ?1 WHERE chat_id = ?2",
+                params![icon, chat_id],
             )?;
             Ok(changed > 0)
         })
@@ -1372,6 +1396,12 @@ fn migrate(conn: &Connection) -> DbResult<()> {
             "ALTER TABLE chats ADD COLUMN permission_mode TEXT NOT NULL DEFAULT 'auto';",
         )?;
     }
+    if !chat_cols.contains("archived") {
+        conn.execute_batch("ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;")?;
+    }
+    if !chat_cols.contains("icon") {
+        conn.execute_batch("ALTER TABLE chats ADD COLUMN icon TEXT;")?;
+    }
 
     Ok(())
 }
@@ -1381,6 +1411,7 @@ fn map_chat_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ChatRow> {
     let source: Option<String> = r.get(6)?;
     let permission_mode: Option<String> = r.get(7)?;
     let ephemeral: i64 = r.get(10)?;
+    let archived: i64 = r.get(11)?;
     Ok(ChatRow {
         chat_id: r.get(0)?,
         session_id: r.get(1)?,
@@ -1393,6 +1424,8 @@ fn map_chat_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ChatRow> {
         parent_chat_id: r.get(8)?,
         branched_from_message_id: r.get(9)?,
         ephemeral: ephemeral == 1,
+        archived: archived == 1,
+        icon: r.get(12)?,
     })
 }
 
@@ -1453,6 +1486,8 @@ mod tests {
             assert!(!row.ephemeral);
             assert_eq!(row.source, None);
             assert_eq!(row.project_id, None);
+            assert!(!row.archived);
+            assert_eq!(row.icon, None);
 
             assert!(
                 db.set_chat_branch_origin("old", Some("p"), Some("m1"))
@@ -1460,6 +1495,10 @@ mod tests {
             );
             assert!(db.set_chat_ephemeral("old", true).unwrap());
             assert!(!db.set_chat_ephemeral("nope", true).unwrap());
+            assert!(db.set_chat_archived("old", true).unwrap());
+            assert!(!db.set_chat_archived("nope", true).unwrap());
+            assert!(db.set_chat_icon("old", Some("🦀")).unwrap());
+            assert!(!db.set_chat_icon("nope", Some("x")).unwrap());
         }
 
         let db2 = Database::open(&data_dir).unwrap();
@@ -1467,6 +1506,8 @@ mod tests {
         assert_eq!(row2.parent_chat_id.as_deref(), Some("p"));
         assert_eq!(row2.branched_from_message_id.as_deref(), Some("m1"));
         assert!(row2.ephemeral);
+        assert!(row2.archived);
+        assert_eq!(row2.icon.as_deref(), Some("🦀"));
 
         let models = db2.list_kiro_models().unwrap();
         assert_eq!(models["m1"].effort_key, None);
@@ -1540,6 +1581,8 @@ mod tests {
                 "parent_chat_id",
                 "branched_from_message_id",
                 "ephemeral",
+                "archived",
+                "icon",
             ] {
                 assert!(chat_cols.contains(col), "missing chats.{col}");
             }
@@ -1550,6 +1593,7 @@ mod tests {
                 .query_map([], |r| Ok((r.get::<_, String>(1)?, r.get::<_, Option<String>>(4)?)))?
                 .collect::<Result<_, _>>()?;
             assert_eq!(defaults["pinned"].as_deref(), Some("0"));
+            assert_eq!(defaults["archived"].as_deref(), Some("0"));
             assert_eq!(defaults["ephemeral"].as_deref(), Some("0"));
             assert_eq!(defaults["permission_mode"].as_deref(), Some("'auto'"));
             Ok(())
@@ -1594,6 +1638,8 @@ mod tests {
         db.set_chat_permission_mode("c1", PermissionMode::AskShell)
             .unwrap();
         assert!(db.set_chat_pinned("c1", true).unwrap());
+        assert!(db.set_chat_archived("c1", true).unwrap());
+        assert!(db.set_chat_icon("c1", Some("📁")).unwrap());
         assert!(
             db.set_chat_source("c1", Some(ChatSource::External))
                 .unwrap()
@@ -1604,8 +1650,15 @@ mod tests {
         assert_eq!(c1.cwd.as_deref(), Some("/work/alpha"));
         assert_eq!(c1.permission_mode, PermissionMode::AskShell);
         assert!(c1.pinned);
+        assert!(c1.archived);
+        assert_eq!(c1.icon.as_deref(), Some("📁"));
         assert_eq!(c1.source, Some(ChatSource::External));
         assert_eq!(c1.project_id.as_deref(), Some(p1.project_id.as_str()));
+
+        db.set_chat_icon("c1", None).unwrap();
+        assert_eq!(db.get_chat("c1").unwrap().unwrap().icon, None);
+        db.set_chat_archived("c1", false).unwrap();
+        assert!(!db.get_chat("c1").unwrap().unwrap().archived);
 
         db.unlink_project_chats(&p1.project_id).unwrap();
         assert_eq!(db.get_chat("c1").unwrap().unwrap().project_id, None);

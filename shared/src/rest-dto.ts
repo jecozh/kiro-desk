@@ -67,6 +67,10 @@ export interface ChatSummary {
   effortLevel?: string;
   running: boolean;
   pinned: boolean;
+  /** Archived chats keep their transcript read-only and never spawn kiro-cli. */
+  archived?: boolean;
+  /** Custom thread icon: an emoji or a project-file icon id. */
+  icon?: string | null;
   /** Set when the chat adopted a session another program made. */
   source?: 'external';
   contextUsagePercentage?: number;
@@ -606,12 +610,116 @@ export interface GitFileStatus {
   worktree: string;
   staged: boolean;
   untracked: boolean;
+  /** Lines added in the file's pending changes (staged + unstaged, or untracked). */
+  additions?: number;
+  /** Lines deleted in the file's pending changes. */
+  deletions?: number;
 }
 
 export interface GitStatusResponse {
   isRepo: boolean;
   branch?: string;
   files: GitFileStatus[];
+  /** Summed line additions across `files`. */
+  totalAdditions?: number;
+  /** Summed line deletions across `files`. */
+  totalDeletions?: number;
+}
+
+/** What to create under a chat workspace folder. */
+export type FsCreateKind = 'file' | 'directory';
+
+export interface FsCreateRequest {
+  /** Directory relative to the chat cwd; empty means the workspace root. */
+  parentPath: string;
+  /** A single path segment. */
+  name: string;
+  kind: FsCreateKind;
+}
+
+export interface FsRenameRequest {
+  /** Path relative to the chat cwd. */
+  path: string;
+  /** A single path segment. */
+  newName: string;
+}
+
+export interface FsDeleteRequest {
+  /** Path relative to the chat cwd. */
+  path: string;
+}
+
+/** Any confined filesystem mutation request body. */
+export type FsMutationRequest =
+  | FsCreateRequest
+  | FsRenameRequest
+  | FsDeleteRequest;
+
+export interface FsMutationResponse {
+  ok: boolean;
+  /** Resulting path relative to the chat cwd, when one applies. */
+  path?: string;
+}
+
+export type KiroConfigScope = 'project' | 'global';
+
+export interface KiroConfigAgent {
+  name: string;
+  description?: string;
+  /** Absolute path on disk. */
+  path: string;
+  /** Workspace-relative path for project agents; absent for global ones. */
+  relativePath?: string;
+  scope: KiroConfigScope;
+  /** Display group: stack name when known, else the scope. */
+  group: string;
+  stack?: string;
+  /** Agent JSON with secret values redacted. */
+  config?: unknown;
+}
+
+export interface KiroConfigSkill {
+  name: string;
+  description: string;
+  path: string;
+  relativePath?: string;
+  scope: KiroConfigScope;
+}
+
+export interface KiroConfigSteering {
+  name: string;
+  description?: string;
+  path: string;
+  relativePath?: string;
+  scope: KiroConfigScope;
+  inclusion?: string;
+}
+
+export interface KiroConfigMcpServer {
+  name: string;
+  command?: string;
+  url?: string;
+  args: string[];
+  /** Environment variable names only; values are never sent. */
+  envKeys: string[];
+  disabled: boolean;
+  path: string;
+  scope: KiroConfigScope;
+}
+
+export interface KiroConfigResponse {
+  agents: KiroConfigAgent[];
+  skills: KiroConfigSkill[];
+  steering: KiroConfigSteering[];
+  mcpServers: KiroConfigMcpServer[];
+}
+
+/** A desktop editor or terminal the shell can open a workspace in. */
+export interface EditorInfo {
+  id: string;
+  name: string;
+  installed: boolean;
+  path?: string;
 }
 
 export interface GitDiffResponse {

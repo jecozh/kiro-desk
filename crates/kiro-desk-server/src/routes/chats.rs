@@ -485,6 +485,77 @@ pub async fn pin_chat(
     }
 }
 
+pub async fn archive_chat(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    let val = match parse_json_value(&body) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let Some(archived) = val.get("archived").and_then(Value::as_bool) else {
+        return json_error(StatusCode::BAD_REQUEST, "archived must be true or false");
+    };
+    match state.manager.archive_chat(&id, archived) {
+        Ok(()) => ok_json(),
+        Err(err) => session_error(err),
+    }
+}
+
+const MAX_ICON_CHARS: usize = 32;
+
+fn is_valid_icon(icon: &str) -> bool {
+    let mut chars = 0usize;
+    for ch in icon.chars() {
+        if ch.is_control()
+            || ch.is_whitespace()
+            || matches!(ch, '<' | '>' | '&' | '"' | '\'' | '`' | '/' | '\\' | '\0')
+        {
+            return false;
+        }
+        chars += 1;
+        if chars > MAX_ICON_CHARS {
+            return false;
+        }
+    }
+    chars > 0
+}
+
+pub async fn set_chat_icon(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    let val = match parse_json_value(&body) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let Some(obj) = val.as_object() else {
+        return json_error(StatusCode::BAD_REQUEST, "Expected JSON object");
+    };
+    let Some(raw) = obj.get("icon") else {
+        return json_error(StatusCode::BAD_REQUEST, "icon is required");
+    };
+    let icon = match raw {
+        Value::Null => None,
+        Value::String(s) if is_valid_icon(s) => Some(s.clone()),
+        Value::String(_) => {
+            return json_error(
+                StatusCode::BAD_REQUEST,
+                format!("icon must be 1-{MAX_ICON_CHARS} printable characters without whitespace"),
+            );
+        }
+        _ => {
+            return json_error(StatusCode::BAD_REQUEST, "icon must be a string or null");
+        }
+    };
+    match state.manager.set_chat_icon(&id, icon.as_deref()) {
+        Ok(()) => ok_json(),
+        Err(err) => session_error(err),
+    }
+}
+
 pub async fn set_chat_cwd(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,

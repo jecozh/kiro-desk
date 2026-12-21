@@ -11,16 +11,19 @@ use axum::extract::{Path, Query, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use bytes::Bytes;
 use chrono::{DateTime, SecondsFormat, Utc};
 use kiro_desk_core::confined_file::{
-    DirentKind, RequireKind, classify_dirent, real_confine_to_root, resolve_chat_path,
-    workspace_not_found,
+    ConfineFailure, DirentKind, RequireKind, classify_dirent, confine_to_root,
+    real_confine_ancestor, real_confine_to_root, resolve_chat_path, workspace_not_found,
 };
+use kiro_desk_core::paths::lexical_resolve_cwd;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 use tokio_util::io::ReaderStream;
 
 use crate::routes::file_preview::send_file_preview;
-use crate::routes::{confine_error, json_error};
+use crate::routes::{confine_error, json_error, ok_json, parse_optional_json};
 use crate::state::AppState;
 use crate::util::filekind::mime_for_ext;
 use crate::util::kiro_cli::parse_front_matter;
@@ -686,4 +689,851 @@ pub async fn list_workflows(
     });
 
     (StatusCode::OK, Json(WorkflowListResponse { workflows })).into_response()
+}
+
+// -----------------------------------------------------------------------------
+// Confined workspace filesystem mutations
+// -----------------------------------------------------------------------------
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsCreateBody {
+    #[serde(default)]
+    parent_path: Option<String>,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    kind: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsRenameBody {
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    new_name: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct FsDeleteBody {
+    #[serde(default)]
+    path: String,
+}
+
+fn validate_segment(name: &str) -> Result<(), ConfineFailure> {
+    if name.trim().is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains("..")
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains('\0')
+    {
+        return Err(ConfineFailure::new(400, "Invalid file name"));
+    }
+    Ok(())
+}
+
+fn fs_io_error(err: std::io::Error, fallback: &str) -> Response {
+    match err.kind() {
+        std::io::ErrorKind::NotFound => json_error(StatusCode::NOT_FOUND, "File not found"),
+        std::io::ErrorKind::AlreadyExists => json_error(StatusCode::CONFLICT, "Already exists"),
+        std::io::ErrorKind::PermissionDenied => {
+            json_error(StatusCode::FORBIDDEN, "Permission denied")
+        }
+        _ => json_error(StatusCode::BAD_REQUEST, fallback),
+    }
+}
+
+/// Resolves a mutation source relative to `cwd`, rejecting traversal (400), workspace
+/// root targets (400), missing paths (404), and symlinks resolving outside `file_root` (403).
+fn resolve_mutation_source(
+    cwd: &StdPath,
+    file_root: &StdPath,
+    rel: &str,
+) -> Result<(PathBuf, std::fs::Metadata), ConfineFailure> {
+    if rel.is_empty() || rel.contains('\0') {
+        return Err(ConfineFailure::new(400, "path parameter is required"));
+    }
+    let Some(lexical) = confine_to_root(cwd, rel) else {
+        return Err(ConfineFailure::new(400, "Invalid path"));
+    };
+    if lexical == lexical_resolve_cwd(cwd) {
+        return Err(ConfineFailure::new(400, "Cannot modify the workspace root"));
+    }
+    let meta = match std::fs::symlink_metadata(&lexical) {
+        Ok(m) => m,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(ConfineFailure::new(404, "File not found"));
+        }
+        Err(_) => return Err(ConfineFailure::new(400, "Invalid path")),
+    };
+    let Some(real) = real_confine_to_root(file_root, &lexical) else {
+        return Err(ConfineFailure::new(403, "Path outside allowed root"));
+    };
+    if let Ok(real_cwd) = std::fs::canonicalize(cwd)
+        && real == real_cwd
+    {
+        return Err(ConfineFailure::new(400, "Cannot modify the workspace root"));
+    }
+    Ok((lexical, meta))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_workspace_dir(
+    cwd: &StdPath,
+    file_root: &StdPath,
+    input: &str,
+) -> Result<(PathBuf, String), ConfineFailure> {
+    let relative = input
+        .trim_start_matches('/')
+        .trim_end_matches('/')
+        .to_string();
+    let Some(lexical) = confine_to_root(cwd, &relative) else {
+        return Err(ConfineFailure::new(400, "Invalid path"));
+    };
+    match std::fs::symlink_metadata(&lexical) {
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(ConfineFailure::new(404, "Directory not found"));
+        }
+        Err(_) => return Err(ConfineFailure::new(400, "Invalid path")),
+    }
+    let Some(real) = real_confine_to_root(file_root, &lexical) else {
+        return Err(ConfineFailure::new(403, "Path outside allowed root"));
+    };
+    if !std::fs::metadata(&real).is_ok_and(|m| m.is_dir()) {
+        return Err(ConfineFailure::new(404, "Directory not found"));
+    }
+    Ok((real, relative))
+}
+
+pub async fn create_fs_entry(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    let cwd = match state.manager.get_chat_cwd(&id).await {
+        Ok(c) => c,
+        Err(_) => return json_error(StatusCode::NOT_FOUND, "Chat not found"),
+    };
+    let req: FsCreateBody = match parse_optional_json(&body) {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
+    if req.kind != "file" && req.kind != "directory" {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "kind must be 'file' or 'directory'",
+        );
+    }
+    if let Err(failure) = validate_segment(&req.name) {
+        return confine_error(failure);
+    }
+    let parent_input = req.parent_path.as_deref().unwrap_or("");
+    let (parent_real, parent_rel) =
+        match resolve_workspace_dir(&cwd, &state.config.file_root, parent_input) {
+            Ok(p) => p,
+            Err(f) => return confine_error(f),
+        };
+    let dest = parent_real.join(&req.name);
+    if !real_confine_ancestor(&state.config.file_root, &dest) {
+        return json_error(StatusCode::FORBIDDEN, "Path outside allowed root");
+    }
+    if std::fs::symlink_metadata(&dest).is_ok() {
+        return json_error(StatusCode::CONFLICT, "Already exists");
+    }
+    let result = if req.kind == "file" {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&dest)
+            .map(|_| ())
+    } else {
+        std::fs::create_dir(&dest)
+    };
+    if let Err(err) = result {
+        return fs_io_error(err, "Could not create entry");
+    }
+    let rel_path = if parent_rel.is_empty() {
+        req.name
+    } else {
+        format!("{parent_rel}/{}", req.name)
+    };
+    (
+        StatusCode::OK,
+        Json(json!({ "ok": true, "path": rel_path })),
+    )
+        .into_response()
+}
+
+pub async fn rename_fs_entry(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    let cwd = match state.manager.get_chat_cwd(&id).await {
+        Ok(c) => c,
+        Err(_) => return json_error(StatusCode::NOT_FOUND, "Chat not found"),
+    };
+    let req: FsRenameBody = match parse_optional_json(&body) {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
+    if let Err(failure) = validate_segment(&req.new_name) {
+        return confine_error(failure);
+    }
+    let (source, _meta) = match resolve_mutation_source(&cwd, &state.config.file_root, &req.path) {
+        Ok(r) => r,
+        Err(f) => return confine_error(f),
+    };
+    let Some(parent) = source.parent() else {
+        return json_error(StatusCode::BAD_REQUEST, "Invalid path");
+    };
+    let dest = parent.join(&req.new_name);
+    if !real_confine_ancestor(&state.config.file_root, &dest) {
+        return json_error(StatusCode::FORBIDDEN, "Path outside allowed root");
+    }
+    let cwd_norm = lexical_resolve_cwd(&cwd);
+    if dest == cwd_norm || dest == cwd {
+        return json_error(StatusCode::BAD_REQUEST, "Cannot modify the workspace root");
+    }
+    if source != dest && std::fs::symlink_metadata(&dest).is_ok() {
+        return json_error(StatusCode::CONFLICT, "Destination already exists");
+    }
+    if let Err(err) = std::fs::rename(&source, &dest) {
+        return fs_io_error(err, "Could not rename entry");
+    }
+    let rel_path = dest
+        .strip_prefix(&cwd_norm)
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| req.new_name.clone());
+    (
+        StatusCode::OK,
+        Json(json!({ "ok": true, "path": rel_path })),
+    )
+        .into_response()
+}
+
+pub async fn delete_fs_entry(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    let cwd = match state.manager.get_chat_cwd(&id).await {
+        Ok(c) => c,
+        Err(_) => return json_error(StatusCode::NOT_FOUND, "Chat not found"),
+    };
+    let req: FsDeleteBody = match parse_optional_json(&body) {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
+    let (target, meta) = match resolve_mutation_source(&cwd, &state.config.file_root, &req.path) {
+        Ok(r) => r,
+        Err(f) => return confine_error(f),
+    };
+    let ft = meta.file_type();
+    let result = if ft.is_dir() && !ft.is_symlink() {
+        std::fs::remove_dir_all(&target)
+    } else {
+        std::fs::remove_file(&target)
+    };
+    if let Err(err) = result {
+        return fs_io_error(err, "Could not delete entry");
+    }
+    ok_json()
+}
+
+// -----------------------------------------------------------------------------
+// Kiro config aggregation (project + global .kiro/)
+// -----------------------------------------------------------------------------
+
+const MAX_CONFIG_FILE_BYTES: u64 = 512 * 1024;
+
+const INFERRED_STACKS: &[&str] = &[
+    "react",
+    "vue",
+    "svelte",
+    "angular",
+    "next",
+    "frontend",
+    "front-end",
+    "backend",
+    "back-end",
+    "fullstack",
+    "full-stack",
+    "web",
+    "desktop",
+    "mobile",
+    "ios",
+    "android",
+    "rust",
+    "python",
+    "node",
+    "typescript",
+    "javascript",
+    "go",
+    "golang",
+    "java",
+    "kotlin",
+    "swift",
+    "ruby",
+    "php",
+    "dotnet",
+    "cpp",
+    "csharp",
+    "devops",
+    "infra",
+    "cloud",
+    "aws",
+    "azure",
+    "gcp",
+    "docker",
+    "kubernetes",
+    "k8s",
+    "data",
+    "ml",
+    "ai",
+    "security",
+    "testing",
+    "qa",
+    "database",
+    "sql",
+    "graphql",
+    "api",
+];
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KiroConfigAgent {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relative_path: Option<String>,
+    pub scope: &'static str,
+    pub group: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stack: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub config: Option<Value>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KiroConfigSkill {
+    pub name: String,
+    pub description: String,
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relative_path: Option<String>,
+    pub scope: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KiroConfigSteering {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relative_path: Option<String>,
+    pub scope: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inclusion: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KiroConfigMcpServer {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    pub args: Vec<String>,
+    pub env_keys: Vec<String>,
+    pub disabled: bool,
+    pub path: String,
+    pub scope: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KiroConfigResponse {
+    pub agents: Vec<KiroConfigAgent>,
+    pub skills: Vec<KiroConfigSkill>,
+    pub steering: Vec<KiroConfigSteering>,
+    pub mcp_servers: Vec<KiroConfigMcpServer>,
+}
+
+fn scope_rank(scope: &str) -> u8 {
+    if scope == "project" { 0 } else { 1 }
+}
+
+fn read_config_text(path: &StdPath) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_CONFIG_FILE_BYTES {
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
+}
+
+fn redact_secret_fields(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut out = Map::new();
+            for (key, val) in map {
+                let lower = key.to_ascii_lowercase();
+                let redact_values = matches!(
+                    lower.as_str(),
+                    "env" | "environment" | "envvars" | "env_vars" | "headers" | "secrets"
+                );
+                if redact_values {
+                    if let Some(obj) = val.as_object() {
+                        let redacted = obj
+                            .keys()
+                            .map(|k| (k.clone(), Value::String("[redacted]".to_string())))
+                            .collect();
+                        out.insert(key.clone(), Value::Object(redacted));
+                    } else {
+                        out.insert(key.clone(), Value::String("[redacted]".to_string()));
+                    }
+                    continue;
+                }
+                if lower.contains("token")
+                    || lower.contains("secret")
+                    || lower.contains("password")
+                    || lower.contains("passwd")
+                    || lower.contains("api_key")
+                    || lower.contains("apikey")
+                    || lower.contains("authorization")
+                    || lower.contains("credential")
+                    || lower.contains("private_key")
+                {
+                    out.insert(key.clone(), Value::String("[redacted]".to_string()));
+                    continue;
+                }
+                out.insert(key.clone(), redact_secret_fields(val));
+            }
+            Value::Object(out)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(redact_secret_fields).collect()),
+        other => other.clone(),
+    }
+}
+
+fn infer_agent_stack(name: &str) -> Option<String> {
+    let tokens: Vec<String> = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    tokens
+        .iter()
+        .find(|t| INFERRED_STACKS.contains(&t.as_str()))
+        .cloned()
+}
+
+fn agent_stack(obj: &Map<String, Value>, name: &str) -> Option<String> {
+    for key in ["stack", "group", "category"] {
+        if let Some(val) = obj
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Some(val.to_string());
+        }
+    }
+    if let Some(meta) = obj.get("metadata").and_then(Value::as_object) {
+        for key in ["stack", "group", "category"] {
+            if let Some(val) = meta
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                return Some(val.to_string());
+            }
+        }
+    }
+    infer_agent_stack(name)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scan_agent_dir(
+    dir: &StdPath,
+    file_root: Option<&StdPath>,
+    rel_prefix: Option<&str>,
+    scope: &'static str,
+    out: &mut Vec<KiroConfigAgent>,
+    seen: &mut HashSet<String>,
+) {
+    let Ok(read_dir) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut names: Vec<String> = read_dir
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".json"))
+        .collect();
+    names.sort();
+
+    for file_name in names {
+        let candidate = dir.join(&file_name);
+        let target = match file_root {
+            Some(root) => match real_confine_to_root(root, &candidate) {
+                Some(real) => real,
+                None => continue,
+            },
+            None => candidate,
+        };
+        let Some(text) = read_config_text(&target) else {
+            continue;
+        };
+        let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let stem = file_name.strip_suffix(".json").unwrap_or(&file_name);
+        let name = obj
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(stem)
+            .to_string();
+        if !seen.insert(name.to_lowercase()) {
+            continue;
+        }
+        let description = obj
+            .get("description")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let stack = agent_stack(&obj, &name);
+        let group = stack.clone().unwrap_or_else(|| scope.to_string());
+        let relative_path = rel_prefix.map(|p| format!("{p}/{file_name}"));
+        out.push(KiroConfigAgent {
+            name,
+            description,
+            path: target.to_string_lossy().into_owned(),
+            relative_path,
+            scope,
+            group,
+            stack,
+            config: Some(redact_secret_fields(&Value::Object(obj))),
+        });
+    }
+}
+
+fn scan_skill_dir(
+    dir: &StdPath,
+    file_root: &StdPath,
+    rel_prefix: &str,
+    out: &mut Vec<KiroConfigSkill>,
+    seen: &mut HashSet<String>,
+) {
+    let Ok(read_dir) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut names: Vec<String> = read_dir
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            e.file_type()
+                .map(|ft| ft.is_dir() || ft.is_symlink())
+                .unwrap_or(false)
+        })
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+
+    for skill_dir in names {
+        let candidate = dir.join(&skill_dir).join("SKILL.md");
+        let Some(real) = real_confine_to_root(file_root, &candidate) else {
+            continue;
+        };
+        let Some(text) = read_config_text(&real) else {
+            continue;
+        };
+        let meta = parse_front_matter(&text);
+        let name = meta
+            .get("name")
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&skill_dir)
+            .to_string();
+        if !seen.insert(name.to_lowercase()) {
+            continue;
+        }
+        let description = meta
+            .get("description")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| extract_fallback_description(&text));
+        out.push(KiroConfigSkill {
+            name,
+            description,
+            path: real.to_string_lossy().into_owned(),
+            relative_path: Some(format!("{rel_prefix}/{skill_dir}/SKILL.md")),
+            scope: "project",
+        });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scan_steering_dir(
+    dir: &StdPath,
+    file_root: Option<&StdPath>,
+    rel_prefix: Option<&str>,
+    scope: &'static str,
+    out: &mut Vec<KiroConfigSteering>,
+    seen: &mut HashSet<String>,
+) {
+    let Ok(read_dir) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut names: Vec<String> = read_dir
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".md"))
+        .collect();
+    names.sort();
+
+    for file_name in names {
+        let candidate = dir.join(&file_name);
+        let target = match file_root {
+            Some(root) => match real_confine_to_root(root, &candidate) {
+                Some(real) => real,
+                None => continue,
+            },
+            None => candidate,
+        };
+        let Some(text) = read_config_text(&target) else {
+            continue;
+        };
+        let meta = parse_front_matter(&text);
+        let stem = file_name.strip_suffix(".md").unwrap_or(&file_name);
+        let name = meta
+            .get("name")
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(stem)
+            .to_string();
+        if !seen.insert(name.to_lowercase()) {
+            continue;
+        }
+        let description = meta
+            .get("description")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let inclusion = meta
+            .get("inclusion")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        out.push(KiroConfigSteering {
+            name,
+            description,
+            path: target.to_string_lossy().into_owned(),
+            relative_path: rel_prefix.map(|p| format!("{p}/{file_name}")),
+            scope,
+            inclusion,
+        });
+    }
+}
+
+fn scan_mcp_file(
+    target: &StdPath,
+    scope: &'static str,
+    out: &mut Vec<KiroConfigMcpServer>,
+    seen: &mut HashSet<String>,
+) {
+    let Some(text) = read_config_text(target) else {
+        return;
+    };
+    let Ok(Value::Object(root)) = serde_json::from_str::<Value>(&text) else {
+        return;
+    };
+    let Some(servers) = root.get("mcpServers").and_then(Value::as_object) else {
+        return;
+    };
+    let mut names: Vec<&String> = servers.keys().collect();
+    names.sort();
+    for name in names {
+        let Some(obj) = servers.get(name).and_then(Value::as_object) else {
+            continue;
+        };
+        if !seen.insert(name.to_lowercase()) {
+            continue;
+        }
+        let command = obj
+            .get("command")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let url = obj.get("url").and_then(Value::as_str).map(str::to_string);
+        let args = obj
+            .get("args")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut env_keys: Vec<String> = obj
+            .get("env")
+            .and_then(Value::as_object)
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default();
+        env_keys.sort();
+        let disabled = obj
+            .get("disabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        out.push(KiroConfigMcpServer {
+            name: name.clone(),
+            command,
+            url,
+            args,
+            env_keys,
+            disabled,
+            path: target.to_string_lossy().into_owned(),
+            scope,
+        });
+    }
+}
+
+pub async fn get_kiro_config(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Response {
+    let cwd = match state.manager.get_chat_cwd(&id).await {
+        Ok(c) => c,
+        Err(_) => return json_error(StatusCode::NOT_FOUND, "Chat not found"),
+    };
+    let resolved = match resolve_chat_path(
+        &cwd,
+        &state.config.file_root,
+        Some(""),
+        RequireKind::Directory,
+    ) {
+        Ok(r) => r,
+        Err(f) => return confine_error(f),
+    };
+    let file_root = &state.config.file_root;
+    let project_root = &resolved.real;
+    let kiro_home = state.kiro_cli.kiro_home();
+
+    let mut agents = Vec::new();
+    let mut seen_agents = HashSet::new();
+    scan_agent_dir(
+        &project_root.join(".kiro/agents"),
+        Some(file_root),
+        Some(".kiro/agents"),
+        "project",
+        &mut agents,
+        &mut seen_agents,
+    );
+    scan_agent_dir(
+        &kiro_home.join("agents"),
+        None,
+        None,
+        "global",
+        &mut agents,
+        &mut seen_agents,
+    );
+    agents.sort_by(|a, b| {
+        scope_rank(a.scope)
+            .cmp(&scope_rank(b.scope))
+            .then_with(|| a.group.to_lowercase().cmp(&b.group.to_lowercase()))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    let mut skills = Vec::new();
+    let mut seen_skills = HashSet::new();
+    scan_skill_dir(
+        &project_root.join(".kiro/skills"),
+        file_root,
+        ".kiro/skills",
+        &mut skills,
+        &mut seen_skills,
+    );
+    for skill in state.kiro_cli.list_skills() {
+        if seen_skills.insert(skill.name.to_lowercase()) {
+            skills.push(KiroConfigSkill {
+                name: skill.name,
+                description: skill.description,
+                path: skill.path,
+                relative_path: None,
+                scope: "global",
+            });
+        }
+    }
+    skills.sort_by(|a, b| {
+        scope_rank(a.scope)
+            .cmp(&scope_rank(b.scope))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    let mut steering = Vec::new();
+    let mut seen_steering = HashSet::new();
+    scan_steering_dir(
+        &project_root.join(".kiro/steering"),
+        Some(file_root),
+        Some(".kiro/steering"),
+        "project",
+        &mut steering,
+        &mut seen_steering,
+    );
+    scan_steering_dir(
+        &kiro_home.join("steering"),
+        None,
+        None,
+        "global",
+        &mut steering,
+        &mut seen_steering,
+    );
+    steering.sort_by(|a, b| {
+        scope_rank(a.scope)
+            .cmp(&scope_rank(b.scope))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    let mut mcp_servers = Vec::new();
+    let mut seen_mcp = HashSet::new();
+    let project_mcp = project_root.join(".kiro/settings/mcp.json");
+    if let Some(real) = real_confine_to_root(file_root, &project_mcp) {
+        scan_mcp_file(&real, "project", &mut mcp_servers, &mut seen_mcp);
+    }
+    scan_mcp_file(
+        &kiro_home.join("settings/mcp.json"),
+        "global",
+        &mut mcp_servers,
+        &mut seen_mcp,
+    );
+    mcp_servers.sort_by(|a, b| {
+        scope_rank(a.scope)
+            .cmp(&scope_rank(b.scope))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    (
+        StatusCode::OK,
+        Json(KiroConfigResponse {
+            agents,
+            skills,
+            steering,
+            mcp_servers,
+        }),
+    )
+        .into_response()
 }
