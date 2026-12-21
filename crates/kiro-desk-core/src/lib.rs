@@ -5,6 +5,7 @@ pub mod confined_file;
 pub mod db;
 pub mod desktop_settings;
 pub mod external_sessions;
+pub mod git_branch;
 pub mod kiro_v3_files;
 pub mod paths;
 pub mod rate_limit;

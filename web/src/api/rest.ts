@@ -15,6 +15,7 @@ import type {
   GitStatusResponse,
   ProjectDocInfo,
   ProjectDocsResponse,
+  ProjectGitResponse,
   ExternalTranscriptResponse,
   ModelsResponse,
   PermissionMode,
@@ -32,6 +33,7 @@ import type {
   TreeResponse,
   UploadResponse,
   UsageAnalyticsResponse,
+  WorkflowListResponse,
   WorkspaceFileListResponse,
 } from '@kiro-desk/shared';
 
@@ -212,6 +214,10 @@ export const api = {
     req<ProjectDocsResponse>('GET', `/api/projects/${encodeURIComponent(projectId)}/docs`),
   saveProjectDoc: (projectId: string, path: string, content: string) =>
     req<ProjectDocInfo>('PUT', `/api/projects/${encodeURIComponent(projectId)}/docs`, { path, content }),
+  projectGit: (projectId: string) =>
+    req<ProjectGitResponse>('GET', `/api/projects/${encodeURIComponent(projectId)}/git`),
+  chatWorkflows: (chatId: string) =>
+    req<WorkflowListResponse>('GET', `/api/chats/${encodeURIComponent(chatId)}/workflows`),
   searchTranscripts: (q: string, opts?: { projectId?: string; limit?: number }) => {
     const qs = new URLSearchParams({ q });
     if (opts?.projectId) qs.set('projectId', opts.projectId);

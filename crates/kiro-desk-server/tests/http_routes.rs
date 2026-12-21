@@ -1283,3 +1283,421 @@ async fn tools_mcp_skills_push_and_static_spa_fallback() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(headers.get(CACHE_CONTROL).unwrap(), "public, max-age=300");
 }
+
+#[tokio::test]
+async fn fs_dirs_fuzzy_ranking_entry_branches_and_confinement() {
+    let env = TestEnv::new("tok");
+    let cookie = env.cookie_from_login();
+
+    let parent = env.file_root.join("picker");
+    for name in [
+        "desk",
+        "desk-app",
+        "kiro-desk",
+        "d_e_s_k",
+        "plain-dir",
+        ".hidden-desk",
+    ] {
+        std::fs::create_dir_all(parent.join(name)).unwrap();
+    }
+    // Make kiro-desk a git repo on a nested branch and plain-dir a non-repo
+    std::fs::create_dir_all(parent.join("kiro-desk/.git")).unwrap();
+    std::fs::write(
+        parent.join("kiro-desk/.git/HEAD"),
+        "ref: refs/heads/feat/picker-ui\n",
+    )
+    .unwrap();
+
+    // Unauthenticated request rejected with 401
+    let (st, _, _) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/fs/dirs?path={}/", parent.to_string_lossy()),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    // Outside file_root rejected with 403
+    let (st, _, _) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/fs/dirs?path={}/", env.outside_dir.to_string_lossy()),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // Substring + ranking order: exact > prefix > substring > fuzzy > dotfile
+    let (st, _, res) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/fs/dirs?path={}/desk", parent.to_string_lossy()),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let entries: Vec<String> = res["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| {
+            Path::new(v.as_str().unwrap())
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    assert_eq!(
+        entries,
+        vec!["desk", "desk-app", "kiro-desk", "d_e_s_k", ".hidden-desk"]
+    );
+
+    // entryBranches contains git repo folder and omits non-git folders
+    let kiro_desk_path = parent.join("kiro-desk").to_string_lossy().into_owned();
+    let plain_path = parent.join("plain-dir").to_string_lossy().into_owned();
+    assert_eq!(res["entryBranches"][&kiro_desk_path], "feat/picker-ui");
+    assert!(res["entryBranches"].get(&plain_path).is_none());
+
+    // Fuzzy acronym query ("kd") matches "kiro-desk"
+    let (st, _, fuzzy_res) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/fs/dirs?path={}/kd", parent.to_string_lossy()),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let fuzzy_entries: Vec<String> = fuzzy_res["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| {
+            Path::new(v.as_str().unwrap())
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    assert_eq!(fuzzy_entries, vec!["kiro-desk"]);
+    assert_eq!(
+        fuzzy_res["entryBranches"][&kiro_desk_path],
+        "feat/picker-ui"
+    );
+}
+
+#[tokio::test]
+async fn project_git_and_chat_detail_git_branch() {
+    let env = TestEnv::new("tok");
+    let cookie = env.cookie_from_login();
+
+    let git_dir = env.file_root.join("repo-proj");
+    let plain_dir = env.file_root.join("plain-proj");
+    std::fs::create_dir_all(git_dir.join(".git")).unwrap();
+    std::fs::create_dir_all(&plain_dir).unwrap();
+    std::fs::write(
+        git_dir.join(".git/HEAD"),
+        "ref: refs/heads/feat/branch-pill\n",
+    )
+    .unwrap();
+
+    // Create git and non-git projects
+    let (st, _, git_proj) = env
+        .json_req(
+            Method::POST,
+            "/api/projects",
+            Some(&cookie),
+            Some(json!({ "cwd": git_dir.to_string_lossy(), "name": "Git Proj" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let git_proj_id = git_proj["projectId"].as_str().unwrap().to_string();
+
+    let (st, _, plain_proj) = env
+        .json_req(
+            Method::POST,
+            "/api/projects",
+            Some(&cookie),
+            Some(json!({ "cwd": plain_dir.to_string_lossy(), "name": "Plain Proj" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let plain_proj_id = plain_proj["projectId"].as_str().unwrap().to_string();
+
+    // Auth required
+    let (st, _, _) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/projects/{git_proj_id}/git"),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    // Git project returns isRepo: true + branch
+    let (st, _, res) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/projects/{git_proj_id}/git"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(res["isRepo"], true);
+    assert_eq!(res["branch"], "feat/branch-pill");
+
+    // Non-git project returns isRepo: false without branch
+    let (st, _, res) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/projects/{plain_proj_id}/git"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(res["isRepo"], false);
+    assert!(res.get("branch").is_none());
+
+    // Unknown project returns 404
+    let (st, _, _) = env
+        .json_req(
+            Method::GET,
+            "/api/projects/00000000-0000-0000-0000-000000000000/git",
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Chat detail endpoints populate summary.gitBranch; list_chats leaves it unset
+    let (st, _, created) = env
+        .json_req(
+            Method::POST,
+            "/api/chats",
+            Some(&cookie),
+            Some(json!({ "cwd": git_dir.to_string_lossy() })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(created["summary"]["gitBranch"], "feat/branch-pill");
+    let chat_id = created["summary"]["chatId"].as_str().unwrap().to_string();
+
+    let (st, _, detail) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/chats/{chat_id}"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(detail["summary"]["gitBranch"], "feat/branch-pill");
+
+    let (st, _, list) = env
+        .json_req(Method::GET, "/api/chats", Some(&cookie), None)
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(list["chats"][0].get("gitBranch").is_none());
+
+    // Update branch on disk and reload chat
+    std::fs::write(git_dir.join(".git/HEAD"), "ref: refs/heads/release/v2\n").unwrap();
+    let (st, _, reloaded) = env
+        .json_req(
+            Method::POST,
+            &format!("/api/chats/{chat_id}/reload"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(reloaded["summary"]["gitBranch"], "release/v2");
+
+    env.state.manager.dispose_all();
+}
+
+#[tokio::test]
+async fn chat_workflows_scans_project_global_dedup_and_confinement() {
+    let env = TestEnv::new("tok");
+    let cookie = env.cookie_from_login();
+
+    let ws = env.file_root.join("wf-proj");
+    std::fs::create_dir_all(ws.join(".kiro/prompts")).unwrap();
+    std::fs::create_dir_all(ws.join(".agents/workflows")).unwrap();
+    std::fs::create_dir_all(ws.join(".agents/skills/shared-skill")).unwrap();
+    std::fs::create_dir_all(ws.join(".kiro/skills/local-skill")).unwrap();
+
+    // Project prompts: valid .md and ignored .md.deprecated
+    std::fs::write(
+        ws.join(".kiro/prompts/plan-with-team.md"),
+        "---\nname: plan-with-team\ndescription: Project planning prompt\n---\n# Body\n",
+    )
+    .unwrap();
+    std::fs::write(
+        ws.join(".kiro/prompts/old.md.deprecated"),
+        "---\nname: old\ndescription: Should be skipped\n---\n",
+    )
+    .unwrap();
+
+    // Project workflow without frontmatter -> fallback name & description from heading
+    std::fs::write(
+        ws.join(".agents/workflows/deploy-check.md"),
+        "# Verify deployment readiness\nDetails here.\n",
+    )
+    .unwrap();
+
+    // Project skills
+    std::fs::write(
+        ws.join(".agents/skills/shared-skill/SKILL.md"),
+        "---\nname: shared-skill\ndescription: Project override skill\n---\n",
+    )
+    .unwrap();
+    std::fs::write(
+        ws.join(".kiro/skills/local-skill/SKILL.md"),
+        "---\ndescription: Local kiro skill\n---\n",
+    )
+    .unwrap();
+
+    // Escaping symlink in .kiro/prompts must be ignored
+    #[cfg(unix)]
+    {
+        let secret = env.outside_dir.join("leak.md");
+        std::fs::write(&secret, "---\nname: secret-leak\ndescription: nope\n---\n").unwrap();
+        std::os::unix::fs::symlink(&secret, ws.join(".kiro/prompts/leak.md")).unwrap();
+    }
+
+    // Global prompts, workflows, and skills under kiro_home (parent of sessions_dir)
+    let kiro_home = env.sessions_dir.parent().unwrap();
+    std::fs::create_dir_all(kiro_home.join("prompts")).unwrap();
+    std::fs::create_dir_all(kiro_home.join("workflows")).unwrap();
+    std::fs::create_dir_all(kiro_home.join("skills/shared-skill")).unwrap();
+    std::fs::create_dir_all(kiro_home.join("skills/global-only")).unwrap();
+
+    // Duplicate workflow name with different case -> project must win
+    std::fs::write(
+        kiro_home.join("prompts/plan-with-team.md"),
+        "---\nname: Plan-With-Team\ndescription: Global prompt should lose\n---\n",
+    )
+    .unwrap();
+    std::fs::write(
+        kiro_home.join("workflows/global-wf.md"),
+        "---\nname: global-wf\ndescription: Global workflow\n---\n",
+    )
+    .unwrap();
+    std::fs::write(
+        kiro_home.join("skills/shared-skill/SKILL.md"),
+        "---\nname: shared-skill\ndescription: Global skill should lose\n---\n",
+    )
+    .unwrap();
+    std::fs::write(
+        kiro_home.join("skills/global-only/SKILL.md"),
+        "---\nname: global-only\ndescription: Only global skill\n---\n",
+    )
+    .unwrap();
+
+    let (st, _, created) = env
+        .json_req(
+            Method::POST,
+            "/api/chats",
+            Some(&cookie),
+            Some(json!({ "cwd": ws.to_string_lossy() })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let chat_id = created["summary"]["chatId"].as_str().unwrap().to_string();
+
+    // Auth required
+    let (st, _, _) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/chats/{chat_id}/workflows"),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    // Unknown chat returns 404
+    let (st, _, _) = env
+        .json_req(
+            Method::GET,
+            "/api/chats/nonexistent-chat-id/workflows",
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Fetch workflows
+    let (st, _, res) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/chats/{chat_id}/workflows"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let items = res["workflows"].as_array().unwrap();
+
+    let names: Vec<&str> = items.iter().map(|w| w["name"].as_str().unwrap()).collect();
+    // Order: project workflows (alpha), global workflows, project skills (alpha), global skills
+    assert_eq!(
+        names,
+        vec![
+            "deploy-check",
+            "plan-with-team",
+            "global-wf",
+            "local-skill",
+            "shared-skill",
+            "global-only"
+        ]
+    );
+
+    // Deprecated & symlink-escaping entries must be absent
+    assert!(!names.contains(&"old"));
+    assert!(!names.contains(&"secret-leak"));
+
+    // Check individual fields & project override priority
+    let deploy = items.iter().find(|w| w["name"] == "deploy-check").unwrap();
+    assert_eq!(deploy["description"], "Verify deployment readiness");
+    assert_eq!(deploy["source"], "project-workflow");
+    assert_eq!(deploy["kind"], "workflow");
+    assert_eq!(deploy["relativePath"], ".agents/workflows/deploy-check.md");
+
+    let plan = items
+        .iter()
+        .find(|w| w["name"] == "plan-with-team")
+        .unwrap();
+    assert_eq!(plan["description"], "Project planning prompt");
+    assert_eq!(plan["source"], "project-prompt");
+    assert_eq!(plan["relativePath"], ".kiro/prompts/plan-with-team.md");
+
+    let shared = items.iter().find(|w| w["name"] == "shared-skill").unwrap();
+    assert_eq!(shared["description"], "Project override skill");
+    assert_eq!(shared["source"], "project-skill");
+    assert_eq!(shared["kind"], "skill");
+    assert_eq!(
+        shared["relativePath"],
+        ".agents/skills/shared-skill/SKILL.md"
+    );
+
+    let global_wf = items.iter().find(|w| w["name"] == "global-wf").unwrap();
+    assert_eq!(global_wf["source"], "global-workflow");
+    assert!(global_wf.get("relativePath").is_none());
+
+    let global_skill = items.iter().find(|w| w["name"] == "global-only").unwrap();
+    assert_eq!(global_skill["source"], "global-skill");
+    assert_eq!(global_skill["kind"], "skill");
+    assert!(global_skill.get("relativePath").is_none());
+
+    env.state.manager.dispose_all();
+}

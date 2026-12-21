@@ -520,6 +520,8 @@ pub struct ChatSummary {
     pub session_id: Option<String>,
     pub title: String,
     pub cwd: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_branch: Option<String>,
     pub created_at: String,
     pub updated_at: String,
     pub liveness: SessionLiveness,

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -147,6 +147,29 @@ pub async fn install_update(
     runtime: State<'_, Arc<DesktopRuntime>>,
 ) -> Result<InstallUpdateResult, String> {
     Ok(crate::updater::install_update(&app, runtime.inner()).await)
+}
+
+#[tauri::command]
+pub async fn toggle_maximize(app: AppHandle) -> Result<bool, String> {
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Main window is unavailable".to_string())?;
+    let maximized = win.is_maximized().map_err(|e| e.to_string())?;
+    if maximized {
+        win.unmaximize().map_err(|e| e.to_string())?;
+        Ok(false)
+    } else {
+        win.maximize().map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+pub async fn is_maximized(app: AppHandle) -> Result<bool, String> {
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Main window is unavailable".to_string())?;
+    win.is_maximized().map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

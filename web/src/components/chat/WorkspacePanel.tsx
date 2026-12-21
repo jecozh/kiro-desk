@@ -1,19 +1,20 @@
-import { useState } from 'react';
-import { useStore } from '../../state/store.js';
+import { useStore, type WorkspaceTab } from '../../state/store.js';
 import { CloseIcon } from '../common/icons.js';
 import { FileTree } from './FileTree.js';
 import { GitChangesPanel } from './GitChangesPanel.js';
 import { ArtifactsPanel } from './ArtifactsPanel.js';
+import { WorkflowPanel } from './WorkflowPanel.js';
 
-type Tab = 'files' | 'changes' | 'artifacts';
-const TABS: { id: Tab; label: string }[] = [
+const TABS: { id: WorkspaceTab; label: string }[] = [
   { id: 'files', label: 'Files' },
   { id: 'changes', label: 'Changes' },
   { id: 'artifacts', label: 'Artifacts' },
+  { id: 'workflow', label: 'Workflow' },
 ];
 
 export function WorkspacePanel({ chatId }: { chatId: string }) {
-  const [tab, setTab] = useState<Tab>('files');
+  const tab = useStore((s) => s.workspacePanelTab);
+  const setTab = useStore((s) => s.setWorkspacePanelTab);
   const setOpen = useStore((s) => s.setWorkspacePanelOpen);
 
   return (
@@ -47,6 +48,7 @@ export function WorkspacePanel({ chatId }: { chatId: string }) {
         {tab === 'files' && <FileTree chatId={chatId} />}
         {tab === 'changes' && <GitChangesPanel chatId={chatId} />}
         {tab === 'artifacts' && <ArtifactsPanel />}
+        {tab === 'workflow' && <WorkflowPanel chatId={chatId} />}
       </div>
     </div>
   );

@@ -15,6 +15,15 @@ import { ExternalSessionView } from './components/layout/ExternalSessionView.js'
 import { ChatPane } from './components/layout/ChatPane.js';
 import { TokenGate } from './components/common/TokenGate.js';
 import { ShortcutsModal } from './components/common/ShortcutsModal.js';
+import { ResizeHandle } from './components/common/ResizeHandle.js';
+import {
+  clampSidebarWidth,
+  DEFAULT_SIDEBAR_WIDTH,
+  loadSidebarWidth,
+  MAX_SIDEBAR_WIDTH,
+  MIN_SIDEBAR_WIDTH,
+  saveSidebarWidth,
+} from './state/panelSizes.js';
 import {
   ACTIVITY_PAGE,
   ANALYTICS_PAGE,
@@ -138,8 +147,25 @@ export function Shell({ onLock }: { onLock: () => void }) {
   }, []);
 
   const [navOpen, setNavOpen] = useState(() => window.innerWidth > MOBILE_MAX);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => loadSidebarWidth());
   const [searchOpen, setSearchOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
+  const handleSidebarResize = useCallback((next: number) => {
+    setSidebarWidth(clampSidebarWidth(next, window.innerWidth, 0));
+  }, []);
+
+  const handleSidebarCommit = useCallback((finalValue: number) => {
+    const clamped = clampSidebarWidth(finalValue, window.innerWidth, 0);
+    setSidebarWidth(clamped);
+    saveSidebarWidth(clamped);
+  }, []);
+
+  const handleSidebarReset = useCallback(() => {
+    const clamped = clampSidebarWidth(DEFAULT_SIDEBAR_WIDTH, window.innerWidth, 0);
+    setSidebarWidth(clamped);
+    saveSidebarWidth(clamped);
+  }, []);
 
   useEffect(() => {
     const mq = window.matchMedia(`(max-width: ${MOBILE_MAX}px)`);
@@ -195,7 +221,10 @@ export function Shell({ onLock }: { onLock: () => void }) {
   }, []);
 
   return (
-    <div className={`layout ${navOpen ? 'nav-open' : ''}`}>
+    <div
+      className={`layout ${navOpen ? 'nav-open' : ''}`}
+      style={{ ['--sidebar-w' as string]: `${sidebarWidth}px` }}
+    >
       <Sidebar
         sessions={sessions}
         activeId={activeId}
@@ -229,6 +258,19 @@ export function Shell({ onLock }: { onLock: () => void }) {
         onRenameProject={(id, name) => sessionController.renameProject(id, name)}
         onDeleteProject={(id) => sessionController.deleteProject(id)}
       />
+      {navOpen && (
+        <ResizeHandle
+          side="left"
+          label="Resize sidebar"
+          value={sidebarWidth}
+          min={MIN_SIDEBAR_WIDTH}
+          max={MAX_SIDEBAR_WIDTH}
+          defaultValue={DEFAULT_SIDEBAR_WIDTH}
+          onChange={handleSidebarResize}
+          onCommit={handleSidebarCommit}
+          onReset={handleSidebarReset}
+        />
+      )}
       {navOpen && (
         <button
           className="nav-scrim"

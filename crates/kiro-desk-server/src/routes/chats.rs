@@ -1,6 +1,7 @@
 //! Chat lifecycle, transcript, branching, rewind, revert, permission, choice,
 //! and search routes matching `server/src/routes/chats.ts`.
 
+use std::path::Path as StdPath;
 use std::sync::Arc;
 
 use axum::Json;
@@ -9,10 +10,11 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use kiro_desk_core::db::{MessageAttachment, PermissionMode};
+use kiro_desk_core::git_branch::read_git_branch;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::protocol::PromptContentBlock;
+use crate::protocol::{ChatDetail, PromptContentBlock};
 use crate::routes::{
     json_error, ok_json, parse_json_value, parse_optional_json, session_error,
     session_error_with_status,
@@ -107,6 +109,13 @@ struct SetCwdBody {
     cwd: Option<String>,
 }
 
+fn attach_git_branch(state: &AppState, detail: &mut ChatDetail) {
+    detail.summary.git_branch = read_git_branch(
+        StdPath::new(&detail.summary.cwd),
+        Some(&state.config.file_root),
+    );
+}
+
 pub async fn list_chats(State(state): State<Arc<AppState>>) -> Response {
     match state.manager.list_chats().await {
         Ok(chats) => (StatusCode::OK, Json(json!({ "chats": chats }))).into_response(),
@@ -146,7 +155,10 @@ pub async fn create_chat(State(state): State<Arc<AppState>>, body: Bytes) -> Res
     };
 
     match state.manager.create_chat(opts).await {
-        Ok(detail) => (StatusCode::OK, Json(detail)).into_response(),
+        Ok(mut detail) => {
+            attach_git_branch(&state, &mut detail);
+            (StatusCode::OK, Json(detail)).into_response()
+        }
         Err(err) => session_error(err),
     }
 }
@@ -179,7 +191,10 @@ pub async fn search_chats(
 
 pub async fn get_chat(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> Response {
     match state.manager.get_detail(&id).await {
-        Ok(detail) => (StatusCode::OK, Json(detail)).into_response(),
+        Ok(mut detail) => {
+            attach_git_branch(&state, &mut detail);
+            (StatusCode::OK, Json(detail)).into_response()
+        }
         Err(err) => session_error_with_status(StatusCode::NOT_FOUND, err),
     }
 }
@@ -496,7 +511,10 @@ pub async fn set_chat_cwd(
 pub async fn reload_chat(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> Response {
     state.kiro_cli.invalidate_agents().await;
     match state.manager.reload_chat(&id).await {
-        Ok(detail) => (StatusCode::OK, Json(detail)).into_response(),
+        Ok(mut detail) => {
+            attach_git_branch(&state, &mut detail);
+            (StatusCode::OK, Json(detail)).into_response()
+        }
         Err(err) => session_error_with_status(StatusCode::BAD_REQUEST, err),
     }
 }

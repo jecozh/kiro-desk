@@ -581,6 +581,8 @@ pub fn build_initialization_script() -> String {
       copyLanToken: function () {{ return invoke('copy_lan_token'); }},
       checkForUpdate: function () {{ return invoke('check_for_update'); }},
       installUpdate: function () {{ return invoke('install_update'); }},
+      toggleMaximize: function () {{ return invoke('toggle_maximize'); }},
+      isMaximized: function () {{ return invoke('is_maximized'); }},
     }}),
   }});
 
@@ -590,10 +592,20 @@ pub fn build_initialization_script() -> String {
       var target = e.target;
       if (!target || typeof target.closest !== 'function') return;
       if (!target.closest('.sidebar-head, .chat-head, .chats-head')) return;
-      if (target.closest('button, a, input, select, textarea, [role="button"], [role="menu"]')) return;
+      if (target.closest('button, a, input, select, textarea, [role="button"], [role="menu"], .pane-resizer')) return;
       invoke('plugin:window|start_dragging').catch(function () {{}});
     }});
   }}
+
+  document.addEventListener('dblclick', function (e) {{
+    if (e.button !== 0) return;
+    var target = e.target;
+    if (!target || typeof target.closest !== 'function') return;
+    if (!target.closest('.sidebar-head, .chat-head, .chats-head')) return;
+    if (target.closest('button, a, input, select, textarea, [role="button"], [role="menu"], .pane-resizer')) return;
+    e.preventDefault();
+    invoke('toggle_maximize').catch(function () {{}});
+  }});
 }})();"#
     )
 }
@@ -829,6 +841,8 @@ pub fn run() {
             commands::copy_lan_token,
             commands::check_for_update,
             commands::install_update,
+            commands::toggle_maximize,
+            commands::is_maximized,
         ])
         .setup(move |app| {
             let handle = app.handle();
@@ -916,12 +930,17 @@ mod tests {
             "copy_lan_token",
             "check_for_update",
             "install_update",
+            "toggle_maximize",
+            "is_maximized",
         ] {
             assert!(
                 script.contains(cmd),
                 "init script missing Tauri command {cmd}"
             );
         }
+        assert!(script.contains("toggleMaximize"));
+        assert!(script.contains("isMaximized"));
+        assert!(script.contains("dblclick"));
         // Never embeds any server token in the injected script.
         assert!(!script.contains("KIRO_DESK_TOKEN"));
     }
