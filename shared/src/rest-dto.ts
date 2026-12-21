@@ -57,6 +57,8 @@ export interface ChatSummary {
   sessionId?: string;
   title: string;
   cwd: string;
+  /** Current git branch name for `cwd`, when it is a git repository. */
+  gitBranch?: string;
   createdAt: string;
   updatedAt: string;
   liveness: SessionLiveness;
@@ -281,6 +283,8 @@ export interface PromptRequest {
 export interface DirListing {
   dir: string;
   entries: string[];
+  /** Maps full entry path to its checked-out Git branch when the entry is itself a git repository. */
+  entryBranches?: Record<string, string>;
   /** Resolved the same way session creation resolves it, against defaultCwd;
    *  may not exist yet. */
   target: string;
@@ -565,4 +569,31 @@ export interface SaveProjectDocRequest {
   name?: string;
   path?: string;
   content: string;
+}
+
+export interface ProjectGitResponse {
+  isRepo: boolean;
+  branch?: string;
+}
+
+export type WorkflowSource =
+  | 'project-prompt'
+  | 'project-workflow'
+  | 'project-skill'
+  | 'global-prompt'
+  | 'global-workflow'
+  | 'global-skill';
+
+export interface WorkflowEntry {
+  name: string;
+  description: string;
+  path: string;
+  /** Workspace-relative path for previewing project files, absent for global entries. */
+  relativePath?: string;
+  source: WorkflowSource;
+  kind: 'workflow' | 'skill';
+}
+
+export interface WorkflowListResponse {
+  workflows: WorkflowEntry[];
 }
