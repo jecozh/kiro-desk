@@ -13,7 +13,8 @@ use kiro_desk_server::protocol::{
     SubagentStatus, WaitingFor,
 };
 use kiro_desk_server::session::{
-    CreateChatOptions, ManagerNotification, SessionError, SessionManager, SessionManagerOptions,
+    ActivityKind, CreateChatOptions, ManagerNotification, OfficeAgent, OfficeAgentStatus,
+    OfficeRole, SessionError, SessionManager, SessionManagerOptions,
 };
 use serde_json::Value;
 use tempfile::TempDir;
@@ -1146,6 +1147,241 @@ async fn subagent_updates_are_isolated_from_parent_event_store() {
     assert_eq!(final_subs[0].session_id, "sub-42");
     assert_eq!(final_subs[0].stage_name, "researcher");
     assert_eq!(final_subs[0].status, SubagentStatus::Completed);
+
+    // Office snapshots never carry the subagent's own text either.
+    let office_events: Vec<_> = events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            KiroDeskEventPayload::OfficeChanged { agents } => Some(agents),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        office_events.iter().any(|agents| agents.len() == 2
+            && agents[1].id == "sub-42"
+            && agents[1].status == OfficeAgentStatus::Completed),
+        "expected completed subagent office snapshot, got {office_events:?}"
+    );
+    for agents in &office_events {
+        let serialized = serde_json::to_string(agents).unwrap();
+        assert!(
+            !serialized.contains("SECRET_SUBAGENT_TEXT"),
+            "subagent text leaked into OfficeChanged: {serialized}"
+        );
+    }
+
+    // Live office snapshot while the process is alive.
+    let live_office = h.manager.get_office(&chat_id).unwrap();
+    assert!(live_office.live);
+    assert_eq!(live_office.agents.len(), 2);
+    assert_eq!(live_office.agents[0].id, "main");
+    assert_eq!(live_office.agents[1].id, "sub-42");
+    assert_eq!(live_office.agents[1].status, OfficeAgentStatus::Completed);
+
+    h.manager.dispose_all_and_wait().await;
+
+    // Dormant office snapshot after the process is gone.
+    let dormant = h.manager.get_office(&chat_id).unwrap();
+    assert!(!dormant.live);
+    assert_eq!(dormant.agents.len(), 1);
+    let main = &dormant.agents[0];
+    assert_eq!(main.id, "main");
+    assert_eq!(main.role, OfficeRole::Main);
+    assert_eq!(main.status, OfficeAgentStatus::Completed);
+    assert_eq!(main.activity, None);
+}
+
+#[tokio::test]
+async fn office_changed_dedupes_chunks_replays_and_tracks_tools_and_modes() {
+    let h = TestHarness::new(4, 100, true);
+    let created = h
+        .manager
+        .create_chat(CreateChatOptions::default())
+        .await
+        .unwrap();
+    let chat_id = created.summary.chat_id;
+    let store = h.manager.get_store(&chat_id).unwrap();
+    let mut ev_rx = store.subscribe();
+
+    // Mode changes rename the main agent and record an office snapshot.
+    let before_mode = store.head();
+    h.manager.set_mode(&chat_id, "coder").await.unwrap();
+    let mode_events = store.get_since(before_mode).events;
+    assert!(
+        mode_events.iter().any(|e| matches!(
+            &e.payload,
+            KiroDeskEventPayload::OfficeChanged { agents }
+                if agents[0].name == "Coder"
+        )),
+        "mode change snapshot: {mode_events:?}"
+    );
+
+    // Twelve same-kind message chunks yield a single Replying office snapshot.
+    let before = store.head();
+    h.manager
+        .run_prompt(&chat_id, text_prompt("burst_events"), None, false)
+        .await
+        .unwrap();
+    wait_for_event(&mut ev_rx, Duration::from_secs(5), |e| {
+        matches!(e.payload, KiroDeskEventPayload::TurnEnded { .. })
+    })
+    .await;
+    wait_for(Duration::from_secs(5), || {
+        store.get_since(before).events.iter().any(|e| {
+            matches!(
+                &e.payload,
+                KiroDeskEventPayload::OfficeChanged { agents }
+                    if agents[0].status == OfficeAgentStatus::Completed
+            )
+        })
+    })
+    .await;
+    let events = store.get_since(before).events;
+    let office: Vec<(u64, Vec<OfficeAgent>)> = events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            KiroDeskEventPayload::OfficeChanged { agents } => Some((e.seq, agents.clone())),
+            _ => None,
+        })
+        .collect();
+    let replying: Vec<_> = office
+        .iter()
+        .filter(|(_, agents)| {
+            agents[0]
+                .activity
+                .as_ref()
+                .is_some_and(|a| a.kind == ActivityKind::Replying)
+        })
+        .collect();
+    assert_eq!(
+        replying.len(),
+        1,
+        "12 message chunks must produce one Replying snapshot: {office:?}"
+    );
+    assert_eq!(
+        office.last().unwrap().1[0].status,
+        OfficeAgentStatus::Completed
+    );
+
+    // OfficeChanged is replayable by cursor and serializes camelCase.
+    let (replying_seq, _) = replying[0];
+    let replay = store.get_since(*replying_seq - 1);
+    assert!(!replay.gap);
+    let first = replay.events.first().expect("replayed office event");
+    assert_eq!(first.seq, *replying_seq);
+    let payload = serde_json::to_value(&first.payload).unwrap();
+    assert_eq!(payload["kind"], "office_changed");
+    assert_eq!(payload["agents"][0]["id"], "main");
+    assert_eq!(payload["agents"][0]["role"], "main");
+    assert_eq!(payload["agents"][0]["activity"]["kind"], "replying");
+    assert!(payload["agents"][0]["createdAt"].is_string());
+
+    // Tool calls classify into a snapshot with the reading kind/label.
+    let before = store.head();
+    h.manager
+        .run_prompt(&chat_id, text_prompt("stream_basic"), None, false)
+        .await
+        .unwrap();
+    wait_for_event(&mut ev_rx, Duration::from_secs(5), |e| {
+        matches!(e.payload, KiroDeskEventPayload::TurnEnded { .. })
+    })
+    .await;
+    wait_for(Duration::from_secs(5), || {
+        store.get_since(before).events.iter().any(|e| {
+            matches!(
+                &e.payload,
+                KiroDeskEventPayload::OfficeChanged { agents }
+                    if agents[0].status == OfficeAgentStatus::Completed
+            )
+        })
+    })
+    .await;
+    let office: Vec<Vec<OfficeAgent>> = store
+        .get_since(before)
+        .events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            KiroDeskEventPayload::OfficeChanged { agents } => Some(agents.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        office.iter().any(|agents| {
+            agents[0].activity.as_ref().is_some_and(|a| {
+                a.kind == ActivityKind::Reading
+                    && a.label == "Reading files"
+                    && a.tool_call_id.as_deref() == Some("tc-read-1")
+            })
+        }),
+        "expected reading snapshot, got {office:?}"
+    );
+    assert!(
+        office.iter().any(|agents| {
+            agents[0]
+                .activity
+                .as_ref()
+                .is_some_and(|a| a.kind == ActivityKind::Replying)
+        }),
+        "expected replying snapshot, got {office:?}"
+    );
+
+    // Permission waits surface as office snapshots and clear after settling.
+    h.manager
+        .set_permission_mode(&chat_id, PermissionMode::AskShell)
+        .unwrap();
+    let before = store.head();
+    h.manager
+        .run_prompt(&chat_id, text_prompt("perm_bash"), None, false)
+        .await
+        .unwrap();
+    let waiting = wait_for_event(&mut ev_rx, Duration::from_secs(5), |e| {
+        matches!(e.payload, KiroDeskEventPayload::PermissionWaiting { .. })
+    })
+    .await;
+    let KiroDeskEventPayload::PermissionWaiting { permission } = waiting.payload else {
+        unreachable!();
+    };
+    h.manager.answer_permission(
+        &chat_id,
+        &permission.request_id,
+        Some("allow-opt".to_string()),
+        false,
+    );
+    wait_for_event(&mut ev_rx, Duration::from_secs(5), |e| {
+        matches!(e.payload, KiroDeskEventPayload::TurnEnded { .. })
+    })
+    .await;
+    wait_for(Duration::from_secs(5), || {
+        store.get_since(before).events.iter().any(|e| {
+            matches!(
+                &e.payload,
+                KiroDeskEventPayload::OfficeChanged { agents }
+                    if agents[0].status == OfficeAgentStatus::Completed
+            )
+        })
+    })
+    .await;
+    let office: Vec<Vec<OfficeAgent>> = store
+        .get_since(before)
+        .events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            KiroDeskEventPayload::OfficeChanged { agents } => Some(agents.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        office.iter().any(|agents| {
+            agents[0].activity.as_ref().is_some_and(|a| {
+                a.kind == ActivityKind::WaitingPermission && a.label == "Waiting for your approval"
+            })
+        }),
+        "expected waiting-permission snapshot, got {office:?}"
+    );
+    assert!(
+        office.last().unwrap()[0].status == OfficeAgentStatus::Completed,
+        "permission settled and turn completed: {office:?}"
+    );
 
     h.manager.dispose_all_and_wait().await;
 }

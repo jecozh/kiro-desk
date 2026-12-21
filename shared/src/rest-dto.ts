@@ -227,6 +227,68 @@ export interface SubagentDetailResponse {
   transcript: TranscriptItem[];
 }
 
+/** One visible phase of an agent's work, as shown in the agent office views. */
+export type ActivityKind =
+  | 'thinking'
+  | 'replying'
+  | 'reading'
+  | 'searching'
+  | 'editing'
+  | 'running'
+  | 'fetching'
+  | 'browsing'
+  | 'planning'
+  | 'delegating'
+  | 'waitingPermission'
+  | 'waitingChoice'
+  | 'compacting'
+  | 'idle'
+  | 'done'
+  | 'failed'
+  | 'stopped';
+
+/** The visible activity of one agent at a point in time. */
+export interface AgentActivity {
+  kind: ActivityKind;
+  label: string;
+  target?: string;
+  toolCallId?: string;
+  startedAt: string;
+  updatedAt: string;
+}
+
+export type OfficeRole = 'main' | 'subagent';
+
+export type OfficeAgentStatus =
+  | 'idle'
+  | 'pending'
+  | 'running'
+  | 'working'
+  | 'waiting'
+  | 'completed'
+  | 'failed'
+  | 'stopped';
+
+/** One agent in a chat's office: the main agent or one of its subagents. */
+export interface OfficeAgent {
+  id: string;
+  role: OfficeRole;
+  name: string;
+  stageName?: string;
+  toolCallId?: string;
+  status: OfficeAgentStatus;
+  activity?: AgentActivity;
+  purpose?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** The office view of a chat: live tracker state, or a static dormant snapshot. */
+export interface OfficeSnapshotResponse {
+  live: boolean;
+  agents: OfficeAgent[];
+}
+
 export interface SetModelRequest {
   modelId: string;
 }

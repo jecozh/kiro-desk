@@ -55,13 +55,13 @@ use crate::protocol::{
     ElicitationResult, JsonRpcId, JsonRpcNotification, KiroCompactionStatusParams, KiroDeskEvent,
     KiroDeskEventPayload, KiroElicitationParams, KiroForkMeta, KiroMetaEnvelope,
     KiroMetadataParams, KiroSessionInputs, LastTurnStatus, ObservabilitySnapshot,
-    PendingChoiceSummary, PendingPermission, PermissionOutcome, PromptContentBlock,
-    RequestPermissionParams, SessionConfigOption, SessionForkParams, SessionLiveness,
-    SessionLoadParams, SessionNewParams, SessionNewResult, SessionPromptParams,
+    OfficeSnapshotResponse, PendingChoiceSummary, PendingPermission, PermissionOutcome,
+    PromptContentBlock, RequestPermissionParams, SessionConfigOption, SessionForkParams,
+    SessionLiveness, SessionLoadParams, SessionNewParams, SessionNewResult, SessionPromptParams,
     SubagentDetailResponse, SubagentStatus, SubagentSummary, TurnStats, WaitingFor, acp_methods,
     context_breakdown_of,
 };
-use crate::session::activity::{self, ActivityTracker};
+use crate::session::activity::{self, ActivityTracker, OfficeAgent, OfficeAgentStatus, OfficeRole};
 use crate::session::event_store::{EVENT_BUFFER_SIZE, EventStore};
 use crate::session::turn_state::{TurnRecorder, TurnState};
 
@@ -325,9 +325,10 @@ impl SessionState {
     }
 
     /// Keeps the office main agent named after the session's current agent mode.
-    fn sync_agent_name(&mut self) {
+    /// Returns `true` when the visible name changed.
+    fn sync_agent_name(&mut self) -> bool {
         let Some(id) = self.current_mode_id.as_deref().or(self.agent_id.as_deref()) else {
-            return;
+            return false;
         };
         let name = self
             .available_modes
@@ -335,7 +336,7 @@ impl SessionState {
             .find(|mode| mode.id == id)
             .map(|mode| mode.name.clone())
             .unwrap_or_else(|| id.to_string());
-        self.activity.set_main_name(&name);
+        self.activity.set_main_name(&name)
     }
 }
 
@@ -395,18 +396,50 @@ impl Session {
         &self.store
     }
 
-    /// Applies `payload` to [`TurnState`], appends to [`EventStore`], and records in
-    /// [`TurnRecorder`] atomically under lock order `state -> store`.
-    fn record(&self, payload: KiroDeskEventPayload) -> KiroDeskEvent {
-        let mut st = self.state.lock().expect("session state mutex poisoned");
-        st.updated_at = now_iso_utc();
-        st.sync_agent_name();
-        st.turn_state.apply(&payload);
-        st.activity.apply_event(&payload);
+    /// Appends `payload` to the store and records it in the turn log.
+    fn append_payload_locked(
+        &self,
+        st: &mut SessionState,
+        payload: KiroDeskEventPayload,
+    ) -> KiroDeskEvent {
         let event = self.store.append(payload);
         let model_id = st.model_id.clone();
         st.recorder.observe(&event, model_id.as_deref());
         event
+    }
+
+    /// Applies `payload`'s turn/office effects under the held state lock and appends it.
+    fn append_event_locked(
+        &self,
+        st: &mut SessionState,
+        payload: KiroDeskEventPayload,
+    ) -> KiroDeskEvent {
+        st.updated_at = now_iso_utc();
+        st.sync_agent_name();
+        st.turn_state.apply(&payload);
+        st.activity.apply_event(&payload);
+        self.append_payload_locked(st, payload)
+    }
+
+    /// Appends a full office snapshot of the tracker's current projection.
+    fn append_office_changed_locked(&self, st: &mut SessionState) {
+        let agents = st.activity.snapshot();
+        self.append_payload_locked(st, KiroDeskEventPayload::OfficeChanged { agents });
+    }
+
+    /// Applies `payload` to [`TurnState`], appends to [`EventStore`], and records in
+    /// [`TurnRecorder`] atomically under lock order `state -> store`. When the office
+    /// projection changes, the snapshot is appended just before the triggering event.
+    fn record(&self, payload: KiroDeskEventPayload) -> KiroDeskEvent {
+        let mut st = self.state.lock().expect("session state mutex poisoned");
+        st.updated_at = now_iso_utc();
+        let name_changed = st.sync_agent_name();
+        st.turn_state.apply(&payload);
+        let office_changed = st.activity.apply_event(&payload) || name_changed;
+        if office_changed && !matches!(payload, KiroDeskEventPayload::OfficeChanged { .. }) {
+            self.append_office_changed_locked(&mut st);
+        }
+        self.append_payload_locked(&mut st, payload)
     }
 }
 
@@ -1482,16 +1515,14 @@ impl SessionManager {
         if let Some(sub_id) = subagent_id
             && meta_kind != Some("agent-subtask")
         {
-            let subagents_snapshot = {
-                let mut st = s.state.lock().expect("session state");
-                if st.activity.observe_subagent(sub_id, update) {
-                    Some(st.activity.subagents())
-                } else {
-                    None
-                }
-            };
-            if let Some(subagents) = subagents_snapshot {
-                s.record(KiroDeskEventPayload::SubagentsChanged { subagents });
+            let mut st = s.state.lock().expect("session state");
+            if st.activity.observe_subagent(sub_id, update) {
+                let subagents = st.activity.subagents();
+                s.append_event_locked(
+                    &mut st,
+                    KiroDeskEventPayload::SubagentsChanged { subagents },
+                );
+                s.append_office_changed_locked(&mut st);
             }
             return;
         }
@@ -1538,7 +1569,6 @@ impl SessionManager {
 
         {
             let mut st = s.state.lock().expect("session state");
-            st.activity.observe_main(update);
             if let Some(lt) = &mut st.last_turn {
                 lt.output = true;
             }
@@ -1556,33 +1586,31 @@ impl SessionManager {
             .get("sessionUpdate")
             .and_then(Value::as_str)
             .unwrap_or("");
-        let subagents_snapshot = {
-            let mut st = s.state.lock().expect("session state");
-            let changed = if update_kind == "tool_call" {
-                let raw_input = update.get("rawInput");
-                let name = raw_input
-                    .and_then(|r| r.get("name"))
-                    .and_then(Value::as_str)
-                    .or_else(|| update.get("title").and_then(Value::as_str))
-                    .unwrap_or(subagent_id);
-                let purpose = activity::subagent_purpose(raw_input);
-                st.activity
-                    .subagent_started(subagent_id, tool_call_id, name, purpose.as_deref())
-            } else {
-                match update.get("status").and_then(Value::as_str) {
-                    Some("completed") => st.activity.subagent_finished(tool_call_id, true),
-                    Some("failed") => st.activity.subagent_finished(tool_call_id, false),
-                    _ => false,
-                }
-            };
-            if changed {
-                Some(st.activity.subagents())
-            } else {
-                None
+        let mut st = s.state.lock().expect("session state");
+        let changed = if update_kind == "tool_call" {
+            let raw_input = update.get("rawInput");
+            let name = raw_input
+                .and_then(|r| r.get("name"))
+                .and_then(Value::as_str)
+                .or_else(|| update.get("title").and_then(Value::as_str))
+                .unwrap_or(subagent_id);
+            let purpose = activity::subagent_purpose(raw_input);
+            st.activity
+                .subagent_started(subagent_id, tool_call_id, name, purpose.as_deref())
+        } else {
+            match update.get("status").and_then(Value::as_str) {
+                Some("completed") => st.activity.subagent_finished(tool_call_id, true),
+                Some("failed") => st.activity.subagent_finished(tool_call_id, false),
+                _ => false,
             }
         };
-        if let Some(subagents) = subagents_snapshot {
-            s.record(KiroDeskEventPayload::SubagentsChanged { subagents });
+        if changed {
+            let subagents = st.activity.subagents();
+            s.append_event_locked(
+                &mut st,
+                KiroDeskEventPayload::SubagentsChanged { subagents },
+            );
+            s.append_office_changed_locked(&mut st);
         }
     }
 
@@ -2444,7 +2472,7 @@ impl SessionManager {
             }
 
             // Always finalize turn state and subagents.
-            let subagents_changed = {
+            {
                 let mut st = session_clone.state.lock().expect("session state");
                 st.cancel_requested = false;
                 if let Some(timer) = st.cancel_timer.take() {
@@ -2453,13 +2481,13 @@ impl SessionManager {
                 st.running = false;
                 st.last_activity_ms = Utc::now().timestamp_millis();
                 if st.activity.subagents_turn_ended() {
-                    Some(st.activity.subagents())
-                } else {
-                    None
+                    let subagents = st.activity.subagents();
+                    session_clone.append_event_locked(
+                        &mut st,
+                        KiroDeskEventPayload::SubagentsChanged { subagents },
+                    );
+                    session_clone.append_office_changed_locked(&mut st);
                 }
-            };
-            if let Some(subagents) = subagents_changed {
-                session_clone.record(KiroDeskEventPayload::SubagentsChanged { subagents });
             }
             mgr.emit_state_changed(&chat_id_owned);
         });
@@ -2802,8 +2830,10 @@ impl SessionManager {
             let mut st = s.state.lock().expect("session state");
             st.current_mode_id = Some(mode_id.to_string());
             st.agent_id = Some(mode_id.to_string());
-            st.sync_agent_name();
             st.last_activity_ms = Utc::now().timestamp_millis();
+            if st.sync_agent_name() {
+                s.append_office_changed_locked(&mut st);
+            }
         }
         self.emit_state_changed(chat_id);
         Ok(())
@@ -3361,6 +3391,58 @@ impl SessionManager {
         Ok(SubagentDetailResponse {
             subagent,
             transcript,
+        })
+    }
+
+    /// The office view of a chat: the live tracker snapshot while its process is alive,
+    /// else a static dormant snapshot built from the chat summary and recorded subagents.
+    pub fn get_office(&self, chat_id: &str) -> Result<OfficeSnapshotResponse, SessionError> {
+        let session_id = self.session_id_of(chat_id)?;
+        let live_session = {
+            let map = self
+                .inner
+                .sessions
+                .read()
+                .expect("sessions rwlock poisoned");
+            map.get(&session_id).cloned()
+        };
+
+        if let Some(s) = live_session.as_ref() {
+            let st = s.state.lock().expect("session state");
+            if st.proc.is_some() {
+                return Ok(OfficeSnapshotResponse {
+                    live: true,
+                    agents: st.activity.snapshot(),
+                });
+            }
+        }
+
+        let row = self
+            .inner
+            .db
+            .get_chat(chat_id)?
+            .ok_or_else(|| SessionError::NotFound(format!("Unknown chat: {chat_id}")))?;
+        let persisted = read_persisted_session(&self.inner.config.kiro_sessions_dir, &session_id);
+        if live_session.is_none() && persisted.is_none() {
+            return Err(SessionError::NotFound(format!("Unknown chat: {chat_id}")));
+        }
+        let summary = self.summary_of(&row, live_session.as_ref(), persisted.as_ref(), None);
+
+        let mut agents = vec![dormant_main_agent(&summary)];
+        let mut subagents: Vec<OfficeAgent> = self
+            .get_subagents(chat_id)?
+            .into_iter()
+            .map(dormant_subagent_agent)
+            .collect();
+        subagents.sort_by(|a, b| {
+            a.created_at
+                .cmp(&b.created_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        agents.extend(subagents);
+        Ok(OfficeSnapshotResponse {
+            live: false,
+            agents,
         })
     }
 
@@ -4136,6 +4218,67 @@ fn sub_execution_summary(sub: SubExecution) -> SubagentSummary {
         } else {
             None
         },
+        created_at: sub.created_at,
+        updated_at: sub.updated_at,
+    }
+}
+
+fn dormant_main_agent(summary: &ChatSummary) -> OfficeAgent {
+    let status = if summary.running {
+        OfficeAgentStatus::Running
+    } else if summary.waiting_for.is_some() {
+        OfficeAgentStatus::Waiting
+    } else {
+        match summary.last_turn_status {
+            Some(LastTurnStatus::Failed) => OfficeAgentStatus::Failed,
+            Some(LastTurnStatus::Interrupted) => OfficeAgentStatus::Stopped,
+            Some(LastTurnStatus::Ok) => OfficeAgentStatus::Completed,
+            None => OfficeAgentStatus::Idle,
+        }
+    };
+    let name = summary
+        .agent_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Agent")
+        .to_string();
+    OfficeAgent {
+        id: "main".to_string(),
+        role: OfficeRole::Main,
+        name,
+        stage_name: None,
+        tool_call_id: None,
+        status,
+        activity: None,
+        purpose: None,
+        created_at: summary.created_at.clone(),
+        updated_at: summary.updated_at.clone(),
+    }
+}
+
+fn dormant_subagent_agent(sub: SubagentSummary) -> OfficeAgent {
+    let status = match sub.status {
+        SubagentStatus::Pending => OfficeAgentStatus::Pending,
+        SubagentStatus::Working => OfficeAgentStatus::Working,
+        SubagentStatus::Completed => OfficeAgentStatus::Completed,
+        SubagentStatus::Failed => OfficeAgentStatus::Failed,
+    };
+    let trimmed = sub.stage_name.trim();
+    let name = if trimmed.is_empty() {
+        sub.session_id.clone()
+    } else {
+        trimmed.to_string()
+    };
+    OfficeAgent {
+        id: sub.session_id,
+        role: OfficeRole::Subagent,
+        name: name.clone(),
+        stage_name: Some(name),
+        tool_call_id: sub.tool_call_id,
+        status,
+        activity: None,
+        purpose: None,
         created_at: sub.created_at,
         updated_at: sub.updated_at,
     }

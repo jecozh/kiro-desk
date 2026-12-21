@@ -79,8 +79,9 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/chats/{id}/pin", post(chats::pin_chat))
         .route("/api/chats/{id}/cwd", post(chats::set_chat_cwd))
         .route("/api/chats/{id}/reload", post(chats::reload_chat))
-        // Subagents
+        // Subagents & Office
         .route("/api/chats/{id}/subagents", get(subagents::list_subagents))
+        .route("/api/chats/{id}/office", get(subagents::get_office))
         .route(
             "/api/chats/{id}/subagents/{subagentId}",
             get(subagents::get_subagent_detail),

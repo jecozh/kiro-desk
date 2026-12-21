@@ -968,6 +968,7 @@ impl ActivityTracker {
     pub fn apply_event(&mut self, payload: &KiroDeskEventPayload) -> bool {
         let at = now_iso_utc();
         match payload {
+            KiroDeskEventPayload::SessionUpdate { update } => self.observe_main_at(update, &at),
             KiroDeskEventPayload::TurnStarted { .. } => self.turn_started_at(&at),
             KiroDeskEventPayload::TurnEnded { stop_reason, .. } => {
                 self.turn_ended_at(stop_reason, &at)

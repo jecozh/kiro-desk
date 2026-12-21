@@ -1701,3 +1701,83 @@ async fn chat_workflows_scans_project_global_dedup_and_confinement() {
 
     env.state.manager.dispose_all();
 }
+
+#[tokio::test]
+async fn office_route_requires_auth_and_returns_live_and_dormant_snapshots() {
+    let env = TestEnv::new("tok");
+
+    // Protected like every other /api route.
+    let (st, _, err) = env
+        .json_req(Method::GET, "/api/chats/unknown/office", None, None)
+        .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    assert!(err["error"].as_str().unwrap().contains("Unauthorized"));
+
+    let cookie = env.cookie_from_login();
+
+    // Unknown chat follows the existing 404 error shape.
+    let (st, _, err) = env
+        .json_req(
+            Method::GET,
+            "/api/chats/unknown/office",
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    assert!(err["error"].as_str().unwrap().contains("Unknown chat"));
+
+    // Create a chat -> live snapshot from the activity tracker.
+    let (st, _, detail) = env
+        .json_req(Method::POST, "/api/chats", Some(&cookie), Some(json!({})))
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let chat_id = detail["summary"]["chatId"].as_str().unwrap().to_string();
+
+    let (st, _, live) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/chats/{chat_id}/office"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(live["live"], true);
+    let agents = live["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 1);
+    assert_eq!(agents[0]["id"], "main");
+    assert_eq!(agents[0]["role"], "main");
+    assert_eq!(agents[0]["name"], "Kiro Desk");
+    assert_eq!(agents[0]["status"], "idle");
+    assert!(agents[0]["createdAt"].is_string());
+    assert!(agents[0]["updatedAt"].is_string());
+    assert_eq!(agents[0]["activity"]["kind"], "idle");
+    assert!(agents[0].get("rawInput").is_none());
+    assert!(!live.to_string().contains("rawInput"));
+
+    // Stop the process -> static dormant snapshot.
+    env.state.manager.dispose_all_and_wait().await;
+    let (st, _, dormant) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/chats/{chat_id}/office"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(dormant["live"], false);
+    let agents = dormant["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 1);
+    assert_eq!(agents[0]["id"], "main");
+    assert_eq!(agents[0]["role"], "main");
+    assert_eq!(agents[0]["name"], "kiro-desk");
+    assert_eq!(agents[0]["status"], "completed");
+    assert!(agents[0].get("activity").is_none());
+    assert!(agents[0].get("purpose").is_none());
+    assert!(agents[0]["createdAt"].is_string());
+    assert!(agents[0]["updatedAt"].is_string());
+
+    env.state.manager.dispose_all();
+}

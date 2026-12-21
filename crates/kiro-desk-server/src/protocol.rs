@@ -9,6 +9,8 @@ use kiro_desk_core::kiro_v3_files::TranscriptItem;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+pub use crate::session::activity::OfficeAgent;
+
 /// ACP JSON-RPC method constants matching `ACP_METHODS` in `shared/src/acp.ts`.
 pub mod acp_methods {
     pub const INITIALIZE: &str = "initialize";
@@ -485,6 +487,14 @@ pub struct SubagentDetailResponse {
     pub transcript: Vec<TranscriptItem>,
 }
 
+/// The office view of a chat: live tracker snapshot, or a static dormant snapshot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfficeSnapshotResponse {
+    pub live: bool,
+    pub agents: Vec<OfficeAgent>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountUsage {
@@ -627,6 +637,9 @@ pub enum KiroDeskEventPayload {
     },
     SubagentsChanged {
         subagents: Vec<SubagentSummary>,
+    },
+    OfficeChanged {
+        agents: Vec<OfficeAgent>,
     },
     TurnStarted {
         prompt: Vec<PromptContentBlock>,
