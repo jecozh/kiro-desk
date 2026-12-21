@@ -5,6 +5,12 @@ All notable changes to Kiro Desk will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-21
+
+### Added
+- **Agent Office**: Per-session pixel office (`/c/:chatId/office`, opened from the chat header) and shared live-session office (`/office`, opened from the sidebar). The server tracks main-agent and subagent activity (reading, searching, editing, running, web, planning, delegating, waiting, compacting, idle/done/failed/stopped) without exposing raw input, output, or prompt content; `office_changed` events replay by cursor, `GET /api/chats/{id}/office` serves live/dormant snapshots, and `OfficeHub` + `GET /api/office` + `/ws/office` stream live sessions. The web app renders a fixed 16:9 Canvas 2D office with procedural pixel sprites and theme-token colours, stable seats and zones, A* movement, station queues, delegation/return interactions, accessible text lists, and reduced-motion/visibility pausing. Both views have independent per-browser toggles in **Settings → General → Agent office** (default on) that hide entry points and redirect disabled routes.
+- README additions in `README.md` and `README.vi.md` documenting Agent Office.
+
 ## [1.3.1] - 2026-12-21
 
 ### Fixed
