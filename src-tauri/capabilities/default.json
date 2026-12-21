@@ -9,6 +9,8 @@
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-maximized",
     "dialog:default",
     "opener:default",
     "notification:default",
