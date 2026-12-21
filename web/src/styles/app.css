@@ -684,8 +684,11 @@ html.is-resizing .pane-resizer:hover::after {
 .chat-head-btn,
 .ftree-refresh,
 .ftree-close,
+.ftree-iconbtn,
 .fpreview-dl,
 .fpreview-full-btn,
+.fpreview-reveal,
+.fpreview-editor,
 .fpreview-close,
 .fpreview-seg-btn,
 .ctx-btn {
@@ -2824,8 +2827,23 @@ button.toolline:hover {
 .toolcall-file {
   display: flex;
   align-items: center;
+  gap: 4px;
   min-width: 0;
   padding: 7px 0 0;
+}
+.toolcall-file-action {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: var(--r-sm);
+  color: var(--n4);
+  transition: background 0.12s, color 0.12s;
+}
+.toolcall-file-action:hover {
+  background: var(--row-hover);
+  color: var(--n5);
 }
 .toolcall-file-name {
   max-width: 100%;
@@ -2965,6 +2983,17 @@ button.toolline:hover {
   white-space: nowrap;
   direction: rtl;
   text-align: left;
+}
+.grep-fname-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+.grep-fname-btn:hover {
+  text-decoration: underline;
 }
 .grep-matches {
   font-family: var(--font-mono);
@@ -7719,4 +7748,348 @@ html[data-desktop='mac'] :is(.sidebar-head, .chat-head, .chats-head, .wsp-tabs) 
   .desktop-lan-actions .btn-sm {
     min-height: 44px;
   }
+}
+
+/* File tree header actions, badges, inline editing and drag affordances. */
+.ftree-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex-shrink: 0;
+}
+.ftree-iconbtn {
+  width: 26px;
+  height: 26px;
+}
+.ftree-iconbtn:hover {
+  background: var(--row-hover);
+  color: var(--n5);
+}
+.ftree-iconbtn.is-active {
+  background: var(--row-selected);
+  color: var(--frost);
+}
+.ftree-row.is-selected {
+  background: var(--row-selected);
+}
+.ftree-row.is-editing {
+  cursor: default;
+  background: var(--row-selected);
+}
+.ftree-edit-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+.ftree-input {
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--n2);
+  border-radius: var(--r-sm);
+  background: var(--n-abyss);
+  color: var(--n5);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.ftree-input:focus {
+  border-color: var(--frost);
+}
+.ftree-inline-error {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 5;
+  max-width: 100%;
+  padding: 2px 6px;
+  border: 1px solid var(--danger-edge);
+  border-radius: var(--r-sm);
+  background: var(--danger-tint);
+  color: var(--aurora-red);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.ftree-git-badge {
+  width: 14px;
+  flex-shrink: 0;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--n4);
+}
+.ftree-git-m {
+  color: var(--aurora-yellow);
+}
+.ftree-git-a,
+.ftree-git-u {
+  color: var(--aurora-green);
+}
+.ftree-git-d {
+  color: var(--aurora-red);
+}
+.ftree-git-r {
+  color: var(--frost);
+}
+.ftree-dirty-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--aurora-yellow);
+}
+
+/* Line-numbered code (tool reads and file preview) and the Shiki diff viewer. */
+.linecode {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.linecode-row {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+.linecode-row.is-target-line {
+  background: var(--row-selected);
+}
+.linecode-no {
+  flex: 0 0 42px;
+  padding-right: 10px;
+  text-align: right;
+  color: var(--n4);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.linecode-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--n5);
+}
+.toolcode-numbered {
+  padding-left: 0;
+  padding-right: 0;
+}
+.toolcode-numbered .linecode-text {
+  padding-right: 12px;
+}
+.fpreview-highlighted {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.fpreview-highlighted .linecode-text {
+  white-space: pre;
+  word-break: normal;
+}
+.fpreview-code {
+  position: relative;
+  padding-left: 48px;
+}
+.fpreview-gutter {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 36px;
+  text-align: right;
+  color: var(--n4);
+  user-select: none;
+  pointer-events: none;
+  white-space: normal;
+}
+.fpreview-gutter-line {
+  display: block;
+  height: 1.55em;
+  line-height: 1.55;
+  padding-right: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.fpreview-gutter-line.is-target-line {
+  color: var(--frost);
+  font-weight: 600;
+}
+.fpreview-reveal,
+.fpreview-editor {
+  width: 32px;
+  height: 32px;
+}
+.fpreview-reveal:hover,
+.fpreview-editor:hover {
+  background: var(--row-hover);
+  color: var(--n6);
+}
+
+.diff-viewer {
+  margin-top: 8px;
+  border: 1px solid var(--n2);
+  border-radius: var(--r-md);
+  background: var(--n-abyss);
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.diff-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--n1);
+  background: var(--n0);
+  flex-shrink: 0;
+}
+.diff-mode-toggle {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 2px;
+  border: 1px solid var(--n2);
+  border-radius: var(--r-sm);
+  background: var(--n-abyss);
+  flex-shrink: 0;
+}
+.diff-mode-btn {
+  height: 18px;
+  min-width: 52px;
+  padding: 0 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--n4);
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s;
+}
+.diff-mode-btn:hover {
+  background: var(--row-hover);
+  color: var(--n5);
+}
+.diff-mode-btn.is-active {
+  background: var(--row-selected);
+  color: var(--n6);
+}
+.diff-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.diff-stat-add,
+.git-stat-add {
+  color: var(--aurora-green);
+}
+.diff-stat-del,
+.git-stat-del {
+  color: var(--aurora-red);
+}
+.diff-scroll {
+  max-height: 320px;
+  overflow: auto;
+  padding: 4px 0;
+}
+.git-diff {
+  margin: 0;
+  padding: 0;
+  max-height: none;
+  overflow: visible;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+.git-diff .diff-viewer {
+  margin-top: 0;
+  border: 0;
+  border-radius: 0;
+}
+.git-diff .diff-scroll {
+  max-height: 240px;
+}
+.diff-viewer .diff-line {
+  display: flex;
+  align-items: flex-start;
+  padding: 0 8px 0 0;
+  min-width: 0;
+}
+.diff-no {
+  flex: 0 0 32px;
+  padding-right: 6px;
+  text-align: right;
+  color: var(--n4);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.diff-sign {
+  flex: 0 0 16px;
+  width: 16px;
+  text-align: center;
+  user-select: none;
+}
+.diff-code {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--n5);
+}
+.diff-hunk {
+  display: block;
+  padding: 3px 8px;
+  background: var(--n0);
+  color: var(--frost);
+}
+.diff-hunk-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.diff-sbs-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.diff-sbs-cell {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  padding-right: 8px;
+  border-right: 1px solid var(--n1);
+}
+.diff-sbs-cell:last-child {
+  border-right: 0;
+}
+.diff-sbs-filler {
+  background: var(--n0);
+  min-height: 1.5em;
+}
+
+.git-file-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.git-totals {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }

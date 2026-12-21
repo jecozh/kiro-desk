@@ -101,6 +101,10 @@ export interface KiroDeskState {
   createError: string | null;
   reloadingId: string | null;
   previewPath: string | null;
+  /** Optional 1-based line the preview should scroll to and highlight. */
+  previewLine: number | null;
+  /** Set by "Reveal in file tree": FileTree expands ancestors and selects this path. */
+  revealTarget: { path: string; nonce: number } | null;
   /** Text queued for the composer (e.g. from "Ask Kiro"); the composer clears it once inserted. */
   composerInsert: { id: number; text: string } | null;
   workspacePanelOpen: boolean;
@@ -135,7 +139,7 @@ export interface KiroDeskState {
   setConnStatus: (status: ConnStatus) => void;
   setCreateError: (message: string | null) => void;
   setReloadingId: (id: string | null) => void;
-  openFilePreview: (path: string) => void;
+  openFilePreview: (path: string, line?: number | null) => void;
   insertIntoComposer: (text: string) => void;
   clearComposerInsert: () => void;
   setWorkspacePanelOpen: (open: boolean) => void;
@@ -143,6 +147,7 @@ export interface KiroDeskState {
   setDesktopUpdate: (update: UpdateCheckResult | null) => void;
   openWorkspaceTab: (tab: WorkspaceTab) => void;
   toggleWorkspacePanel: () => void;
+  revealInFileTree: (path: string) => void;
   enqueuePrompt: (text: string) => void;
   updateQueuedPrompt: (id: string, text: string) => void;
   removeQueuedPrompt: (id: string) => void;
@@ -193,6 +198,8 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   createError: null,
   reloadingId: null,
   previewPath: null,
+  previewLine: null,
+  revealTarget: null,
   composerInsert: null,
   workspacePanelOpen: false,
   workspacePanelTab: 'files',
@@ -203,8 +210,9 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   setCreateError: (createError) => set({ createError }),
   setReloadingId: (reloadingId) => set({ reloadingId }),
 
-  openFilePreview: (previewPath) => set({ previewPath }),
-  closeFilePreview: () => set({ previewPath: null }),
+  openFilePreview: (previewPath, previewLine = null) =>
+    set({ previewPath, previewLine: previewPath ? previewLine : null }),
+  closeFilePreview: () => set({ previewPath: null, previewLine: null }),
   insertIntoComposer: (text) => set((s) => ({ composerInsert: { id: (s.composerInsert?.id ?? 0) + 1, text } })),
   clearComposerInsert: () => set({ composerInsert: null }),
   setWorkspacePanelOpen: (workspacePanelOpen) => set({ workspacePanelOpen }),
@@ -212,6 +220,12 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   setDesktopUpdate: (desktopUpdate) => set({ desktopUpdate }),
   openWorkspaceTab: (workspacePanelTab) => set({ workspacePanelOpen: true, workspacePanelTab }),
   toggleWorkspacePanel: () => set((s) => ({ workspacePanelOpen: !s.workspacePanelOpen })),
+  revealInFileTree: (path) =>
+    set((s) => ({
+      workspacePanelOpen: true,
+      workspacePanelTab: 'files',
+      revealTarget: { path, nonce: (s.revealTarget?.nonce ?? 0) + 1 },
+    })),
   enqueuePrompt: (text) => {
     const clean = text.trim();
     if (!clean) return;
@@ -367,6 +381,8 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       currentModelId: undefined,
       currentEffort: undefined,
       previewPath: null,
+      previewLine: null,
+      revealTarget: null,
       workspacePanelTab: 'files',
       subagents: [],
       officeAgents: [],

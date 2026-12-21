@@ -1,14 +1,15 @@
-import { createHighlighterCore, type HighlighterCore, type LanguageInput } from 'shiki/core';
+import { createHighlighterCore, stringifyTokenStyle, type HighlighterCore, type LanguageInput, type ThemedToken } from 'shiki/core';
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
 import githubDark from 'shiki/themes/github-dark.mjs';
 import githubLight from 'shiki/themes/github-light.mjs';
 import { parseShikiTheme, type HighlightRequest } from './highlightTheme.js';
 
-type Request = HighlightRequest;
+type Request = HighlightRequest & { lines?: boolean };
 
 interface Response {
   id: number;
   html: string | null;
+  lines?: string[] | null;
 }
 
 // The DOM lib types `self` as a Window; in here it's the worker scope.
@@ -143,8 +144,38 @@ function base(): Promise<HighlighterCore> {
 const loaded = new Set<string>();
 const failed = new Set<string>();
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** One line of Shiki tokens as an HTML fragment, without the surrounding `<span class="line">`. */
+function tokenLineToHtml(tokens: ThemedToken[]): string {
+  return tokens
+    .map((token) => {
+      const content = escapeHtml(token.content);
+      if (!token.htmlStyle) return content;
+      const style = stringifyTokenStyle(token.htmlStyle);
+      return style ? `<span style="${escapeHtml(style)}">${content}</span>` : content;
+    })
+    .join('');
+}
+
+async function highlightLines(
+  hl: HighlighterCore,
+  code: string,
+  lang: string,
+  theme: ReturnType<typeof parseShikiTheme>,
+): Promise<string[]> {
+  const result = hl.codeToTokens(code, { lang, theme });
+  return result.tokens.map(tokenLineToHtml);
+}
+
 ctx.addEventListener('message', (e) => {
-  const { id, code, lang } = e.data;
+  const { id, code, lang, lines } = e.data;
   const theme = parseShikiTheme(e.data.theme);
   void (async () => {
     try {
@@ -166,9 +197,14 @@ ctx.addEventListener('message', (e) => {
         }
         if (loaded.has(canonical)) useLang = canonical;
       }
-      ctx.postMessage({ id, html: hl.codeToHtml(code, { lang: useLang, theme }) });
+      if (lines) {
+        const out = await highlightLines(hl, code, useLang, theme);
+        ctx.postMessage({ id, html: null, lines: out });
+      } else {
+        ctx.postMessage({ id, html: hl.codeToHtml(code, { lang: useLang, theme }) });
+      }
     } catch {
-      ctx.postMessage({ id, html: null });
+      ctx.postMessage({ id, html: null, lines: null });
     }
   })();
 });

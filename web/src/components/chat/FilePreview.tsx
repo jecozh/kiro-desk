@@ -3,14 +3,17 @@ import { createPortal } from 'react-dom';
 import { api } from '../../api/rest.js';
 import { useStore } from '../../state/store.js';
 import { usePreferences } from '../../state/preferences.js';
-import { highlightToHtml } from '../../util/highlighter.js';
+import { highlightLinesToHtml } from '../../util/highlighter.js';
 import { langFromFilename, previewKind, type PreviewKind } from '../../util/fileKind.js';
+import { detectEditors, isDesktop, openInEditor } from '../../util/desktop.js';
+import { workspaceAbsolute } from '../../util/workspacePath.js';
 import {
   CloseIcon,
   CodeIcon,
   DownloadIcon,
   ExpandIcon,
   EyeIcon,
+  FilesIcon,
   ShrinkIcon,
   Spinner,
   SparkIcon,
@@ -29,13 +32,19 @@ interface PreviewState {
   path: string;
   name: string;
   content: string | null;
-  highlightedHtml: string | null;
+  highlightedLines: string[] | null;
   kind: PreviewKind;
   loading: boolean;
   error: string | null;
 }
 
 const basename = (p: string): string => p.split('/').pop() || p;
+
+function splitCodeLines(code: string): string[] {
+  const lines = code.split('\n');
+  if (lines.length > 1 && lines.at(-1) === '') lines.pop();
+  return lines;
+}
 
 /** "@path#Lstart-Lend" plus the snippet in a fence that no backtick run inside it can close. */
 export function askKiroText(path: string, content: string | null, selected: string, lang: string): string {
@@ -56,10 +65,12 @@ export function askKiroText(path: string, content: string | null, selected: stri
 function PreviewModal({
   preview,
   chatId,
+  highlightLine,
   onClose,
 }: {
   preview: PreviewState;
   chatId: string;
+  highlightLine: number | null;
   onClose: () => void;
 }) {
   // A class rather than the Fullscreen API, which iOS Safari won't grant to arbitrary elements.
@@ -68,6 +79,8 @@ function PreviewModal({
   const panelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const insertIntoComposer = useStore((s) => s.insertIntoComposer);
+  const revealInFileTree = useStore((s) => s.revealInFileTree);
+  const cwd = useStore((s) => s.chats.find((x) => x.chatId === s.activeId)?.cwd ?? '');
   const [selected, setSelected] = useState('');
   useModalFocus(panelRef);
 
@@ -112,6 +125,43 @@ function PreviewModal({
     insertIntoComposer(text);
   };
 
+  const canReveal = !preview.path.startsWith('/');
+  const targetPath = workspaceAbsolute(cwd, preview.path);
+  const showEditor = isDesktop() && !!targetPath;
+  const openEditor = () => {
+    if (!targetPath) return;
+    void (async () => {
+      const editors = await detectEditors();
+      const editor = editors.find((e) => e.installed) ?? editors[0];
+      await openInEditor(targetPath, editor?.id ?? 'vscode');
+    })();
+  };
+  const reveal = () => {
+    revealInFileTree(preview.path);
+    onClose();
+  };
+
+  const lines = preview.content !== null ? splitCodeLines(preview.content) : [];
+
+  // `highlightLine` comes from a grep result or a link: bring that line into view
+  // once the code has rendered (and again if the worker finishes afterwards).
+  useEffect(() => {
+    if (!highlightLine || !showText) return;
+    const body = bodyRef.current;
+    if (!body) return;
+    const target = body.querySelector(`[data-line="${highlightLine}"]`) as HTMLElement | null;
+    if (target && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ block: 'center' });
+      return;
+    }
+    if (target === null) {
+      const code = body.querySelector('.fpreview-code') as HTMLElement | null;
+      if (!code) return;
+      const lineHeight = Number.parseFloat(window.getComputedStyle(code).lineHeight || '') || 20;
+      code.scrollTop = Math.max(0, (highlightLine - 1) * lineHeight);
+    }
+  }, [highlightLine, showText, preview.path, preview.content, preview.highlightedLines]);
+
   return (
     <div className="fpreview-backdrop" onClick={onBackdropClick}>
       <div ref={panelRef} className={`fpreview-modal${full ? ' fpreview-full' : ''}`} role="dialog" aria-modal="true" aria-label={preview.path}>
@@ -153,6 +203,28 @@ function PreviewModal({
             >
               <SparkIcon size={15} />
               <span className="fpreview-ask-label">Ask Kiro</span>
+            </button>
+          )}
+          {canReveal && (
+            <button
+              type="button"
+              className="fpreview-reveal"
+              onClick={reveal}
+              title="Reveal in file tree"
+              aria-label="Reveal in file tree"
+            >
+              <FilesIcon size={17} />
+            </button>
+          )}
+          {showEditor && (
+            <button
+              type="button"
+              className="fpreview-editor"
+              onClick={openEditor}
+              title="Open in editor"
+              aria-label="Open in editor"
+            >
+              <CodeIcon size={17} />
             </button>
           )}
           <button
@@ -211,14 +283,53 @@ function PreviewModal({
               <MarkdownRenderer text={preview.content} html />
             </div>
           )}
-          {!preview.loading && !preview.error && showText && preview.highlightedHtml && (
-            <div
-              className="fpreview-highlighted"
-              dangerouslySetInnerHTML={{ __html: preview.highlightedHtml }}
-            />
+          {!preview.loading && !preview.error && showText && preview.highlightedLines && (
+            <div className="fpreview-highlighted linecode">
+              {lines.map((line, i) => {
+                const lineNo = i + 1;
+                const html = preview.highlightedLines?.[i];
+                return (
+                  <div
+                    key={lineNo}
+                    className={`linecode-row${highlightLine === lineNo ? ' is-target-line' : ''}`}
+                    data-line={lineNo}
+                  >
+                    <span className="linecode-no" aria-hidden>
+                      {lineNo}
+                    </span>
+                    {html != null ? (
+                      <span
+                        className="linecode-text"
+                        dangerouslySetInnerHTML={{ __html: html || '\u00a0' }}
+                      />
+                    ) : (
+                      <span className="linecode-text">{line || '\u00a0'}</span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           )}
-          {!preview.loading && !preview.error && showText && !preview.highlightedHtml && preview.content !== null && (
-            <pre className="fpreview-code">{preview.content}</pre>
+          {!preview.loading && !preview.error && showText && !preview.highlightedLines && preview.content !== null && (
+            // The plain text stays one text node so selecting across lines keeps the
+            // exact characters; the line gutter is an overlaid, non-interactive list.
+            <pre className="fpreview-code">
+              {preview.content}
+              <span className="fpreview-gutter" aria-hidden>
+                {lines.map((_, i) => {
+                  const lineNo = i + 1;
+                  return (
+                    <span
+                      key={lineNo}
+                      className={`fpreview-gutter-line${highlightLine === lineNo ? ' is-target-line' : ''}`}
+                      data-line={lineNo}
+                    >
+                      {lineNo}
+                    </span>
+                  );
+                })}
+              </span>
+            </pre>
           )}
         </div>
       </div>
@@ -228,6 +339,7 @@ function PreviewModal({
 
 export function FilePreview() {
   const path = useStore((s) => s.previewPath);
+  const highlightLine = useStore((s) => s.previewLine);
   const chatId = useStore((s) => s.activeId);
   const closeFilePreview = useStore((s) => s.closeFilePreview);
   const [preview, setPreview] = useState<PreviewState | null>(null);
@@ -247,7 +359,7 @@ export function FilePreview() {
       path,
       name: basename(path),
       content: null,
-      highlightedHtml: null,
+      highlightedLines: null,
       kind,
       loading: needsContent,
       error: null,
@@ -277,7 +389,7 @@ export function FilePreview() {
   }, [path, chatId]);
 
   // Highlighting is its own effect so a theme change re-colours the open file without
-  // fetching it again. The old HTML stays until the new arrives, so the height holds.
+  // fetching it again. The old rendering stays until the new arrives, so the height holds.
   const resolved = usePreferences((s) => s.resolved);
   const shownPath = preview?.path;
   const shownContent = preview?.content;
@@ -286,10 +398,10 @@ export function FilePreview() {
     const lang = langFromFilename(basename(shownPath));
     if (!lang) return;
     let stale = false;
-    void highlightToHtml(shownContent, lang, resolved)
-      .then((html) => {
-        if (stale || !html) return;
-        setPreview((p) => (p && p.path === shownPath ? { ...p, highlightedHtml: html } : p));
+    void highlightLinesToHtml(shownContent, lang, resolved)
+      .then((lines) => {
+        if (stale || !lines) return;
+        setPreview((p) => (p && p.path === shownPath ? { ...p, highlightedLines: lines } : p));
       })
       .catch(() => {});
     return () => {
@@ -299,7 +411,12 @@ export function FilePreview() {
 
   if (!preview || !chatId) return null;
   return createPortal(
-    <PreviewModal preview={preview} chatId={chatId} onClose={close} />,
+    <PreviewModal
+      preview={preview}
+      chatId={chatId}
+      highlightLine={highlightLine}
+      onClose={close}
+    />,
     document.body,
   );
 }

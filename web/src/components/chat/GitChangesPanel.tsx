@@ -1,32 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { GitFileStatus, GitStatusResponse } from '@kiro-desk/shared';
 import { api } from '../../api/rest.js';
+import { parseUnifiedDiff } from '../../util/diff.js';
+import { langFromPath } from '../../util/fileKind.js';
 import { ChevronIcon, RefreshIcon } from '../common/icons.js';
 import { ConfirmDialog } from '../common/ConfirmDialog.js';
+import { DiffViewer } from './DiffViewer.js';
 
 const badgeOf = (f: GitFileStatus, isStaged: boolean): string =>
   (isStaged ? f.index : f.untracked ? '?' : f.worktree).trim() || 'M';
 
-function DiffLines({ diff }: { diff: string }) {
-  const lines = diff.split('\n');
-  if (lines.at(-1) === '') lines.pop();
+function FileStat({ file }: { file: GitFileStatus }) {
+  if (file.additions === undefined && file.deletions === undefined) return null;
   return (
-    <pre className="git-diff">
-      {lines.map((l, i) => {
-        const cls = l.startsWith('@@')
-          ? 'git-diff-hunk'
-          : l.startsWith('+') && !l.startsWith('+++')
-            ? 'diff-add'
-            : l.startsWith('-') && !l.startsWith('---')
-              ? 'diff-del'
-              : 'diff-ctx';
-        return (
-          <span key={i} className={`git-diff-line ${cls}`}>
-            {l || ' '}
-          </span>
-        );
-      })}
-    </pre>
+    <span className="git-file-stat">
+      {file.additions !== undefined && (
+        <span className="git-stat-add">+{file.additions}</span>
+      )}
+      {file.deletions !== undefined && (
+        <span className="git-stat-del">-{file.deletions}</span>
+      )}
+    </span>
   );
 }
 
@@ -63,9 +57,10 @@ function FileRow({
     return () => {
       stale = true;
     };
-  }, [open, chatId, file.path, isStaged, file.index, file.worktree]);
+  }, [open, chatId, file.path, isStaged, file.index, file.worktree, file.additions, file.deletions]);
 
   const badge = badgeOf(file, isStaged);
+  const rows = diff && diff.trim() ? parseUnifiedDiff(diff) : [];
   return (
     <li className="git-file">
       <div className="git-file-row">
@@ -81,6 +76,7 @@ function FileRow({
           </span>
           <span className={`git-badge git-badge-${badge === '?' ? 'u' : badge.toLowerCase()}`}>{badge}</span>
           <span className="git-file-name">{file.path}</span>
+          <FileStat file={file} />
         </button>
         {isStaged ? (
           <button type="button" className="git-act" disabled={busy} onClick={onUnstage}>
@@ -103,8 +99,10 @@ function FileRow({
             <div className="ftree-error">{error}</div>
           ) : diff === null ? (
             <div className="ftree-loading">Loading…</div>
-          ) : diff.trim() ? (
-            <DiffLines diff={diff} />
+          ) : rows.length > 0 ? (
+            <div className="git-diff">
+              <DiffViewer rows={rows} lang={langFromPath(file.path)} />
+            </div>
           ) : (
             <div className="ftree-empty">No textual changes</div>
           )}
@@ -160,6 +158,10 @@ export function GitChangesPanel({ chatId }: { chatId: string }) {
   const files = status?.files ?? [];
   const staged = files.filter((f) => f.staged);
   const changes = files.filter((f) => !f.staged || f.untracked || f.worktree.trim() !== '');
+  const totalAdditions =
+    status?.totalAdditions ?? files.reduce((n, f) => n + (f.additions ?? 0), 0);
+  const totalDeletions =
+    status?.totalDeletions ?? files.reduce((n, f) => n + (f.deletions ?? 0), 0);
   const row = (f: GitFileStatus, isStaged: boolean) => (
     <FileRow
       key={`${isStaged ? 's' : 'w'}:${f.path}`}
@@ -177,6 +179,12 @@ export function GitChangesPanel({ chatId }: { chatId: string }) {
     <div className="ftree-panel git-panel">
       <div className="ftree-header">
         <span className="ftree-title">{status?.branch ? `Branch ${status.branch}` : 'Changes'}</span>
+        {status?.isRepo && (
+          <span className="git-totals" aria-label="Total changes">
+            <span className="git-stat-add">+{totalAdditions}</span>
+            <span className="git-stat-del">-{totalDeletions}</span>
+          </span>
+        )}
         <button
           type="button"
           className="ftree-refresh"
