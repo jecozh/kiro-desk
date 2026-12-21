@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router';
 import { useStore } from './state/store.js';
+import { usePreferences } from './state/preferences.js';
 import { api, logout } from './api/rest.js';
 import { sessionController } from './state/sessionController.js';
 import { useDraftProjectSync } from './state/useDraftProjectSync.js';
@@ -12,6 +13,8 @@ import { AnalyticsPage } from './components/layout/AnalyticsPage.js';
 import { ProjectHomePage } from './components/layout/ProjectHomePage.js';
 import { ExternalSessionsPage } from './components/layout/ExternalSessionsPage.js';
 import { ExternalSessionView } from './components/layout/ExternalSessionView.js';
+import { SessionOfficePage } from './components/office/SessionOfficePage.js';
+import { SharedOfficePage } from './components/office/SharedOfficePage.js';
 import { ChatPane } from './components/layout/ChatPane.js';
 import { TokenGate } from './components/common/TokenGate.js';
 import { ShortcutsModal } from './components/common/ShortcutsModal.js';
@@ -32,8 +35,11 @@ import {
   DRAFT_PATH,
   EXTERNAL_PAGE,
   EXTERNAL_ROUTE,
+  OFFICE_ROUTE,
   PROJECT_DRAFT_ROUTE,
   PROJECT_HOME_ROUTE,
+  SHARED_OFFICE_PAGE,
+  pathForChat,
 } from './util/route.js';
 
 type AuthState = 'checking' | 'gate' | 'ready';
@@ -86,6 +92,8 @@ export function App() {
           <Route path={ANALYTICS_PAGE} element={null} />
           <Route path={EXTERNAL_PAGE} element={null} />
           <Route path={EXTERNAL_ROUTE} element={null} />
+          <Route path={OFFICE_ROUTE} element={null} />
+          <Route path={SHARED_OFFICE_PAGE} element={null} />
           <Route path={CHAT_ROUTE} element={null} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
@@ -106,9 +114,13 @@ export function Shell({ onLock }: { onLock: () => void }) {
   const connStatus = useStore((s) => s.connStatus);
   const loadingChatId = useStore((s) => s.loadingChatId);
   const projects = useStore((s) => s.projects);
+  const sessionOffice = usePreferences((s) => s.features.sessionOffice);
+  const sharedOffice = usePreferences((s) => s.features.sharedOffice);
   const navigate = useNavigate();
   const {
     matchedId,
+    officeId,
+    onSharedOfficePage,
     projectId,
     projectHomeId,
     onChatsPage,
@@ -278,7 +290,23 @@ export function Shell({ onLock }: { onLock: () => void }) {
           onClick={() => setNavOpen(false)}
         />
       )}
-      {externalId !== null ? (
+      {officeId !== null ? (
+        sessionOffice ? (
+          <SessionOfficePage
+            chatId={officeId}
+            navOpen={navOpen}
+            onToggleNav={() => setNavOpen((o) => !o)}
+          />
+        ) : (
+          <Navigate to={pathForChat(officeId)} replace />
+        )
+      ) : onSharedOfficePage ? (
+        sharedOffice ? (
+          <SharedOfficePage navOpen={navOpen} onToggleNav={() => setNavOpen((o) => !o)} />
+        ) : (
+          <Navigate to="/" replace />
+        )
+      ) : externalId !== null ? (
         <ExternalSessionView
           sessionId={externalId}
           navOpen={navOpen}

@@ -18,6 +18,8 @@ import type {
   ProjectGitResponse,
   ExternalTranscriptResponse,
   ModelsResponse,
+  OfficeSessionsResponse,
+  OfficeSnapshotResponse,
   PermissionMode,
   ProjectListResponse,
   ProjectSummary,
@@ -172,6 +174,8 @@ export const api = {
   reloadChat: (id: string) =>
     req<ChatDetail>('POST', `/api/chats/${id}/reload`),
   chatUsage: (id: string) => req<ChatUsageResponse>('GET', `/api/chats/${id}/usage`),
+  office: (chatId: string) => req<OfficeSnapshotResponse>('GET', `/api/chats/${chatId}/office`),
+  officeSessions: () => req<OfficeSessionsResponse>('GET', '/api/office'),
   settings: () => req<SettingsResponse>('GET', '/api/settings'),
   updateDefaults: (body: UpdateDefaultsRequest) => req<{ ok: boolean }>('PUT', '/api/settings/defaults', body),
   tools: () => req<ToolsResponse>('GET', '/api/tools'),

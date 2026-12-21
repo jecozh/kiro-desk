@@ -4,9 +4,11 @@ import {
   ANALYTICS_PAGE,
   CHATS_PAGE,
   EXTERNAL_PAGE,
+  SHARED_OFFICE_PAGE,
   pathForChat,
   pathForProjectHome,
 } from '../../util/route.js';
+import { usePreferences } from '../../state/preferences.js';
 import { groupByDate } from '../../util/chatGroups.js';
 import { EXTERNAL_BADGE, externalDeleteWording } from '../../util/continueSession.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -20,6 +22,7 @@ import {
   GearIcon,
   InboxIcon,
   MoreIcon,
+  OfficeIcon,
   PlusIcon,
   SearchIcon,
   Spinner,
@@ -121,7 +124,9 @@ export function Sidebar({
   // The page and every session under it.
   const onExternal = useMatch({ path: EXTERNAL_PAGE, end: false }) !== null;
   const onActivity = useMatch(ACTIVITY_PAGE) !== null;
+  const onOffice = useMatch(SHARED_OFFICE_PAGE) !== null;
   const onAnalytics = useMatch(ANALYTICS_PAGE) !== null;
+  const sharedOffice = usePreferences((s) => s.features.sharedOffice);
   const [internalSearchOpen, setInternalSearchOpen] = useState(false);
   const searchOpen = controlledSearchOpen ?? internalSearchOpen;
   const setSearchOpen = onSearchOpenChange ?? setInternalSearchOpen;
@@ -576,6 +581,19 @@ export function Sidebar({
             </span>
             Activity
           </Link>
+          {sharedOffice && (
+            <Link
+              className={`snav-item${onOffice ? ' is-active' : ''}`}
+              to={SHARED_OFFICE_PAGE}
+              aria-current={onOffice ? 'page' : undefined}
+              onClick={onViewAll}
+            >
+              <span className="sb-icon">
+                <OfficeIcon size={16} />
+              </span>
+              Office
+            </Link>
+          )}
           <Link
             className={`snav-item${onAnalytics ? ' is-active' : ''}`}
             to={ANALYTICS_PAGE}

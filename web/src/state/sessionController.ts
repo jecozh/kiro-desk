@@ -286,6 +286,8 @@ export class SessionController {
           this.deliver(held.id, held.content, held.attachments);
         }
       },
+      // refetch loads the detail again, which resets the office projection and bumps
+      // officeRefreshKey so the office page fetches a fresh snapshot too.
       onResync: () => this.refetch(id),
       onAck: (action, ok, error) => {
         if (ok) return;

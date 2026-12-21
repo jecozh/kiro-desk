@@ -3594,6 +3594,10 @@ button.composer-branch:hover {
   opacity: 0.45;
   cursor: default;
 }
+/* The office entry is a link styled as a header icon button. */
+.chat-head-btn.office-entry {
+  text-decoration: none;
+}
 
 .chat-branch-pill {
   display: inline-flex;
@@ -4942,6 +4946,45 @@ button.composer-branch:hover {
   margin: 0 0 6px;
   font-size: 12.5px;
   color: var(--aurora-red);
+}
+.office-card-note {
+  margin: 0;
+  padding: 8px 16px 12px;
+  border-top: 1px solid var(--n2);
+}
+.office-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  text-decoration: none;
+}
+.office-status {
+  font-size: 12.5px;
+  color: var(--n4);
+}
+.office-body {
+  padding: 16px var(--gutter);
+}
+.office-agent-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.office-agent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  border-bottom: 1px solid var(--n2);
+  font-size: 13.5px;
+}
+.office-agent-name {
+  color: var(--n6);
+}
+.office-agent-activity {
+  color: var(--n4);
 }
 .settings-about {
   margin: 0;

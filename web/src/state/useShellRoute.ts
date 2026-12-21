@@ -8,13 +8,19 @@ import {
   DRAFT_PATH,
   EXTERNAL_PAGE,
   EXTERNAL_ROUTE,
+  OFFICE_ROUTE,
   PROJECT_DRAFT_ROUTE,
   PROJECT_HOME_ROUTE,
+  SHARED_OFFICE_PAGE,
 } from '../util/route.js';
 
 export interface ShellRoute {
   /** The chat the URL names, if any. */
   matchedId: string | null;
+  /** The chat whose agent office the URL names, if any. */
+  officeId: string | null;
+  /** Whether the pane shows the shared office. */
+  onSharedOfficePage: boolean;
   /** The project a /p/:id draft belongs to. */
   projectId: string | null;
   /** The project a /p/:id/overview page shows. */
@@ -36,7 +42,10 @@ export interface ShellRoute {
  */
 export function useShellRoute(): ShellRoute {
   const activeId = useStore((s) => s.activeId);
-  const matchedId = useMatch(CHAT_ROUTE)?.params.chatId ?? null;
+  const chatId = useMatch(CHAT_ROUTE)?.params.chatId ?? null;
+  const officeId = useMatch(OFFICE_ROUTE)?.params.chatId ?? null;
+  const matchedId = chatId ?? officeId;
+  const onSharedOfficePage = useMatch(SHARED_OFFICE_PAGE) !== null;
   const onChatsPage = useMatch(CHATS_PAGE) !== null;
   const onActivityPage = useMatch(ACTIVITY_PAGE) !== null;
   const onAnalyticsPage = useMatch(ANALYTICS_PAGE) !== null;
@@ -54,10 +63,13 @@ export function useShellRoute(): ShellRoute {
     onAnalyticsPage ||
     onExternalList ||
     externalId !== null ||
-    projectHomeId !== null;
+    projectHomeId !== null ||
+    onSharedOfficePage;
   const isDraft = !onOtherPage && (draftMatch || projectId !== null || (!matchedId && activeId === null));
   return {
     matchedId,
+    officeId,
+    onSharedOfficePage,
     projectId,
     projectHomeId,
     onChatsPage,
