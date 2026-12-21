@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex as StdMutex, RwLock};
 
 use kiro_desk_core::config::{Config, read_settings};
 use kiro_desk_core::db::Database;
@@ -27,7 +27,8 @@ use kiro_desk_mcp::agent_file::install_agent_file;
 use kiro_desk_server::AppState;
 use rand::RngCore;
 use tauri::{
-    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -42,8 +43,8 @@ use crate::commands::{
 };
 use crate::tray::{TrayViewState, setup_tray, update_tray};
 use crate::window_state::{
-    DisplayArea, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowBounds, clamp_window_bounds,
-    load_window_state, save_window_state,
+    DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH, DisplayArea, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
+    WindowBounds, clamp_window_bounds, load_window_state, save_window_state,
 };
 
 #[derive(Debug, Clone)]
@@ -76,12 +77,19 @@ struct RuntimeInner {
     last_notification_route: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SavedPhysicalBounds {
+    position: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+}
+
 pub struct DesktopRuntime {
     pub paths: DesktopPaths,
     pub shell_env: HashMap<String, String>,
     pub app_version: String,
     allowed_origin: RwLock<String>,
     inner: AsyncMutex<RuntimeInner>,
+    pre_maximize_bounds: StdMutex<Option<SavedPhysicalBounds>>,
     quitting: AtomicBool,
     quit_in_progress: AtomicBool,
 }
@@ -106,6 +114,7 @@ impl DesktopRuntime {
                 lan_change_in_flight: false,
                 last_notification_route: None,
             }),
+            pre_maximize_bounds: StdMutex::new(None),
             quitting: AtomicBool::new(false),
             quit_in_progress: AtomicBool::new(false),
         }
@@ -581,31 +590,77 @@ pub fn build_initialization_script() -> String {
       copyLanToken: function () {{ return invoke('copy_lan_token'); }},
       checkForUpdate: function () {{ return invoke('check_for_update'); }},
       installUpdate: function () {{ return invoke('install_update'); }},
-      toggleMaximize: function () {{ return invoke('toggle_maximize'); }},
+      toggleMaximize: function () {{
+        return invoke('toggle_maximize').then(function (max) {{
+          try {{ window.dispatchEvent(new CustomEvent('kiro-desktop:maximize-changed', {{ detail: Boolean(max) }})); }} catch (_e) {{}}
+          return max;
+        }});
+      }},
       isMaximized: function () {{ return invoke('is_maximized'); }},
     }}),
   }});
 
+  var DRAG_SEL = '.sidebar-head, .chat-head, .chats-head, .wsp-tabs';
+  var NO_DRAG_SEL = 'button, a, input, select, textarea, [role="button"], [role="menu"], [role="tab"], .pane-resizer';
+  var isDragTarget = function (raw) {{
+    var el = raw && raw.nodeType === 1 ? raw : raw && raw.parentElement;
+    if (!el || typeof el.closest !== 'function') return false;
+    if (!el.closest(DRAG_SEL)) return false;
+    if (el.closest(NO_DRAG_SEL)) return false;
+    return true;
+  }};
+  var triggerToggleMaximize = function () {{
+    invoke('toggle_maximize')
+      .then(function (max) {{
+        try {{ window.dispatchEvent(new CustomEvent('kiro-desktop:maximize-changed', {{ detail: Boolean(max) }})); }} catch (_e) {{}}
+      }})
+      .catch(function () {{}});
+  }};
+
   if ('{platform}' === 'darwin') {{
+    var pendingDbl = null;
+    var lastDown = null;
     document.addEventListener('mousedown', function (e) {{
-      if (e.button !== 0 || e.detail > 1) return;
-      var target = e.target;
-      if (!target || typeof target.closest !== 'function') return;
-      if (!target.closest('.sidebar-head, .chat-head, .chats-head')) return;
-      if (target.closest('button, a, input, select, textarea, [role="button"], [role="menu"], .pane-resizer')) return;
-      invoke('plugin:window|start_dragging').catch(function () {{}});
+      if (e.button !== 0) return;
+      if (!isDragTarget(e.target)) {{
+        pendingDbl = null;
+        lastDown = null;
+        return;
+      }}
+      var now = Date.now();
+      var sameSpot = lastDown
+        && (now - lastDown.t) <= 400
+        && Math.abs(e.screenX - lastDown.sx) <= 6
+        && Math.abs(e.screenY - lastDown.sy) <= 6;
+      if (e.detail === 2 || sameSpot) {{
+        pendingDbl = {{ x: e.clientX, y: e.clientY }};
+        lastDown = null;
+        e.preventDefault();
+        return;
+      }}
+      pendingDbl = null;
+      if (e.detail === 1) {{
+        lastDown = {{ t: now, sx: e.screenX, sy: e.screenY }};
+        invoke('plugin:window|start_dragging').catch(function () {{}});
+      }}
+    }});
+    document.addEventListener('mouseup', function (e) {{
+      if (e.button !== 0 || !pendingDbl) return;
+      var origin = pendingDbl;
+      pendingDbl = null;
+      if (Math.abs(e.clientX - origin.x) > 6 || Math.abs(e.clientY - origin.y) > 6) return;
+      if (!isDragTarget(e.target)) return;
+      e.preventDefault();
+      triggerToggleMaximize();
+    }});
+  }} else {{
+    document.addEventListener('dblclick', function (e) {{
+      if (e.button !== 0) return;
+      if (!isDragTarget(e.target)) return;
+      e.preventDefault();
+      triggerToggleMaximize();
     }});
   }}
-
-  document.addEventListener('dblclick', function (e) {{
-    if (e.button !== 0) return;
-    var target = e.target;
-    if (!target || typeof target.closest !== 'function') return;
-    if (!target.closest('.sidebar-head, .chat-head, .chats-head')) return;
-    if (target.closest('button, a, input, select, textarea, [role="button"], [role="menu"], .pane-resizer')) return;
-    e.preventDefault();
-    invoke('toggle_maximize').catch(function () {{}});
-  }});
 }})();"#
     )
 }
@@ -657,14 +712,194 @@ pub fn open_settings_in_window(app: &AppHandle) {
     }
 }
 
-fn persist_window_bounds(win: &WebviewWindow, path: &Path) {
-    let maximized = win.is_maximized().unwrap_or(false);
-    let scale = win.scale_factor().unwrap_or(1.0).max(0.5);
-    let Ok(pos) = win.outer_position() else {
-        return;
+#[cfg(any(target_os = "macos", test))]
+const WORK_AREA_TOLERANCE_PX: i64 = 8;
+
+#[cfg(any(target_os = "macos", test))]
+fn rect_fills_work_area(window: SavedPhysicalBounds, work_area: SavedPhysicalBounds) -> bool {
+    if work_area.size.width == 0 || work_area.size.height == 0 {
+        return false;
+    }
+    (i64::from(window.position.x) - i64::from(work_area.position.x)).abs() <= WORK_AREA_TOLERANCE_PX
+        && (i64::from(window.position.y) - i64::from(work_area.position.y)).abs()
+            <= WORK_AREA_TOLERANCE_PX
+        && (i64::from(window.size.width) - i64::from(work_area.size.width)).abs()
+            <= WORK_AREA_TOLERANCE_PX
+        && (i64::from(window.size.height) - i64::from(work_area.size.height)).abs()
+            <= WORK_AREA_TOLERANCE_PX
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn default_restore_physical_bounds(
+    wa_pos: PhysicalPosition<i32>,
+    wa_size: PhysicalSize<u32>,
+    scale: f64,
+) -> SavedPhysicalBounds {
+    let scale = scale.max(0.5);
+    let desired_w = (f64::from(DEFAULT_WINDOW_WIDTH) * scale).round().max(1.0) as u32;
+    let desired_h = (f64::from(DEFAULT_WINDOW_HEIGHT) * scale).round().max(1.0) as u32;
+    let width = desired_w.min(wa_size.width.max(1));
+    let height = desired_h.min(wa_size.height.max(1));
+    let dx = wa_size.width.saturating_sub(width) / 2;
+    let dy = wa_size.height.saturating_sub(height) / 2;
+    SavedPhysicalBounds {
+        position: PhysicalPosition::new(
+            wa_pos.x.saturating_add(dx as i32),
+            wa_pos.y.saturating_add(dy as i32),
+        ),
+        size: PhysicalSize::new(width, height),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn window_monitor(win: &WebviewWindow) -> Option<tauri::Monitor> {
+    win.current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| win.primary_monitor().ok().flatten())
+}
+
+#[cfg(target_os = "macos")]
+fn window_fills_work_area(win: &WebviewWindow) -> bool {
+    let Some(mon) = window_monitor(win) else {
+        return false;
     };
-    let Ok(size) = win.inner_size() else {
-        return;
+    let wa = mon.work_area();
+    let Ok(pos) = win.outer_position() else {
+        return false;
+    };
+    let Ok(size) = win.outer_size() else {
+        return false;
+    };
+    rect_fills_work_area(
+        SavedPhysicalBounds {
+            position: pos,
+            size,
+        },
+        SavedPhysicalBounds {
+            position: wa.position,
+            size: wa.size,
+        },
+    )
+}
+
+pub fn is_window_maximized(win: &WebviewWindow) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        win.is_fullscreen().unwrap_or(false)
+            || window_fills_work_area(win)
+            || win.is_maximized().unwrap_or(false)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        win.is_maximized().unwrap_or(false)
+    }
+}
+
+impl DesktopRuntime {
+    pub fn maximize_window(&self, win: &WebviewWindow) -> Result<bool, String> {
+        #[cfg(target_os = "macos")]
+        {
+            if !is_window_maximized(win)
+                && let (Ok(pos), Ok(size)) = (win.outer_position(), win.inner_size())
+                && let Ok(mut guard) = self.pre_maximize_bounds.lock()
+            {
+                *guard = Some(SavedPhysicalBounds {
+                    position: pos,
+                    size,
+                });
+            }
+            if let Some(mon) = window_monitor(win) {
+                let wa = mon.work_area();
+                let (chrome_w, chrome_h) = match (win.outer_size(), win.inner_size()) {
+                    (Ok(outer), Ok(inner)) => (
+                        outer.width.saturating_sub(inner.width),
+                        outer.height.saturating_sub(inner.height),
+                    ),
+                    _ => (0, 0),
+                };
+                let target_size = PhysicalSize::new(
+                    wa.size.width.saturating_sub(chrome_w).max(1),
+                    wa.size.height.saturating_sub(chrome_h).max(1),
+                );
+                win.set_position(wa.position).map_err(|e| e.to_string())?;
+                win.set_size(target_size).map_err(|e| e.to_string())?;
+                return Ok(true);
+            }
+            win.maximize().map_err(|e| e.to_string())?;
+            Ok(true)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            win.maximize().map_err(|e| e.to_string())?;
+            Ok(true)
+        }
+    }
+
+    pub fn toggle_window_maximize(&self, win: &WebviewWindow) -> Result<bool, String> {
+        #[cfg(target_os = "macos")]
+        {
+            if win.is_fullscreen().unwrap_or(false) {
+                win.set_fullscreen(false).map_err(|e| e.to_string())?;
+                return Ok(false);
+            }
+            if is_window_maximized(win) {
+                if win.is_maximized().unwrap_or(false) {
+                    let _ = win.unmaximize();
+                }
+                let saved = self
+                    .pre_maximize_bounds
+                    .lock()
+                    .ok()
+                    .and_then(|mut g| g.take());
+                let restore = saved.or_else(|| {
+                    let mon = window_monitor(win)?;
+                    let wa = mon.work_area();
+                    let scale = win.scale_factor().unwrap_or_else(|_| mon.scale_factor());
+                    Some(default_restore_physical_bounds(wa.position, wa.size, scale))
+                });
+                if let Some(target) = restore {
+                    win.set_position(target.position)
+                        .map_err(|e| e.to_string())?;
+                    win.set_size(target.size).map_err(|e| e.to_string())?;
+                }
+                Ok(false)
+            } else {
+                self.maximize_window(win)
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let maximized = win.is_maximized().map_err(|e| e.to_string())?;
+            if maximized {
+                win.unmaximize().map_err(|e| e.to_string())?;
+                Ok(false)
+            } else {
+                win.maximize().map_err(|e| e.to_string())?;
+                Ok(true)
+            }
+        }
+    }
+}
+
+fn persist_window_bounds(win: &WebviewWindow, runtime: &DesktopRuntime) {
+    let maximized = is_window_maximized(win);
+    let scale = win.scale_factor().unwrap_or(1.0).max(0.5);
+    let saved_normal = if maximized {
+        runtime.pre_maximize_bounds.lock().ok().and_then(|g| *g)
+    } else {
+        None
+    };
+    let (pos, size) = if let Some(normal) = saved_normal {
+        (normal.position, normal.size)
+    } else {
+        let Ok(pos) = win.outer_position() else {
+            return;
+        };
+        let Ok(size) = win.inner_size() else {
+            return;
+        };
+        (pos, size)
     };
     let bounds = WindowBounds {
         x: Some((f64::from(pos.x) / scale).round() as i32),
@@ -673,7 +908,7 @@ fn persist_window_bounds(win: &WebviewWindow, path: &Path) {
         height: (f64::from(size.height) / scale).round().max(1.0) as u32,
         maximized,
     };
-    let _ = save_window_state(path, &bounds);
+    let _ = save_window_state(&runtime.paths.window_state_path, &bounds);
 }
 
 fn collect_display_areas(app: &AppHandle) -> Vec<DisplayArea> {
@@ -746,17 +981,17 @@ fn create_main_window(
 
     let win = builder.build()?;
     if bounds.maximized {
-        let _ = win.maximize();
+        let _ = runtime.maximize_window(&win);
     }
 
     let win_ref = win.clone();
     let rt_events = Arc::clone(&runtime);
     win.on_window_event(move |event| match event {
         WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
-            persist_window_bounds(&win_ref, &rt_events.paths.window_state_path);
+            persist_window_bounds(&win_ref, &rt_events);
         }
         WindowEvent::CloseRequested { api, .. } => {
-            persist_window_bounds(&win_ref, &rt_events.paths.window_state_path);
+            persist_window_bounds(&win_ref, &rt_events);
             if !rt_events.is_quitting() {
                 api.prevent_close();
                 let _ = win_ref.hide();
@@ -940,8 +1175,60 @@ mod tests {
         }
         assert!(script.contains("toggleMaximize"));
         assert!(script.contains("isMaximized"));
+        assert!(script.contains("mouseup"));
         assert!(script.contains("dblclick"));
+        assert!(script.contains("kiro-desktop:maximize-changed"));
+        assert!(script.contains(".wsp-tabs"));
         // Never embeds any server token in the injected script.
         assert!(!script.contains("KIRO_DESK_TOKEN"));
+    }
+
+    #[test]
+    fn rect_fills_work_area_matches_within_tolerance_only() {
+        let wa = SavedPhysicalBounds {
+            position: PhysicalPosition::new(0, 50),
+            size: PhysicalSize::new(2880, 1750),
+        };
+        assert!(rect_fills_work_area(wa, wa));
+        assert!(rect_fills_work_area(
+            SavedPhysicalBounds {
+                position: PhysicalPosition::new(2, 52),
+                size: PhysicalSize::new(2876, 1748),
+            },
+            wa,
+        ));
+        assert!(!rect_fills_work_area(
+            SavedPhysicalBounds {
+                position: PhysicalPosition::new(100, 100),
+                size: PhysicalSize::new(2560, 1680),
+            },
+            wa,
+        ));
+        assert!(!rect_fills_work_area(
+            wa,
+            SavedPhysicalBounds {
+                position: PhysicalPosition::new(0, 50),
+                size: PhysicalSize::new(0, 1750),
+            },
+        ));
+    }
+
+    #[test]
+    fn default_restore_physical_bounds_centers_and_clamps_to_work_area() {
+        let restored = default_restore_physical_bounds(
+            PhysicalPosition::new(0, 74),
+            PhysicalSize::new(3024, 1890),
+            2.0,
+        );
+        assert_eq!(restored.size, PhysicalSize::new(2560, 1680));
+        assert_eq!(restored.position, PhysicalPosition::new(232, 179));
+
+        let clamped = default_restore_physical_bounds(
+            PhysicalPosition::new(10, 20),
+            PhysicalSize::new(1000, 700),
+            1.0,
+        );
+        assert_eq!(clamped.size, PhysicalSize::new(1000, 700));
+        assert_eq!(clamped.position, PhysicalPosition::new(10, 20));
     }
 }

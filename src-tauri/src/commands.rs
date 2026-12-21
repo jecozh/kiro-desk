@@ -150,18 +150,14 @@ pub async fn install_update(
 }
 
 #[tauri::command]
-pub async fn toggle_maximize(app: AppHandle) -> Result<bool, String> {
+pub async fn toggle_maximize(
+    app: AppHandle,
+    runtime: State<'_, Arc<DesktopRuntime>>,
+) -> Result<bool, String> {
     let win = app
         .get_webview_window("main")
         .ok_or_else(|| "Main window is unavailable".to_string())?;
-    let maximized = win.is_maximized().map_err(|e| e.to_string())?;
-    if maximized {
-        win.unmaximize().map_err(|e| e.to_string())?;
-        Ok(false)
-    } else {
-        win.maximize().map_err(|e| e.to_string())?;
-        Ok(true)
-    }
+    runtime.toggle_window_maximize(&win)
 }
 
 #[tauri::command]
@@ -169,7 +165,7 @@ pub async fn is_maximized(app: AppHandle) -> Result<bool, String> {
     let win = app
         .get_webview_window("main")
         .ok_or_else(|| "Main window is unavailable".to_string())?;
-    win.is_maximized().map_err(|e| e.to_string())
+    Ok(crate::is_window_maximized(&win))
 }
 
 #[cfg(test)]

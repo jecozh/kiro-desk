@@ -7141,10 +7141,13 @@ a.btn-secondary {
    Strictly scoped to html[data-desktop='mac'] so web browsers are untouched. */
 html[data-desktop='mac'] .sidebar-head,
 html[data-desktop='mac'] .chat-head,
-html[data-desktop='mac'] .chats-head {
+html[data-desktop='mac'] .chats-head,
+html[data-desktop='mac'] .wsp-tabs {
   -webkit-app-region: drag;
+  user-select: none;
+  -webkit-user-select: none;
 }
-html[data-desktop='mac'] :is(.sidebar-head, .chat-head, .chats-head) :is(button, a, input, select, textarea, [role='button'], [role='menu']) {
+html[data-desktop='mac'] :is(.sidebar-head, .chat-head, .chats-head, .wsp-tabs) :is(button, a, input, select, textarea, [role='button'], [role='menu'], [role='tab']) {
   -webkit-app-region: no-drag;
 }
 html[data-desktop='mac'] .sidebar-head {

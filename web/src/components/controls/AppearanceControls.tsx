@@ -77,11 +77,18 @@ export function WindowMaximizeButton() {
       });
     };
 
+    const onMaximizeEvent = (e: Event) => {
+      const detail = (e as CustomEvent<unknown>).detail;
+      if (!cancelled && typeof detail === 'boolean') setMaximized(detail);
+    };
+
     sync();
     window.addEventListener('resize', onResize);
+    window.addEventListener('kiro-desktop:maximize-changed', onMaximizeEvent);
     return () => {
       cancelled = true;
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('kiro-desktop:maximize-changed', onMaximizeEvent);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
   }, [desktop]);

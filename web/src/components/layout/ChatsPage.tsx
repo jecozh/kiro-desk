@@ -10,6 +10,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog.js';
 import { PopoverMenu } from '../common/PopoverMenu.js';
 import { useFadingScrollbar } from '../common/useFadingScrollbar.js';
 import { CheckIcon, CloseIcon, FilterIcon, FolderIcon, InboxIcon, MenuIcon, SearchIcon } from '../common/icons.js';
+import { WindowMaximizeButton } from '../controls/AppearanceControls.js';
 
 const DAY = 86_400_000;
 
@@ -194,6 +195,7 @@ export function ChatsPage({ chats, navOpen, onToggleNav, onNew }: Props) {
                 <button className="btn-primary chats-btn" onClick={onNew}>
                   New
                 </button>
+                <WindowMaximizeButton />
               </>
             )}
           </div>
