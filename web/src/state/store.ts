@@ -14,6 +14,7 @@ import {
   type PermissionMode,
   type ChatDetail,
   type ChatSummary,
+  type OfficeAgent,
   type ProjectSummary,
   type SubagentSummary,
   type TranscriptItem,
@@ -84,6 +85,11 @@ export interface KiroDeskState {
   remainingOlder: number;
   observability: ObservabilitySnapshot;
   subagents: SubagentSummary[];
+  /** The open chat's office projection, from its snapshot and `office_changed` events. */
+  officeAgents: OfficeAgent[];
+  officeLive: boolean;
+  /** Bumps whenever a chat detail lands (including a resync), so office pages refetch. */
+  officeRefreshKey: number;
   fsVersion: Record<string, number>;
   watchedPaths: string[];
   streamingText: string;
@@ -140,6 +146,7 @@ export interface KiroDeskState {
   clearPromptQueue: () => void;
   closeFilePreview: () => void;
   setSubagents: (subagents: SubagentSummary[]) => void;
+  setOfficeSnapshot: (snapshot: { live: boolean; agents: OfficeAgent[] }) => void;
   markCancelling: () => void;
   setCurrentModel: (modelId: string) => void;
   setCurrentEffort: (effortLevel: string | undefined) => void;
@@ -169,6 +176,9 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   remainingOlder: 0,
   observability: emptyObservabilitySnapshot(),
   subagents: [],
+  officeAgents: [],
+  officeLive: false,
+  officeRefreshKey: 0,
   fsVersion: {},
   watchedPaths: [],
   streamingText: '',
@@ -220,6 +230,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   },
   clearPromptQueue: () => set({ promptQueue: [] }),
   setSubagents: (subagents) => set({ subagents }),
+  setOfficeSnapshot: ({ live, agents }) => set({ officeAgents: agents, officeLive: live }),
 
   markCancelling: () =>
     set((s) =>
@@ -314,6 +325,9 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       workspacePanelTab: s.activeId !== d.summary.chatId ? 'files' : s.workspacePanelTab,
       chatNotice: null,
       subagents: [],
+      officeAgents: [],
+      officeLive: false,
+      officeRefreshKey: s.officeRefreshKey + 1,
     })),
 
   prependItems: (older) =>
@@ -349,6 +363,8 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       previewPath: null,
       workspacePanelTab: 'files',
       subagents: [],
+      officeAgents: [],
+      officeLive: false,
     }),
 
   dismissChatNotice: () => set({ chatNotice: null }),
@@ -456,6 +472,10 @@ export const useStore = create<KiroDeskState>((set, get) => ({
 
       case 'subagents_changed':
         set({ subagents: p.subagents });
+        break;
+
+      case 'office_changed':
+        set({ officeAgents: p.agents, officeLive: true });
         break;
 
       case 'metadata':

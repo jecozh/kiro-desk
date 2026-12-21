@@ -10,6 +10,7 @@ use futures_util::{SinkExt, StreamExt};
 use kiro_desk_core::config::Config;
 use kiro_desk_core::db::Database;
 use kiro_desk_server::acp::KiroSpawnConfig;
+use kiro_desk_server::protocol::{OfficeSessionView, PromptContentBlock};
 use kiro_desk_server::session::{CreateChatOptions, SessionManagerOptions};
 use kiro_desk_server::{AppState, build_router};
 use serde_json::{Value, json};
@@ -234,6 +235,7 @@ async fn unauthorized_ws_closes_with_1008_policy_violation() {
     for path in [
         format!("/ws?chatId={chat_id}&cursor=0"),
         format!("/ws/chats/{chat_id}?after=0"),
+        "/ws/office".to_string(),
     ] {
         let (mut ws, _) = connect_async(srv.ws_url(&path))
             .await
@@ -405,4 +407,182 @@ async fn authenticated_ws_ping_pong_watch_paths_streaming_replay_and_resync() {
     let rc = next_json(&mut ws3).await;
     assert_eq!(rc["type"], "replay_complete");
     let _ = ws3.close(None).await;
+}
+
+async fn next_office_snapshot(
+    ws: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+    mut pred: impl FnMut(&Value) -> bool,
+) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "timed out waiting for office snapshot"
+        );
+        let msg = tokio::time::timeout(remaining, ws.next())
+            .await
+            .expect("office snapshot timeout")
+            .expect("WS stream ended")
+            .expect("WS error");
+        let WsMsg::Text(text) = msg else { continue };
+        let v: Value = serde_json::from_str(&text).expect("valid JSON");
+        if v["type"] == "office_snapshot" && pred(&v) {
+            return v;
+        }
+    }
+}
+
+#[tokio::test]
+async fn office_ws_streams_initial_snapshot_updates_ping_pong_and_removal() {
+    let srv = WsTestServer::start("secret-ws-token").await;
+    let cookie = srv
+        .state
+        .mint_local_session_cookie(Some("WS-Office/1.0"))
+        .expect("mint cookie")
+        .cookie_header;
+
+    let mut req = srv.ws_url("/ws/office").into_client_request().unwrap();
+    req.headers_mut().insert("Cookie", cookie.parse().unwrap());
+    let (mut ws, _) = connect_async(req).await.expect("connect office ws");
+
+    let initial = next_json(&mut ws).await;
+    assert_eq!(initial["type"], "office_snapshot");
+    assert_eq!(initial["sessions"], json!([]));
+
+    // ping -> pong
+    ws.send(WsMsg::Text(json!({ "type": "ping" }).to_string().into()))
+        .await
+        .unwrap();
+    let pong = next_json(&mut ws).await;
+    assert_eq!(pong["type"], "pong");
+
+    // Opening a live chat pushes a snapshot containing it.
+    let chat_id = srv.create_chat().await;
+    let opened = next_office_snapshot(&mut ws, |v| {
+        v["sessions"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|s| s["chatId"] == chat_id.as_str()))
+    })
+    .await;
+    let view = opened["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["chatId"] == chat_id.as_str())
+        .unwrap();
+    assert_eq!(view["running"], false);
+    assert_eq!(view["title"], "WS Chat");
+    assert_eq!(view["agents"].as_array().unwrap().len(), 1);
+    assert_eq!(view["agents"][0]["id"], "main");
+    assert_eq!(view["agents"][0]["role"], "main");
+
+    // A running turn pushes activity updates, then a final non-running snapshot.
+    srv.state
+        .manager
+        .run_prompt(
+            &chat_id,
+            vec![PromptContentBlock::Text {
+                text: "say hello".to_string(),
+            }],
+            None,
+            false,
+        )
+        .await
+        .expect("run prompt");
+
+    let mut saw_running = false;
+    let mut saw_replying = false;
+    let mut saw_final = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while !saw_final {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        assert!(!remaining.is_zero(), "timed out waiting for office updates");
+        let msg = tokio::time::timeout(remaining, ws.next())
+            .await
+            .expect("office update timeout")
+            .expect("WS stream ended")
+            .expect("WS error");
+        let WsMsg::Text(text) = msg else { continue };
+        let v: Value = serde_json::from_str(&text).expect("valid JSON");
+        assert_eq!(
+            v["type"], "office_snapshot",
+            "unexpected office message: {v}"
+        );
+        let Some(view) = v["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["chatId"] == chat_id.as_str())
+        else {
+            continue;
+        };
+        saw_running |= view["running"] == true;
+        if view["agents"][0]["activity"]["kind"] == "replying" {
+            saw_replying = true;
+        }
+        if saw_running && view["running"] == false && view["agents"][0]["status"] == "completed" {
+            saw_final = true;
+        }
+    }
+    assert!(saw_running, "expected a running snapshot");
+    assert!(saw_replying, "expected a replying activity snapshot");
+
+    // Deleting the chat pushes a snapshot without it.
+    srv.state
+        .manager
+        .delete_chat(&chat_id)
+        .await
+        .expect("delete");
+    let removed = next_office_snapshot(&mut ws, |v| {
+        v["sessions"]
+            .as_array()
+            .is_some_and(|list| list.iter().all(|s| s["chatId"] != chat_id.as_str()))
+    })
+    .await;
+    assert_eq!(removed["sessions"], json!([]));
+    let _ = ws.close(None).await;
+}
+
+#[tokio::test]
+async fn office_ws_resyncs_with_latest_snapshot_after_lag() {
+    let srv = WsTestServer::start("secret-ws-token").await;
+    let cookie = srv
+        .state
+        .mint_local_session_cookie(Some("WS-Office/1.0"))
+        .expect("mint cookie")
+        .cookie_header;
+
+    let mut req = srv.ws_url("/ws/office").into_client_request().unwrap();
+    req.headers_mut().insert("Cookie", cookie.parse().unwrap());
+    let (mut ws, _) = connect_async(req).await.expect("connect office ws");
+    let initial = next_json(&mut ws).await;
+    assert_eq!(initial["type"], "office_snapshot");
+
+    // Publish more snapshots than the hub buffer holds without yielding, so the
+    // connection's receiver lags and must resync from the hub's latest snapshot.
+    let hub = srv.state.manager.office_hub();
+    let mut view = OfficeSessionView {
+        chat_id: "chat-lag".to_string(),
+        title: None,
+        project_id: None,
+        running: false,
+        waiting_for: None,
+        agents: Vec::new(),
+    };
+    for i in 0..100u32 {
+        view.title = Some(format!("title-{i}"));
+        hub.upsert("chat-lag", view.clone());
+    }
+    hub.remove("chat-lag");
+
+    let latest = next_office_snapshot(&mut ws, |_| true).await;
+    assert_eq!(
+        latest["sessions"],
+        json!([]),
+        "lagged receiver must resync from the latest snapshot"
+    );
+    let _ = ws.close(None).await;
 }

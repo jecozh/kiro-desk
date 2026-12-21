@@ -55,14 +55,15 @@ use crate::protocol::{
     ElicitationResult, JsonRpcId, JsonRpcNotification, KiroCompactionStatusParams, KiroDeskEvent,
     KiroDeskEventPayload, KiroElicitationParams, KiroForkMeta, KiroMetaEnvelope,
     KiroMetadataParams, KiroSessionInputs, LastTurnStatus, ObservabilitySnapshot,
-    PendingChoiceSummary, PendingPermission, PermissionOutcome, PromptContentBlock,
-    RequestPermissionParams, SessionConfigOption, SessionForkParams, SessionLiveness,
-    SessionLoadParams, SessionNewParams, SessionNewResult, SessionPromptParams,
-    SubagentDetailResponse, SubagentStatus, SubagentSummary, TurnStats, WaitingFor, acp_methods,
-    context_breakdown_of,
+    OfficeSessionView, OfficeSnapshotResponse, PendingChoiceSummary, PendingPermission,
+    PermissionOutcome, PromptContentBlock, RequestPermissionParams, SessionConfigOption,
+    SessionForkParams, SessionLiveness, SessionLoadParams, SessionNewParams, SessionNewResult,
+    SessionPromptParams, SubagentDetailResponse, SubagentStatus, SubagentSummary, TurnStats,
+    WaitingFor, acp_methods, context_breakdown_of,
 };
+use crate::session::activity::{self, ActivityTracker, OfficeAgent, OfficeAgentStatus, OfficeRole};
 use crate::session::event_store::{EVENT_BUFFER_SIZE, EventStore};
-use crate::session::subagents::SubagentTracker;
+use crate::session::office_hub::OfficeHub;
 use crate::session::turn_state::{TurnRecorder, TurnState};
 
 /// Default grace period for a cancelled turn before killing its process.
@@ -307,7 +308,7 @@ struct SessionState {
     replaying: bool,
     turn_state: TurnState,
     recorder: TurnRecorder,
-    subagents: SubagentTracker,
+    activity: ActivityTracker,
 }
 
 impl SessionState {
@@ -323,6 +324,21 @@ impl SessionState {
     fn is_ghost(&self, has_file: bool) -> bool {
         !has_file && self.ever_live && self.proc.is_none()
     }
+
+    /// Keeps the office main agent named after the session's current agent mode.
+    /// Returns `true` when the visible name changed.
+    fn sync_agent_name(&mut self) -> bool {
+        let Some(id) = self.current_mode_id.as_deref().or(self.agent_id.as_deref()) else {
+            return false;
+        };
+        let name = self
+            .available_modes
+            .iter()
+            .find(|mode| mode.id == id)
+            .map(|mode| mode.name.clone())
+            .unwrap_or_else(|| id.to_string());
+        self.activity.set_main_name(&name)
+    }
 }
 
 /// Live in-memory representation of an opened chat session.
@@ -331,10 +347,18 @@ pub struct Session {
     state: Mutex<SessionState>,
     lifecycle_lock: AsyncMutex<()>,
     reload_done: Notify,
+    /// Weak handle used to sync the shared-office hub after office-affecting events.
+    manager: Weak<SessionManagerInner>,
 }
 
 impl Session {
-    fn new(session_id: String, chat_id: String, store: Arc<EventStore>, cwd: PathBuf) -> Self {
+    fn new(
+        session_id: String,
+        chat_id: String,
+        store: Arc<EventStore>,
+        cwd: PathBuf,
+        manager: Weak<SessionManagerInner>,
+    ) -> Self {
         let now = now_iso_utc();
         let now_ms = Utc::now().timestamp_millis();
         Self {
@@ -370,10 +394,11 @@ impl Session {
                 replaying: false,
                 turn_state: TurnState::new(),
                 recorder: TurnRecorder::new(),
-                subagents: SubagentTracker::new(),
+                activity: ActivityTracker::new(),
             }),
             lifecycle_lock: AsyncMutex::new(()),
             reload_done: Notify::new(),
+            manager,
         }
     }
 
@@ -381,15 +406,76 @@ impl Session {
         &self.store
     }
 
-    /// Applies `payload` to [`TurnState`], appends to [`EventStore`], and records in
-    /// [`TurnRecorder`] atomically under lock order `state -> store`.
-    fn record(&self, payload: KiroDeskEventPayload) -> KiroDeskEvent {
-        let mut st = self.state.lock().expect("session state mutex poisoned");
-        st.updated_at = now_iso_utc();
-        st.turn_state.apply(&payload);
+    /// Recomputes the chat's shared-office entry when the visible state may have changed.
+    fn notify_office_hub(&self, chat_id: &str) {
+        if let Some(inner) = self.manager.upgrade() {
+            SessionManager { inner }.sync_office_hub(chat_id);
+        }
+    }
+
+    /// Appends `payload` to the store and records it in the turn log.
+    fn append_payload_locked(
+        &self,
+        st: &mut SessionState,
+        payload: KiroDeskEventPayload,
+    ) -> KiroDeskEvent {
         let event = self.store.append(payload);
         let model_id = st.model_id.clone();
         st.recorder.observe(&event, model_id.as_deref());
+        event
+    }
+
+    /// Applies `payload`'s turn/office effects under the held state lock and appends it.
+    fn append_event_locked(
+        &self,
+        st: &mut SessionState,
+        payload: KiroDeskEventPayload,
+    ) -> KiroDeskEvent {
+        st.updated_at = now_iso_utc();
+        st.sync_agent_name();
+        st.turn_state.apply(&payload);
+        st.activity.apply_event(&payload);
+        self.append_payload_locked(st, payload)
+    }
+
+    /// Appends a full office snapshot of the tracker's current projection.
+    fn append_office_changed_locked(&self, st: &mut SessionState) {
+        let agents = st.activity.snapshot();
+        self.append_payload_locked(st, KiroDeskEventPayload::OfficeChanged { agents });
+    }
+
+    /// Applies `payload` to [`TurnState`], appends to [`EventStore`], and records in
+    /// [`TurnRecorder`] atomically under lock order `state -> store`. When the office
+    /// projection changes, the snapshot is appended just before the triggering event.
+    fn record(&self, payload: KiroDeskEventPayload) -> KiroDeskEvent {
+        let (event, chat_id, office_visible) = {
+            let mut st = self.state.lock().expect("session state mutex poisoned");
+            st.updated_at = now_iso_utc();
+            let name_changed = st.sync_agent_name();
+            st.turn_state.apply(&payload);
+            let office_changed = st.activity.apply_event(&payload) || name_changed;
+            let office_visible = office_changed
+                || matches!(
+                    payload,
+                    KiroDeskEventPayload::TurnStarted { .. }
+                        | KiroDeskEventPayload::TurnEnded { .. }
+                        | KiroDeskEventPayload::TurnError { .. }
+                        | KiroDeskEventPayload::PermissionWaiting { .. }
+                        | KiroDeskEventPayload::PermissionSettled { .. }
+                        | KiroDeskEventPayload::ChoiceWaiting { .. }
+                        | KiroDeskEventPayload::ChoiceSettled { .. }
+                        | KiroDeskEventPayload::TitleChanged { .. }
+                        | KiroDeskEventPayload::OfficeChanged { .. }
+                );
+            if office_changed && !matches!(payload, KiroDeskEventPayload::OfficeChanged { .. }) {
+                self.append_office_changed_locked(&mut st);
+            }
+            let event = self.append_payload_locked(&mut st, payload);
+            (event, st.chat_id.clone(), office_visible)
+        };
+        if office_visible {
+            self.notify_office_hub(&chat_id);
+        }
         event
     }
 }
@@ -405,6 +491,7 @@ struct SessionManagerInner {
     default_agent: Option<AsyncOptionFn>,
     default_effort: Option<AsyncEffortFn>,
     sessions: RwLock<HashMap<String, Arc<Session>>>,
+    office_hub: OfficeHub,
     notify_tx: broadcast::Sender<ManagerNotification>,
     last_models_key: Mutex<String>,
     account_cache: AsyncMutex<Option<(Instant, Option<AccountUsage>)>>,
@@ -440,6 +527,7 @@ impl SessionManager {
             default_agent: opts.default_agent,
             default_effort: opts.default_effort,
             sessions: RwLock::new(HashMap::new()),
+            office_hub: OfficeHub::new(),
             notify_tx,
             last_models_key: Mutex::new(String::new()),
             account_cache: AsyncMutex::new(None),
@@ -487,6 +575,11 @@ impl SessionManager {
         self.inner.notify_tx.subscribe()
     }
 
+    /// The shared-office hub fed by live sessions and pushed over `/ws/office`.
+    pub fn office_hub(&self) -> &OfficeHub {
+        &self.inner.office_hub
+    }
+
     /// Returns the chat's in-memory [`EventStore`] if opened.
     pub fn get_store(&self, chat_id: &str) -> Option<Arc<EventStore>> {
         let session_id = self.inner.db.session_id_for_chat(chat_id).ok().flatten()?;
@@ -522,17 +615,18 @@ impl SessionManager {
             map.values().cloned().collect()
         };
         for s in sessions {
-            let victim_proc = {
+            let stopped = {
                 let mut st = s.state.lock().expect("session state");
                 if st.is_idle() && now_ms - st.last_activity_ms >= timeout_ms {
                     info!(session_id = %st.session_id, "idle process stopped");
-                    st.proc.take()
+                    st.proc.take().map(|p| (p, st.chat_id.clone()))
                 } else {
                     None
                 }
             };
-            if let Some(proc) = victim_proc {
+            if let Some((proc, chat_id)) = stopped {
                 proc.dispose();
+                self.sync_office_hub(&chat_id);
             }
         }
     }
@@ -659,8 +753,20 @@ impl SessionManager {
         if self.inner.db.get_project(project_id)?.is_none() {
             return Ok(false);
         }
+        let affected: Vec<String> = self
+            .inner
+            .db
+            .list_chats()?
+            .into_iter()
+            .filter(|r| r.project_id.as_deref() == Some(project_id))
+            .map(|r| r.chat_id)
+            .collect();
         self.inner.db.unlink_project_chats(project_id)?;
-        Ok(self.inner.db.remove_project(project_id)?)
+        let removed = self.inner.db.remove_project(project_id)?;
+        for chat_id in affected {
+            self.sync_office_hub(&chat_id);
+        }
+        Ok(removed)
     }
 
     async fn ensure_backfilled(&self) {
@@ -742,6 +848,7 @@ impl SessionManager {
                         .inner
                         .db
                         .set_chat_project(&chat_id, Some(&project.project_id));
+                    self.sync_office_hub(&chat_id);
                 }
             }
         }
@@ -881,6 +988,7 @@ impl SessionManager {
             chat_id.to_string(),
             store,
             cwd_path,
+            Arc::downgrade(&self.inner),
         ));
         {
             let mut st = s.state.lock().expect("session state");
@@ -892,6 +1000,7 @@ impl SessionManager {
             st.created_at = persisted.created_at;
             st.updated_at = persisted.updated_at;
             st.ever_live = true;
+            st.sync_agent_name();
             st.turn_state
                 .seed(persisted.context_usage_percentage.unwrap_or(0.0));
         }
@@ -974,6 +1083,7 @@ impl SessionManager {
             st.reloading = false;
         }
         s.reload_done.notify_waiters();
+        self.sync_office_hub(chat_id);
         result
     }
 
@@ -1015,7 +1125,7 @@ impl SessionManager {
         let handler_session = Arc::downgrade(s);
         let handler_proc_slot = Arc::clone(&proc_slot);
 
-        let proc = KiroProcess::spawn_with_handler(
+        let proc = match KiroProcess::spawn_with_handler(
             &self.inner.spawn_config,
             &cwd,
             move |client, event| {
@@ -1029,7 +1139,14 @@ impl SessionManager {
                 let mgr = SessionManager { inner };
                 mgr.handle_process_event(&session, proc_arc.as_ref(), client, event);
             },
-        )?;
+        ) {
+            Ok(proc) => proc,
+            Err(err) => {
+                let chat_id = s.state.lock().expect("session state").chat_id.clone();
+                self.sync_office_hub(&chat_id);
+                return Err(err.into());
+            }
+        };
         let _ = proc_slot.set(Arc::downgrade(&proc));
 
         let init_res: Result<SessionNewResult, SessionError> = async {
@@ -1131,6 +1248,8 @@ impl SessionManager {
             Ok(r) => r,
             Err(err) => {
                 proc.dispose();
+                let chat_id = s.state.lock().expect("session state").chat_id.clone();
+                self.sync_office_hub(&chat_id);
                 return Err(err);
             }
         };
@@ -1152,6 +1271,7 @@ impl SessionManager {
                 st.current_mode_id = Some(res.modes.current_mode_id.clone());
                 st.agent_id = Some(res.modes.current_mode_id);
             }
+            st.sync_agent_name();
             if let Some((m, e)) = session_settings(res.config_options.as_deref()) {
                 if m.is_some() {
                     st.model_id = m;
@@ -1174,6 +1294,8 @@ impl SessionManager {
             map.insert(new_id, Arc::clone(s));
         }
 
+        let chat_id = s.state.lock().expect("session state").chat_id.clone();
+        self.sync_office_hub(&chat_id);
         Ok(proc)
     }
 
@@ -1256,17 +1378,18 @@ impl SessionManager {
         }
 
         if let Some((s, _)) = victim {
-            let proc = {
+            let stopped = {
                 let mut st = s.state.lock().expect("session state");
                 if st.is_idle() {
                     info!(session_id = %st.session_id, "idle process evicted for capacity");
-                    st.proc.take()
+                    st.proc.take().map(|p| (p, st.chat_id.clone()))
                 } else {
                     None
                 }
             };
-            if let Some(p) = proc {
+            if let Some((p, chat_id)) = stopped {
                 p.dispose();
+                self.sync_office_hub(&chat_id);
             }
         } else {
             warn!("at capacity but all processes are busy");
@@ -1453,8 +1576,8 @@ impl SessionManager {
         }
 
         // Subagent isolation: updates tagged with `_meta.kiro.agentSubtaskId` (other than the
-        // parent's own `kind == "agent-subtask"` tool call) update ONLY `SubagentTracker` and
-        // NEVER enter the parent chat's EventStore as `session_update`.
+        // parent's own `kind == "agent-subtask"` tool call) update ONLY the chat's
+        // `ActivityTracker` and NEVER enter the parent chat's EventStore as `session_update`.
         let meta = kiro_meta(update);
         let subagent_id = meta
             .and_then(|m| m.get("agentSubtaskId"))
@@ -1464,21 +1587,23 @@ impl SessionManager {
         if let Some(sub_id) = subagent_id
             && meta_kind != Some("agent-subtask")
         {
-            let activity = if update_kind == "tool_call" {
-                update.get("title").and_then(Value::as_str)
-            } else {
-                None
-            };
-            let subagents_snapshot = {
+            let changed_chat = {
                 let mut st = s.state.lock().expect("session state");
-                if st.subagents.progressed(sub_id, activity) {
-                    Some(st.subagents.list())
+                if st.activity.observe_subagent(sub_id, update) {
+                    let subagents = st.activity.subagents();
+                    let chat_id = st.chat_id.clone();
+                    s.append_event_locked(
+                        &mut st,
+                        KiroDeskEventPayload::SubagentsChanged { subagents },
+                    );
+                    s.append_office_changed_locked(&mut st);
+                    Some(chat_id)
                 } else {
                     None
                 }
             };
-            if let Some(subagents) = subagents_snapshot {
-                s.record(KiroDeskEventPayload::SubagentsChanged { subagents });
+            if let Some(chat_id) = changed_chat {
+                self.sync_office_hub(&chat_id);
             }
             return;
         }
@@ -1542,31 +1667,40 @@ impl SessionManager {
             .get("sessionUpdate")
             .and_then(Value::as_str)
             .unwrap_or("");
-        let subagents_snapshot = {
+        let changed_chat = {
             let mut st = s.state.lock().expect("session state");
             let changed = if update_kind == "tool_call" {
-                let name = update
-                    .get("rawInput")
+                let raw_input = update.get("rawInput");
+                let name = raw_input
                     .and_then(|r| r.get("name"))
                     .and_then(Value::as_str)
                     .or_else(|| update.get("title").and_then(Value::as_str))
                     .unwrap_or(subagent_id);
-                st.subagents.started(subagent_id, tool_call_id, name)
+                let purpose = activity::subagent_purpose(raw_input);
+                st.activity
+                    .subagent_started(subagent_id, tool_call_id, name, purpose.as_deref())
             } else {
                 match update.get("status").and_then(Value::as_str) {
-                    Some("completed") => st.subagents.finished(tool_call_id, true),
-                    Some("failed") => st.subagents.finished(tool_call_id, false),
+                    Some("completed") => st.activity.subagent_finished(tool_call_id, true),
+                    Some("failed") => st.activity.subagent_finished(tool_call_id, false),
                     _ => false,
                 }
             };
             if changed {
-                Some(st.subagents.list())
+                let subagents = st.activity.subagents();
+                let chat_id = st.chat_id.clone();
+                s.append_event_locked(
+                    &mut st,
+                    KiroDeskEventPayload::SubagentsChanged { subagents },
+                );
+                s.append_office_changed_locked(&mut st);
+                Some(chat_id)
             } else {
                 None
             }
         };
-        if let Some(subagents) = subagents_snapshot {
-            s.record(KiroDeskEventPayload::SubagentsChanged { subagents });
+        if let Some(chat_id) = changed_chat {
+            self.sync_office_hub(&chat_id);
         }
     }
 
@@ -1893,7 +2027,13 @@ impl SessionManager {
         fork_of: Option<ForkOrigin>,
     ) -> Result<Arc<Session>, SessionError> {
         let temp_id = format!("pending-{}", Uuid::new_v4());
-        let s = Arc::new(Session::new(temp_id.clone(), chat_id, store, cwd));
+        let s = Arc::new(Session::new(
+            temp_id.clone(),
+            chat_id,
+            store,
+            cwd,
+            Arc::downgrade(&self.inner),
+        ));
         {
             let mut st = s.state.lock().expect("session state");
             st.agent_id = agent_id.clone();
@@ -1901,6 +2041,7 @@ impl SessionManager {
             st.model_id = model_id;
             st.effort_level = effort_level;
             st.fork_of = fork_of;
+            st.sync_agent_name();
         }
         {
             let mut map = self
@@ -2234,6 +2375,7 @@ impl SessionManager {
             Ok(p) => p,
             Err(err) => {
                 s.state.lock().expect("session state").running = false;
+                self.sync_office_hub(chat_id);
                 return Err(err);
             }
         };
@@ -2427,7 +2569,7 @@ impl SessionManager {
             }
 
             // Always finalize turn state and subagents.
-            let subagents_changed = {
+            {
                 let mut st = session_clone.state.lock().expect("session state");
                 st.cancel_requested = false;
                 if let Some(timer) = st.cancel_timer.take() {
@@ -2435,14 +2577,14 @@ impl SessionManager {
                 }
                 st.running = false;
                 st.last_activity_ms = Utc::now().timestamp_millis();
-                if st.subagents.turn_ended() {
-                    Some(st.subagents.list())
-                } else {
-                    None
+                if st.activity.subagents_turn_ended() {
+                    let subagents = st.activity.subagents();
+                    session_clone.append_event_locked(
+                        &mut st,
+                        KiroDeskEventPayload::SubagentsChanged { subagents },
+                    );
+                    session_clone.append_office_changed_locked(&mut st);
                 }
-            };
-            if let Some(subagents) = subagents_changed {
-                session_clone.record(KiroDeskEventPayload::SubagentsChanged { subagents });
             }
             mgr.emit_state_changed(&chat_id_owned);
         });
@@ -2786,6 +2928,9 @@ impl SessionManager {
             st.current_mode_id = Some(mode_id.to_string());
             st.agent_id = Some(mode_id.to_string());
             st.last_activity_ms = Utc::now().timestamp_millis();
+            if st.sync_agent_name() {
+                s.append_office_changed_locked(&mut st);
+            }
         }
         self.emit_state_changed(chat_id);
         Ok(())
@@ -3266,7 +3411,7 @@ impl SessionManager {
             .read()
             .expect("sessions rwlock poisoned")
             .get(&session_id)
-            .map(|s| s.state.lock().expect("session state").subagents.list())
+            .map(|s| s.state.lock().expect("session state").activity.subagents())
             .unwrap_or_default();
 
         let mut by_id: HashMap<String, SubagentSummary> = HashMap::new();
@@ -3308,8 +3453,8 @@ impl SessionManager {
                 s.state
                     .lock()
                     .expect("session state")
-                    .subagents
-                    .get(subagent_id)
+                    .activity
+                    .subagent(subagent_id)
             });
         let recorded = list_sub_executions(&self.inner.config.kiro_sessions_dir, &parent_sid)
             .and_then(|list| list.into_iter().find(|x| x.session_id == subagent_id));
@@ -3343,6 +3488,58 @@ impl SessionManager {
         Ok(SubagentDetailResponse {
             subagent,
             transcript,
+        })
+    }
+
+    /// The office view of a chat: the live tracker snapshot while its process is alive,
+    /// else a static dormant snapshot built from the chat summary and recorded subagents.
+    pub fn get_office(&self, chat_id: &str) -> Result<OfficeSnapshotResponse, SessionError> {
+        let session_id = self.session_id_of(chat_id)?;
+        let live_session = {
+            let map = self
+                .inner
+                .sessions
+                .read()
+                .expect("sessions rwlock poisoned");
+            map.get(&session_id).cloned()
+        };
+
+        if let Some(s) = live_session.as_ref() {
+            let st = s.state.lock().expect("session state");
+            if st.proc.is_some() {
+                return Ok(OfficeSnapshotResponse {
+                    live: true,
+                    agents: st.activity.snapshot(),
+                });
+            }
+        }
+
+        let row = self
+            .inner
+            .db
+            .get_chat(chat_id)?
+            .ok_or_else(|| SessionError::NotFound(format!("Unknown chat: {chat_id}")))?;
+        let persisted = read_persisted_session(&self.inner.config.kiro_sessions_dir, &session_id);
+        if live_session.is_none() && persisted.is_none() {
+            return Err(SessionError::NotFound(format!("Unknown chat: {chat_id}")));
+        }
+        let summary = self.summary_of(&row, live_session.as_ref(), persisted.as_ref(), None);
+
+        let mut agents = vec![dormant_main_agent(&summary)];
+        let mut subagents: Vec<OfficeAgent> = self
+            .get_subagents(chat_id)?
+            .into_iter()
+            .map(dormant_subagent_agent)
+            .collect();
+        subagents.sort_by(|a, b| {
+            a.created_at
+                .cmp(&b.created_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        agents.extend(subagents);
+        Ok(OfficeSnapshotResponse {
+            live: false,
+            agents,
         })
     }
 
@@ -3586,16 +3783,17 @@ impl SessionManager {
             map.remove(session_id)
         };
         if let Some(s) = removed {
-            let proc = {
+            let (proc, chat_id) = {
                 let mut st = s.state.lock().expect("session state");
                 if let Some(timer) = st.cancel_timer.take() {
                     timer.abort();
                 }
-                st.proc.take()
+                (st.proc.take(), st.chat_id.clone())
             };
             if let Some(p) = proc {
                 p.dispose();
             }
+            self.sync_office_hub(&chat_id);
         }
     }
 
@@ -3687,16 +3885,17 @@ impl SessionManager {
             map.drain().map(|(_, s)| s).collect()
         };
         for s in sessions {
-            let proc = {
+            let (proc, chat_id) = {
                 let mut st = s.state.lock().expect("session state");
                 if let Some(timer) = st.cancel_timer.take() {
                     timer.abort();
                 }
-                st.proc.take()
+                (st.proc.take(), st.chat_id.clone())
             };
             if let Some(p) = proc {
                 p.dispose_and_wait(DEFAULT_DISPOSE_WAIT).await;
             }
+            self.sync_office_hub(&chat_id);
         }
     }
 
@@ -3871,12 +4070,65 @@ impl SessionManager {
     }
 
     fn emit_state_changed(&self, chat_id: &str) {
+        self.sync_office_hub(chat_id);
         let _ = self
             .inner
             .notify_tx
             .send(ManagerNotification::SessionStateChanged {
                 chat_id: chat_id.to_string(),
             });
+    }
+
+    /// Recomputes a chat's shared-office entry from its live session and updates the hub.
+    /// The hub never calls back into the manager, and no manager lock is held across it.
+    fn sync_office_hub(&self, chat_id: &str) {
+        match self.office_session_view(chat_id) {
+            Some(view) => self.inner.office_hub.upsert(chat_id, view),
+            None => self.inner.office_hub.remove(chat_id),
+        }
+    }
+
+    /// Builds the shared-office view for a non-ephemeral chat whose session is live
+    /// (`liveness == Live`), running, or waiting for the user; returns `None` otherwise.
+    fn office_session_view(&self, chat_id: &str) -> Option<OfficeSessionView> {
+        let chat = self.inner.db.get_chat(chat_id).ok().flatten()?;
+        if chat.ephemeral {
+            return None;
+        }
+        let live = chat.session_id.as_deref().and_then(|sid| {
+            self.inner
+                .sessions
+                .read()
+                .expect("sessions rwlock poisoned")
+                .get(sid)
+                .cloned()
+        });
+        let persisted = chat
+            .session_id
+            .as_deref()
+            .and_then(|sid| read_persisted_session(&self.inner.config.kiro_sessions_dir, sid));
+        let summary = self.summary_of(&chat, live.as_ref(), persisted.as_ref(), None);
+        let member = summary.liveness == SessionLiveness::Live
+            || summary.running
+            || summary.waiting_for.is_some();
+        if !member {
+            return None;
+        }
+        let session = live?;
+        let agents = session
+            .state
+            .lock()
+            .expect("session state")
+            .activity
+            .snapshot();
+        Some(OfficeSessionView {
+            chat_id: chat_id.to_string(),
+            title: (!summary.title.is_empty()).then_some(summary.title),
+            project_id: summary.project_id,
+            running: summary.running,
+            waiting_for: summary.waiting_for,
+            agents,
+        })
     }
 }
 
@@ -4118,6 +4370,67 @@ fn sub_execution_summary(sub: SubExecution) -> SubagentSummary {
         } else {
             None
         },
+        created_at: sub.created_at,
+        updated_at: sub.updated_at,
+    }
+}
+
+fn dormant_main_agent(summary: &ChatSummary) -> OfficeAgent {
+    let status = if summary.running {
+        OfficeAgentStatus::Running
+    } else if summary.waiting_for.is_some() {
+        OfficeAgentStatus::Waiting
+    } else {
+        match summary.last_turn_status {
+            Some(LastTurnStatus::Failed) => OfficeAgentStatus::Failed,
+            Some(LastTurnStatus::Interrupted) => OfficeAgentStatus::Stopped,
+            Some(LastTurnStatus::Ok) => OfficeAgentStatus::Completed,
+            None => OfficeAgentStatus::Idle,
+        }
+    };
+    let name = summary
+        .agent_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Agent")
+        .to_string();
+    OfficeAgent {
+        id: "main".to_string(),
+        role: OfficeRole::Main,
+        name,
+        stage_name: None,
+        tool_call_id: None,
+        status,
+        activity: None,
+        purpose: None,
+        created_at: summary.created_at.clone(),
+        updated_at: summary.updated_at.clone(),
+    }
+}
+
+fn dormant_subagent_agent(sub: SubagentSummary) -> OfficeAgent {
+    let status = match sub.status {
+        SubagentStatus::Pending => OfficeAgentStatus::Pending,
+        SubagentStatus::Working => OfficeAgentStatus::Working,
+        SubagentStatus::Completed => OfficeAgentStatus::Completed,
+        SubagentStatus::Failed => OfficeAgentStatus::Failed,
+    };
+    let trimmed = sub.stage_name.trim();
+    let name = if trimmed.is_empty() {
+        sub.session_id.clone()
+    } else {
+        trimmed.to_string()
+    };
+    OfficeAgent {
+        id: sub.session_id,
+        role: OfficeRole::Subagent,
+        name: name.clone(),
+        stage_name: Some(name),
+        tool_call_id: sub.tool_call_id,
+        status,
+        activity: None,
+        purpose: None,
         created_at: sub.created_at,
         updated_at: sub.updated_at,
     }

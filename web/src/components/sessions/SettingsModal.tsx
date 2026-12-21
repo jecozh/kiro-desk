@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { PushConfigResponse, SettingsResponse, ToolsResponse, UpdateDefaultsRequest } from '@kiro-desk/shared';
 import { api } from '../../api/rest.js';
+import { usePreferences } from '../../state/preferences.js';
 import { useStore } from '../../state/store.js';
 import { sessionController } from '../../state/sessionController.js';
 import { formatElapsed } from '../../util/duration.js';
@@ -170,6 +171,7 @@ function GeneralPane({
   return (
     <div className="settings-stack">
       <AppearanceCard />
+      <AgentOfficeCard />
       <section className="settings-card settings-card-menus" aria-label="Defaults for new chats">
         <header className="settings-card-head">
           <span className="settings-card-title">Defaults for new chats</span>
@@ -208,6 +210,50 @@ function GeneralPane({
       <NotificationsCard />
       {isDesktop() && <DesktopCard />}
     </div>
+  );
+}
+
+function AgentOfficeCard() {
+  const sessionOffice = usePreferences((s) => s.features.sessionOffice);
+  const sharedOffice = usePreferences((s) => s.features.sharedOffice);
+  const setFeature = usePreferences((s) => s.setFeature);
+  return (
+    <section className="settings-card" aria-label="Agent office">
+      <header className="settings-card-head">
+        <span className="settings-card-title">Agent office</span>
+      </header>
+      <SettingRow
+        label="Session office"
+        hint="A pixel office for the open chat, with one character per agent. Opens from the chat header."
+      >
+        <button
+          type="button"
+          role="switch"
+          className="desktop-switch"
+          aria-checked={sessionOffice}
+          aria-label="Session office"
+          onClick={() => setFeature('sessionOffice', !sessionOffice)}
+        >
+          <span className="desktop-switch-thumb" aria-hidden="true" />
+        </button>
+      </SettingRow>
+      <SettingRow
+        label="Shared office"
+        hint="One office showing every live session. Opens from the sidebar."
+      >
+        <button
+          type="button"
+          role="switch"
+          className="desktop-switch"
+          aria-checked={sharedOffice}
+          aria-label="Shared office"
+          onClick={() => setFeature('sharedOffice', !sharedOffice)}
+        >
+          <span className="desktop-switch-thumb" aria-hidden="true" />
+        </button>
+      </SettingRow>
+      <p className="settings-note office-card-note">Saved in this browser.</p>
+    </section>
   );
 }
 

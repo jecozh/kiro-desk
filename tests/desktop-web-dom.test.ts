@@ -505,7 +505,7 @@ describe('SettingsModal DesktopCard integration', () => {
   it('does not render DesktopCard when window.kiroDesktop is absent', async () => {
     await openSettings();
     assert.equal(desktopCard(), null);
-    assert.deepEqual(cardLabels(), ['Appearance', 'Defaults for new chats', 'Notifications']);
+    assert.deepEqual(cardLabels(), ['Appearance', 'Agent office', 'Defaults for new chats', 'Notifications']);
   });
 
   it('toggles Launch at login, toggles Allow LAN access, lists URLs, and copies URL & token', async () => {
@@ -563,6 +563,7 @@ describe('SettingsModal DesktopCard integration', () => {
 
     assert.deepEqual(cardLabels(), [
       'Appearance',
+      'Agent office',
       'Defaults for new chats',
       'Notifications',
       'Desktop',

@@ -1212,6 +1212,29 @@ export function CircleIcon({ size = 16, className }: IconProps) {
   );
 }
 
+/** An office building: the agent office views. */
+export function OfficeIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M4 20V6a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v14" />
+      <path d="M13 20V10a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v10" />
+      <path d="M2 20h20" />
+      <path d="M7 9h2M7 13h2M16 13h1M16 16h1" />
+    </svg>
+  );
+}
+
 /** Connected workflow nodes - represents a reusable workflow prompt. */
 export function WorkflowIcon({ size = 16, className }: IconProps) {
   return (

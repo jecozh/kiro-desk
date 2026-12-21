@@ -20,6 +20,7 @@ pub mod fs;
 pub mod git;
 pub mod health;
 pub mod models;
+pub mod office;
 pub mod projects;
 pub mod push;
 pub mod settings;

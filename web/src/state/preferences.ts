@@ -7,14 +7,25 @@ import { create } from 'zustand';
 export type ThemePref = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
 export type WidthPref = 'standard' | 'wide';
+export type FeatureName = 'sessionOffice' | 'sharedOffice';
+
+export interface FeaturePreferences {
+  sessionOffice: boolean;
+  sharedOffice: boolean;
+}
 
 export interface Preferences {
   theme: ThemePref;
   width: WidthPref;
+  features: FeaturePreferences;
 }
 
 export const THEME_KEY = 'kiro-desk.theme';
 export const WIDTH_KEY = 'kiro-desk.chatWidth';
+export const FEATURE_KEYS: Record<FeatureName, string> = {
+  sessionOffice: 'kiro-desk.feature.session-office',
+  sharedOffice: 'kiro-desk.feature.shared-office',
+};
 
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
@@ -29,6 +40,15 @@ export function parseWidth(raw: string | null | undefined): WidthPref {
   return raw === 'wide' || raw === 'standard' ? raw : 'standard';
 }
 
+/** Feature flags default on: only a stored `'0'` turns one off. */
+export function parseFeature(raw: string | null | undefined): boolean {
+  return raw !== '0';
+}
+
+export function defaultFeatures(): FeaturePreferences {
+  return { sessionOffice: true, sharedOffice: true };
+}
+
 export function resolveTheme(pref: ThemePref, systemPrefersDark: boolean): ResolvedTheme {
   if (pref === 'system') return systemPrefersDark ? 'dark' : 'light';
   return pref;
@@ -38,7 +58,7 @@ export function resolveTheme(pref: ThemePref, systemPrefersDark: boolean): Resol
 export function applyPreferences(
   root: HTMLElement,
   doc: Document,
-  prefs: Preferences,
+  prefs: Pick<Preferences, 'theme' | 'width'>,
   systemPrefersDark: boolean,
 ): ResolvedTheme {
   const resolved = resolveTheme(prefs.theme, systemPrefersDark);
@@ -77,6 +97,7 @@ interface PreferencesState extends Preferences {
   themeVersion: number;
   setTheme: (theme: ThemePref) => void;
   setWidth: (width: WidthPref) => void;
+  setFeature: (name: FeatureName, enabled: boolean) => void;
 }
 
 let systemDark = true;
@@ -87,7 +108,11 @@ function apply(prefs: Preferences): ResolvedTheme {
 
 function update(next: Partial<Preferences>): void {
   const cur = usePreferences.getState();
-  const prefs = { theme: next.theme ?? cur.theme, width: next.width ?? cur.width };
+  const prefs: Preferences = {
+    theme: next.theme ?? cur.theme,
+    width: next.width ?? cur.width,
+    features: next.features ?? cur.features,
+  };
   const resolved = apply(prefs);
   usePreferences.setState({
     ...prefs,
@@ -99,6 +124,7 @@ function update(next: Partial<Preferences>): void {
 export const usePreferences = create<PreferencesState>(() => ({
   theme: 'system',
   width: 'standard',
+  features: defaultFeatures(),
   resolved: 'dark',
   themeVersion: 0,
   setTheme: (theme) => {
@@ -108,6 +134,11 @@ export const usePreferences = create<PreferencesState>(() => ({
   setWidth: (width) => {
     writeStored(WIDTH_KEY, width);
     update({ width });
+  },
+  setFeature: (name, enabled) => {
+    writeStored(FEATURE_KEYS[name], enabled ? '1' : '0');
+    const cur = usePreferences.getState();
+    usePreferences.setState({ features: { ...cur.features, [name]: enabled } });
   },
 }));
 
@@ -122,9 +153,13 @@ export function initPreferences(): () => void {
   stop?.();
   const media = darkMedia();
   systemDark = media ? media.matches : true;
-  const prefs = {
+  const prefs: Preferences = {
     theme: parseTheme(readStored(THEME_KEY)),
     width: parseWidth(readStored(WIDTH_KEY)),
+    features: {
+      sessionOffice: parseFeature(readStored(FEATURE_KEYS.sessionOffice)),
+      sharedOffice: parseFeature(readStored(FEATURE_KEYS.sharedOffice)),
+    },
   };
   // The first resolution is not a change: nothing has rendered a theme yet.
   usePreferences.setState({ ...prefs, resolved: apply(prefs), themeVersion: 0 });

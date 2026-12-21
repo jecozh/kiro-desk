@@ -13,7 +13,14 @@ import type {
   SessionUpdate,
   StopReason,
 } from './acp.js';
-import type { MessageAttachment, PendingPermission, SubagentSummary, TurnStats } from './rest-dto.js';
+import type {
+  MessageAttachment,
+  OfficeAgent,
+  OfficeSessionView,
+  PendingPermission,
+  SubagentSummary,
+  TurnStats,
+} from './rest-dto.js';
 
 /** A streamed session/update (agent chunk, tool call, etc). */
 export interface SessionUpdateEvent {
@@ -38,6 +45,12 @@ export interface CompactionEvent {
 export interface SubagentsChangedEvent {
   kind: 'subagents_changed';
   subagents: SubagentSummary[];
+}
+
+/** The chat's office projection changed. Carries the full agent list rather than a delta. */
+export interface OfficeChangedEvent {
+  kind: 'office_changed';
+  agents: OfficeAgent[];
 }
 
 export interface TurnStartedEvent {
@@ -147,6 +160,7 @@ export type KiroDeskEventPayload =
   | MetadataEvent
   | CompactionEvent
   | SubagentsChangedEvent
+  | OfficeChangedEvent
   | TurnStartedEvent
   | TurnEndedEvent
   | TurnErrorEvent
@@ -286,3 +300,11 @@ export type ServerMessage =
   | ServerAck
   | ServerPong
   | ServerError;
+
+/** Full snapshot of every live session, sent first on `/ws/office` and on each change. */
+export interface ServerOfficeSnapshot {
+  type: 'office_snapshot';
+  sessions: OfficeSessionView[];
+}
+
+export type OfficeServerMessage = ServerOfficeSnapshot | ServerPong | ServerError;

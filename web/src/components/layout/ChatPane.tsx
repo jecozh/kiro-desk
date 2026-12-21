@@ -1,5 +1,8 @@
 import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
+import { Link, useInRouterContext } from 'react-router';
 import { useStore } from '../../state/store.js';
+import { usePreferences } from '../../state/preferences.js';
+import { pathForOffice } from '../../util/route.js';
 import { sessionController } from '../../state/sessionController.js';
 import {
   clampWorkspaceWidth,
@@ -32,6 +35,7 @@ import {
   DownloadIcon,
   FilesIcon,
   MenuIcon,
+  OfficeIcon,
   RefreshIcon,
   TrashIcon,
   WarningIcon,
@@ -65,6 +69,8 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
   const showTree = useStore((s) => s.workspacePanelOpen);
   const setShowTree = useStore((s) => s.setWorkspacePanelOpen);
   const toggleTree = useStore((s) => s.toggleWorkspacePanel);
+  const sessionOffice = usePreferences((s) => s.features.sessionOffice);
+  const inRouter = useInRouterContext();
   const [branchAnchor, setBranchAnchor] = useState<HTMLElement | null>(null);
   const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -432,6 +438,26 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
               )}
             </>
           )}
+          {!isDraft && activeId && sessionOffice &&
+            (inRouter ? (
+              <Link
+                className="chat-head-btn office-entry"
+                to={pathForOffice(activeId)}
+                aria-label="Open agent office"
+                title="Agent office"
+              >
+                <OfficeIcon size={18} />
+              </Link>
+            ) : (
+              <a
+                className="chat-head-btn office-entry"
+                href={pathForOffice(activeId)}
+                aria-label="Open agent office"
+                title="Agent office"
+              >
+                <OfficeIcon size={18} />
+              </a>
+            ))}
           {!isDraft && (
             <button
               className={`chat-head-btn ftree-toggle ${showTree ? 'is-active' : ''}`}

@@ -21,6 +21,13 @@ pub async fn list_subagents(
     }
 }
 
+pub async fn get_office(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> Response {
+    match state.manager.get_office(&id) {
+        Ok(snapshot) => (StatusCode::OK, Json(snapshot)).into_response(),
+        Err(err) => session_error_with_status(StatusCode::NOT_FOUND, err),
+    }
+}
+
 pub async fn get_subagent_detail(
     State(state): State<Arc<AppState>>,
     Path((id, subagent_id)): Path<(String, String)>,

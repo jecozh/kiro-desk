@@ -3594,6 +3594,10 @@ button.composer-branch:hover {
   opacity: 0.45;
   cursor: default;
 }
+/* The office entry is a link styled as a header icon button. */
+.chat-head-btn.office-entry {
+  text-decoration: none;
+}
 
 .chat-branch-pill {
   display: inline-flex;
@@ -4942,6 +4946,286 @@ button.composer-branch:hover {
   margin: 0 0 6px;
   font-size: 12.5px;
   color: var(--aurora-red);
+}
+.office-card-note {
+  margin: 0;
+  padding: 8px 16px 12px;
+  border-top: 1px solid var(--n2);
+}
+/* Agent office pages: the session office and the shared office. */
+.office-head-row {
+  gap: 6px;
+}
+.office-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--r-md);
+  color: var(--n4);
+  font-size: 13px;
+  text-decoration: none;
+  transition: background 0.12s, color 0.12s;
+}
+.office-back:hover {
+  background: var(--row-hover);
+  color: var(--n5);
+}
+.chats-heading.office-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.office-head-row .activity-pill {
+  flex-shrink: 0;
+}
+.activity-pill.is-idle {
+  color: var(--n4);
+}
+.office-summary {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--n4);
+  font-variant-numeric: tabular-nums;
+}
+.office-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 8px;
+}
+.office-stage-wrap {
+  position: relative;
+  width: 100%;
+}
+.office-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--n2);
+  border-radius: var(--r-lg);
+  background: var(--n0);
+}
+.office-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  touch-action: manipulation;
+}
+.office-stage-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--n0);
+  color: var(--n4);
+  font-size: 13px;
+}
+.office-offline-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--n4);
+}
+.office-caption {
+  margin: 0;
+  font-size: 12px;
+  color: var(--n4);
+  font-variant-numeric: tabular-nums;
+}
+.office-page .office-error {
+  color: var(--aurora-red);
+}
+.office-agent-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.office-agent-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 2px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--n1);
+  font-size: 13px;
+}
+.office-agent-row:last-child {
+  border-bottom: none;
+}
+.office-role-badge {
+  flex: 0 0 76px;
+  width: 76px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid var(--n2);
+  border-radius: var(--r-pill);
+  background: var(--n1);
+  color: var(--n4);
+  font-size: 11px;
+  font-weight: 600;
+}
+.office-role-badge.is-lead {
+  color: var(--frost-deep);
+  border-color: color-mix(in srgb, var(--frost) 40%, var(--n-abyss));
+}
+.office-agent-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1.25;
+}
+.office-agent-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--n5);
+  font-weight: 500;
+}
+.office-agent-purpose {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--n4);
+  font-size: 11px;
+}
+.office-agent-activity {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--n4);
+  font-size: 12px;
+}
+.office-agent-activity-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.office-agent-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--n3);
+}
+.office-agent-activity.tone-running .office-agent-dot {
+  background: var(--frost);
+}
+.office-agent-activity.tone-waiting {
+  color: var(--aurora-orange);
+}
+.office-agent-activity.tone-waiting .office-agent-dot {
+  background: var(--aurora-orange);
+}
+.office-agent-activity.tone-failed {
+  color: var(--aurora-red);
+}
+.office-agent-activity.tone-failed .office-agent-dot {
+  background: var(--aurora-red);
+}
+.office-agent-activity.tone-done {
+  color: var(--aurora-green);
+}
+.office-agent-activity.tone-done .office-agent-dot {
+  background: var(--aurora-green);
+}
+.office-session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.office-session-section {
+  border: 1px solid var(--n2);
+  border-radius: var(--r-lg);
+  background: var(--n0);
+}
+.office-session-head {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  border-bottom: 1px solid var(--n1);
+}
+.office-session-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0 12px;
+  color: inherit;
+  text-decoration: none;
+}
+.office-session-link:hover .office-session-title {
+  color: var(--n6);
+}
+.office-session-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--n5);
+  font-size: 14px;
+  font-weight: 600;
+}
+.office-session-section .office-agent-row {
+  padding: 0 12px;
+}
+.office-session-empty {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  margin: 0;
+  padding: 0 12px;
+  color: var(--n4);
+  font-size: 13px;
+}
+.office-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.office-empty .chats-empty {
+  margin: 24px 0 0;
+}
+.office-empty-hint {
+  margin: 0;
+  color: var(--n4);
+  font-size: 13px;
+  text-align: center;
+}
+@media (max-width: 560px) {
+  .office-back-label {
+    display: none;
+  }
+  .office-back {
+    padding: 0 6px;
+  }
 }
 .settings-about {
   margin: 0;

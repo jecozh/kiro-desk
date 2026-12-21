@@ -1,5 +1,5 @@
 //! End-to-end integration tests for `AcpClient`, `KiroProcess`, `EventStore`,
-//! `SubagentTracker`, `TurnState`, and `SessionManager` against a mock ACP process.
+//! `ActivityTracker`, `TurnState`, and `SessionManager` against a mock ACP process.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -9,11 +9,12 @@ use kiro_desk_core::config::Config;
 use kiro_desk_core::db::{Database, PermissionMode, TurnEndingKind};
 use kiro_desk_server::acp::KiroSpawnConfig;
 use kiro_desk_server::protocol::{
-    KiroDeskEvent, KiroDeskEventPayload, LastTurnStatus, PromptContentBlock, SessionLiveness,
-    SubagentStatus, WaitingFor,
+    KiroDeskEvent, KiroDeskEventPayload, LastTurnStatus, OfficeSessionsResponse,
+    PromptContentBlock, SessionLiveness, SubagentStatus, WaitingFor,
 };
 use kiro_desk_server::session::{
-    CreateChatOptions, ManagerNotification, SessionError, SessionManager, SessionManagerOptions,
+    ActivityKind, CreateChatOptions, ManagerNotification, OfficeAgent, OfficeAgentStatus,
+    OfficeHub, OfficeRole, SessionError, SessionManager, SessionManagerOptions,
 };
 use serde_json::Value;
 use tempfile::TempDir;
@@ -1147,6 +1148,241 @@ async fn subagent_updates_are_isolated_from_parent_event_store() {
     assert_eq!(final_subs[0].stage_name, "researcher");
     assert_eq!(final_subs[0].status, SubagentStatus::Completed);
 
+    // Office snapshots never carry the subagent's own text either.
+    let office_events: Vec<_> = events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            KiroDeskEventPayload::OfficeChanged { agents } => Some(agents),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        office_events.iter().any(|agents| agents.len() == 2
+            && agents[1].id == "sub-42"
+            && agents[1].status == OfficeAgentStatus::Completed),
+        "expected completed subagent office snapshot, got {office_events:?}"
+    );
+    for agents in &office_events {
+        let serialized = serde_json::to_string(agents).unwrap();
+        assert!(
+            !serialized.contains("SECRET_SUBAGENT_TEXT"),
+            "subagent text leaked into OfficeChanged: {serialized}"
+        );
+    }
+
+    // Live office snapshot while the process is alive.
+    let live_office = h.manager.get_office(&chat_id).unwrap();
+    assert!(live_office.live);
+    assert_eq!(live_office.agents.len(), 2);
+    assert_eq!(live_office.agents[0].id, "main");
+    assert_eq!(live_office.agents[1].id, "sub-42");
+    assert_eq!(live_office.agents[1].status, OfficeAgentStatus::Completed);
+
+    h.manager.dispose_all_and_wait().await;
+
+    // Dormant office snapshot after the process is gone.
+    let dormant = h.manager.get_office(&chat_id).unwrap();
+    assert!(!dormant.live);
+    assert_eq!(dormant.agents.len(), 1);
+    let main = &dormant.agents[0];
+    assert_eq!(main.id, "main");
+    assert_eq!(main.role, OfficeRole::Main);
+    assert_eq!(main.status, OfficeAgentStatus::Completed);
+    assert_eq!(main.activity, None);
+}
+
+#[tokio::test]
+async fn office_changed_dedupes_chunks_replays_and_tracks_tools_and_modes() {
+    let h = TestHarness::new(4, 100, true);
+    let created = h
+        .manager
+        .create_chat(CreateChatOptions::default())
+        .await
+        .unwrap();
+    let chat_id = created.summary.chat_id;
+    let store = h.manager.get_store(&chat_id).unwrap();
+    let mut ev_rx = store.subscribe();
+
+    // Mode changes rename the main agent and record an office snapshot.
+    let before_mode = store.head();
+    h.manager.set_mode(&chat_id, "coder").await.unwrap();
+    let mode_events = store.get_since(before_mode).events;
+    assert!(
+        mode_events.iter().any(|e| matches!(
+            &e.payload,
+            KiroDeskEventPayload::OfficeChanged { agents }
+                if agents[0].name == "Coder"
+        )),
+        "mode change snapshot: {mode_events:?}"
+    );
+
+    // Twelve same-kind message chunks yield a single Replying office snapshot.
+    let before = store.head();
+    h.manager
+        .run_prompt(&chat_id, text_prompt("burst_events"), None, false)
+        .await
+        .unwrap();
+    wait_for_event(&mut ev_rx, Duration::from_secs(5), |e| {
+        matches!(e.payload, KiroDeskEventPayload::TurnEnded { .. })
+    })
+    .await;
+    wait_for(Duration::from_secs(5), || {
+        store.get_since(before).events.iter().any(|e| {
+            matches!(
+                &e.payload,
+                KiroDeskEventPayload::OfficeChanged { agents }
+                    if agents[0].status == OfficeAgentStatus::Completed
+            )
+        })
+    })
+    .await;
+    let events = store.get_since(before).events;
+    let office: Vec<(u64, Vec<OfficeAgent>)> = events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            KiroDeskEventPayload::OfficeChanged { agents } => Some((e.seq, agents.clone())),
+            _ => None,
+        })
+        .collect();
+    let replying: Vec<_> = office
+        .iter()
+        .filter(|(_, agents)| {
+            agents[0]
+                .activity
+                .as_ref()
+                .is_some_and(|a| a.kind == ActivityKind::Replying)
+        })
+        .collect();
+    assert_eq!(
+        replying.len(),
+        1,
+        "12 message chunks must produce one Replying snapshot: {office:?}"
+    );
+    assert_eq!(
+        office.last().unwrap().1[0].status,
+        OfficeAgentStatus::Completed
+    );
+
+    // OfficeChanged is replayable by cursor and serializes camelCase.
+    let (replying_seq, _) = replying[0];
+    let replay = store.get_since(*replying_seq - 1);
+    assert!(!replay.gap);
+    let first = replay.events.first().expect("replayed office event");
+    assert_eq!(first.seq, *replying_seq);
+    let payload = serde_json::to_value(&first.payload).unwrap();
+    assert_eq!(payload["kind"], "office_changed");
+    assert_eq!(payload["agents"][0]["id"], "main");
+    assert_eq!(payload["agents"][0]["role"], "main");
+    assert_eq!(payload["agents"][0]["activity"]["kind"], "replying");
+    assert!(payload["agents"][0]["createdAt"].is_string());
+
+    // Tool calls classify into a snapshot with the reading kind/label.
+    let before = store.head();
+    h.manager
+        .run_prompt(&chat_id, text_prompt("stream_basic"), None, false)
+        .await
+        .unwrap();
+    wait_for_event(&mut ev_rx, Duration::from_secs(5), |e| {
+        matches!(e.payload, KiroDeskEventPayload::TurnEnded { .. })
+    })
+    .await;
+    wait_for(Duration::from_secs(5), || {
+        store.get_since(before).events.iter().any(|e| {
+            matches!(
+                &e.payload,
+                KiroDeskEventPayload::OfficeChanged { agents }
+                    if agents[0].status == OfficeAgentStatus::Completed
+            )
+        })
+    })
+    .await;
+    let office: Vec<Vec<OfficeAgent>> = store
+        .get_since(before)
+        .events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            KiroDeskEventPayload::OfficeChanged { agents } => Some(agents.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        office.iter().any(|agents| {
+            agents[0].activity.as_ref().is_some_and(|a| {
+                a.kind == ActivityKind::Reading
+                    && a.label == "Reading files"
+                    && a.tool_call_id.as_deref() == Some("tc-read-1")
+            })
+        }),
+        "expected reading snapshot, got {office:?}"
+    );
+    assert!(
+        office.iter().any(|agents| {
+            agents[0]
+                .activity
+                .as_ref()
+                .is_some_and(|a| a.kind == ActivityKind::Replying)
+        }),
+        "expected replying snapshot, got {office:?}"
+    );
+
+    // Permission waits surface as office snapshots and clear after settling.
+    h.manager
+        .set_permission_mode(&chat_id, PermissionMode::AskShell)
+        .unwrap();
+    let before = store.head();
+    h.manager
+        .run_prompt(&chat_id, text_prompt("perm_bash"), None, false)
+        .await
+        .unwrap();
+    let waiting = wait_for_event(&mut ev_rx, Duration::from_secs(5), |e| {
+        matches!(e.payload, KiroDeskEventPayload::PermissionWaiting { .. })
+    })
+    .await;
+    let KiroDeskEventPayload::PermissionWaiting { permission } = waiting.payload else {
+        unreachable!();
+    };
+    h.manager.answer_permission(
+        &chat_id,
+        &permission.request_id,
+        Some("allow-opt".to_string()),
+        false,
+    );
+    wait_for_event(&mut ev_rx, Duration::from_secs(5), |e| {
+        matches!(e.payload, KiroDeskEventPayload::TurnEnded { .. })
+    })
+    .await;
+    wait_for(Duration::from_secs(5), || {
+        store.get_since(before).events.iter().any(|e| {
+            matches!(
+                &e.payload,
+                KiroDeskEventPayload::OfficeChanged { agents }
+                    if agents[0].status == OfficeAgentStatus::Completed
+            )
+        })
+    })
+    .await;
+    let office: Vec<Vec<OfficeAgent>> = store
+        .get_since(before)
+        .events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            KiroDeskEventPayload::OfficeChanged { agents } => Some(agents.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        office.iter().any(|agents| {
+            agents[0].activity.as_ref().is_some_and(|a| {
+                a.kind == ActivityKind::WaitingPermission && a.label == "Waiting for your approval"
+            })
+        }),
+        "expected waiting-permission snapshot, got {office:?}"
+    );
+    assert!(
+        office.last().unwrap()[0].status == OfficeAgentStatus::Completed,
+        "permission settled and turn completed: {office:?}"
+    );
+
     h.manager.dispose_all_and_wait().await;
 }
 
@@ -1431,4 +1667,178 @@ async fn lru_eviction_never_evicts_active_turn_and_dispose_all_cleans_up() {
 
     h.manager.dispose_all_and_wait().await;
     assert_eq!(h.manager.live_count(), 0);
+}
+
+async fn wait_for_office<F>(
+    hub: &OfficeHub,
+    deadline: Duration,
+    mut pred: F,
+) -> OfficeSessionsResponse
+where
+    F: FnMut(&OfficeSessionsResponse) -> bool,
+{
+    let end = Instant::now() + deadline;
+    loop {
+        let snapshot = hub.snapshot();
+        if pred(&snapshot) {
+            return snapshot;
+        }
+        assert!(
+            Instant::now() < end,
+            "timed out waiting for office snapshot; latest: {snapshot:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+}
+
+#[tokio::test]
+async fn office_hub_tracks_live_session_activity_and_removes_on_process_exit() {
+    let h = TestHarness::new(4, 100, true);
+    let hub = h.manager.office_hub();
+
+    let created = h
+        .manager
+        .create_chat(CreateChatOptions::default())
+        .await
+        .unwrap();
+    let chat_id = created.summary.chat_id.clone();
+
+    let present = wait_for_office(hub, Duration::from_secs(5), |s| {
+        s.sessions.iter().any(|v| v.chat_id == chat_id)
+    })
+    .await;
+    let view = present
+        .sessions
+        .iter()
+        .find(|v| v.chat_id == chat_id)
+        .unwrap();
+    assert!(!view.running);
+    assert!(view.title.as_deref().is_some_and(|t| !t.is_empty()));
+    assert!(view.waiting_for.is_none());
+    assert_eq!(view.agents.len(), 1);
+    assert_eq!(view.agents[0].id, "main");
+    assert_eq!(view.agents[0].role, OfficeRole::Main);
+
+    let (_initial, mut rx) = hub.subscribe_with_snapshot();
+    h.manager
+        .run_prompt(&chat_id, text_prompt("run_subagent"), None, false)
+        .await
+        .unwrap();
+
+    let mut saw_running = false;
+    let mut saw_subagent = false;
+    let end = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let remaining = end.saturating_duration_since(tokio::time::Instant::now());
+        assert!(!remaining.is_zero(), "timed out waiting for office updates");
+        let snapshot = match tokio::time::timeout(remaining, rx.recv()).await {
+            Ok(Ok(snapshot)) => snapshot,
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => hub.snapshot(),
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) => {
+                panic!("office hub channel closed")
+            }
+            Err(_) => panic!("timed out waiting for office update"),
+        };
+        let serialized = serde_json::to_string(&snapshot).unwrap();
+        assert!(
+            !serialized.contains("SECRET_SUBAGENT_TEXT"),
+            "office snapshot leaked subagent content"
+        );
+        let Some(view) = snapshot.sessions.iter().find(|v| v.chat_id == chat_id) else {
+            continue;
+        };
+        saw_running |= view.running;
+        saw_subagent |= view.agents.iter().any(|a| a.role == OfficeRole::Subagent);
+        if saw_running
+            && saw_subagent
+            && !view.running
+            && view
+                .agents
+                .iter()
+                .all(|a| a.status == OfficeAgentStatus::Completed)
+        {
+            break;
+        }
+    }
+    assert!(saw_running, "expected a running office snapshot");
+    assert!(saw_subagent, "expected a subagent in the office snapshot");
+
+    h.manager.dispose_all_and_wait().await;
+    wait_for_office(hub, Duration::from_secs(5), |s| {
+        s.sessions.iter().all(|v| v.chat_id != chat_id)
+    })
+    .await;
+    assert!(hub.snapshot().sessions.is_empty());
+}
+
+#[tokio::test]
+async fn office_hub_excludes_ephemeral_chats_and_removes_on_idle_stop_and_delete() {
+    let h = TestHarness::new(4, 100, true);
+    let hub = h.manager.office_hub();
+
+    // Ephemeral chats (and their activity) never enter the shared office.
+    let ephemeral = h
+        .manager
+        .create_chat(CreateChatOptions {
+            ephemeral: true,
+            ..CreateChatOptions::default()
+        })
+        .await
+        .unwrap();
+    let ephemeral_id = ephemeral.summary.chat_id.clone();
+    assert!(
+        hub.snapshot().sessions.is_empty(),
+        "ephemeral chat must not enter the hub"
+    );
+
+    let store = h.manager.get_store(&ephemeral_id).unwrap();
+    let mut ev_rx = store.subscribe();
+    h.manager
+        .run_prompt(&ephemeral_id, text_prompt("burst_events"), None, false)
+        .await
+        .unwrap();
+    wait_for_event(&mut ev_rx, Duration::from_secs(5), |e| {
+        matches!(e.payload, KiroDeskEventPayload::TurnEnded { .. })
+    })
+    .await;
+    assert!(
+        hub.snapshot().sessions.is_empty(),
+        "ephemeral chat updates must not enter the hub"
+    );
+
+    // A live chat is in the hub and leaves it when its idle process is stopped.
+    let chat = h
+        .manager
+        .create_chat(CreateChatOptions::default())
+        .await
+        .unwrap();
+    let chat_id = chat.summary.chat_id.clone();
+    wait_for_office(hub, Duration::from_secs(5), |s| {
+        s.sessions.iter().any(|v| v.chat_id == chat_id)
+    })
+    .await;
+
+    h.manager.stop_idle_processes(i64::MAX / 2);
+    wait_for_office(hub, Duration::from_secs(5), |s| {
+        s.sessions.iter().all(|v| v.chat_id != chat_id)
+    })
+    .await;
+
+    // Deleting a live chat also removes it from the hub.
+    let chat2 = h
+        .manager
+        .create_chat(CreateChatOptions::default())
+        .await
+        .unwrap();
+    let chat2_id = chat2.summary.chat_id.clone();
+    wait_for_office(hub, Duration::from_secs(5), |s| {
+        s.sessions.iter().any(|v| v.chat_id == chat2_id)
+    })
+    .await;
+    h.manager.delete_chat(&chat2_id).await.unwrap();
+    wait_for_office(hub, Duration::from_secs(5), |s| {
+        s.sessions.iter().all(|v| v.chat_id != chat2_id)
+    })
+    .await;
+    assert!(hub.snapshot().sessions.is_empty());
 }

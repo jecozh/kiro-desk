@@ -1701,3 +1701,211 @@ async fn chat_workflows_scans_project_global_dedup_and_confinement() {
 
     env.state.manager.dispose_all();
 }
+
+#[tokio::test]
+async fn office_route_requires_auth_and_returns_live_and_dormant_snapshots() {
+    let env = TestEnv::new("tok");
+
+    // Protected like every other /api route.
+    let (st, _, err) = env
+        .json_req(Method::GET, "/api/chats/unknown/office", None, None)
+        .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    assert!(err["error"].as_str().unwrap().contains("Unauthorized"));
+
+    let cookie = env.cookie_from_login();
+
+    // Unknown chat follows the existing 404 error shape.
+    let (st, _, err) = env
+        .json_req(
+            Method::GET,
+            "/api/chats/unknown/office",
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    assert!(err["error"].as_str().unwrap().contains("Unknown chat"));
+
+    // Create a chat -> live snapshot from the activity tracker.
+    let (st, _, detail) = env
+        .json_req(Method::POST, "/api/chats", Some(&cookie), Some(json!({})))
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let chat_id = detail["summary"]["chatId"].as_str().unwrap().to_string();
+
+    let (st, _, live) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/chats/{chat_id}/office"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(live["live"], true);
+    let agents = live["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 1);
+    assert_eq!(agents[0]["id"], "main");
+    assert_eq!(agents[0]["role"], "main");
+    assert_eq!(agents[0]["name"], "Kiro Desk");
+    assert_eq!(agents[0]["status"], "idle");
+    assert!(agents[0]["createdAt"].is_string());
+    assert!(agents[0]["updatedAt"].is_string());
+    assert_eq!(agents[0]["activity"]["kind"], "idle");
+    assert!(agents[0].get("rawInput").is_none());
+    assert!(!live.to_string().contains("rawInput"));
+
+    // Stop the process -> static dormant snapshot.
+    env.state.manager.dispose_all_and_wait().await;
+    let (st, _, dormant) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/chats/{chat_id}/office"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(dormant["live"], false);
+    let agents = dormant["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 1);
+    assert_eq!(agents[0]["id"], "main");
+    assert_eq!(agents[0]["role"], "main");
+    assert_eq!(agents[0]["name"], "kiro-desk");
+    assert_eq!(agents[0]["status"], "completed");
+    assert!(agents[0].get("activity").is_none());
+    assert!(agents[0].get("purpose").is_none());
+    assert!(agents[0]["createdAt"].is_string());
+    assert!(agents[0]["updatedAt"].is_string());
+
+    env.state.manager.dispose_all();
+}
+
+#[tokio::test]
+async fn office_hub_route_requires_auth_and_lists_live_sessions() {
+    let env = TestEnv::new("tok");
+
+    let (st, _, err) = env.json_req(Method::GET, "/api/office", None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    assert!(err["error"].as_str().unwrap().contains("Unauthorized"));
+
+    let cookie = env.cookie_from_login();
+    let (st, _, empty) = env
+        .json_req(Method::GET, "/api/office", Some(&cookie), None)
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(empty["sessions"], json!([]));
+
+    // A live chat in a project appears with title, project, running and agents.
+    let proj_dir = env.file_root.join("office-proj");
+    std::fs::create_dir_all(&proj_dir).unwrap();
+    let (st, _, project) = env
+        .json_req(
+            Method::POST,
+            "/api/projects",
+            Some(&cookie),
+            Some(json!({ "cwd": proj_dir.to_string_lossy(), "name": "Office Proj" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let project_id = project["projectId"].as_str().unwrap().to_string();
+
+    let (st, _, detail) = env
+        .json_req(
+            Method::POST,
+            "/api/chats",
+            Some(&cookie),
+            Some(json!({ "projectId": project_id })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let chat_id = detail["summary"]["chatId"].as_str().unwrap().to_string();
+
+    let (st, _, list) = env
+        .json_req(Method::GET, "/api/office", Some(&cookie), None)
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let sessions = list["sessions"].as_array().unwrap();
+    let view = sessions
+        .iter()
+        .find(|s| s["chatId"] == chat_id.as_str())
+        .expect("live chat in office");
+    assert_eq!(view["projectId"], project_id);
+    assert_eq!(view["running"], false);
+    assert!(view["title"].as_str().is_some_and(|t| !t.is_empty()));
+    assert!(view.get("waitingFor").is_none());
+    let agents = view["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 1);
+    assert_eq!(agents[0]["id"], "main");
+    assert_eq!(agents[0]["role"], "main");
+    assert_eq!(agents[0]["status"], "idle");
+    assert!(!list.to_string().contains("rawInput"));
+    assert!(!list.to_string().contains("rawOutput"));
+
+    // Renaming is reflected in the next snapshot.
+    let (st, _, _) = env
+        .json_req(
+            Method::POST,
+            &format!("/api/chats/{chat_id}/rename"),
+            Some(&cookie),
+            Some(json!({ "title": "Office Renamed" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, _, renamed) = env
+        .json_req(Method::GET, "/api/office", Some(&cookie), None)
+        .await;
+    assert!(
+        renamed["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| { s["chatId"] == chat_id.as_str() && s["title"] == "Office Renamed" })
+    );
+
+    // Ephemeral chats stay out of the shared office.
+    let (st, _, ephemeral) = env
+        .json_req(
+            Method::POST,
+            "/api/chats",
+            Some(&cookie),
+            Some(json!({ "ephemeral": true })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let ephemeral_id = ephemeral["summary"]["chatId"].as_str().unwrap().to_string();
+    let (_, _, after_ephemeral) = env
+        .json_req(Method::GET, "/api/office", Some(&cookie), None)
+        .await;
+    assert!(
+        after_ephemeral["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["chatId"] != ephemeral_id.as_str())
+    );
+
+    // Deleting the chat removes it from the office.
+    let (st, _, _) = env
+        .json_req(
+            Method::DELETE,
+            &format!("/api/chats/{chat_id}"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, _, after_delete) = env
+        .json_req(Method::GET, "/api/office", Some(&cookie), None)
+        .await;
+    assert!(
+        after_delete["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["chatId"] != chat_id.as_str())
+    );
+
+    env.state.manager.dispose_all();
+}

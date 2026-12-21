@@ -8,8 +8,8 @@ use axum::middleware;
 use axum::routing::{delete, get, patch, post, put};
 
 use crate::routes::{
-    agents, analytics, auth, chats, external, fs, git, health, models, projects, push, settings,
-    static_files, subagents, uploads, workspace,
+    agents, analytics, auth, chats, external, fs, git, health, models, office, projects, push,
+    settings, static_files, subagents, uploads, workspace,
 };
 use crate::state::AppState;
 use crate::ws;
@@ -79,8 +79,9 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/chats/{id}/pin", post(chats::pin_chat))
         .route("/api/chats/{id}/cwd", post(chats::set_chat_cwd))
         .route("/api/chats/{id}/reload", post(chats::reload_chat))
-        // Subagents
+        // Subagents & Office
         .route("/api/chats/{id}/subagents", get(subagents::list_subagents))
+        .route("/api/chats/{id}/office", get(subagents::get_office))
         .route(
             "/api/chats/{id}/subagents/{subagentId}",
             get(subagents::get_subagent_detail),
@@ -89,6 +90,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/api/chats/{id}/subagents/{subagentId}/transcript",
             get(subagents::get_subagent_detail),
         )
+        .route("/api/office", get(office::get_office))
         // Workspace & Git
         .route("/api/chats/{id}/tree", get(workspace::get_tree))
         .route(
@@ -144,6 +146,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         // WebSocket gateway (both Node's `/ws?chatId=...&cursor=...` and `/ws/chats/{id}`)
         .route("/ws", get(ws::ws_handler))
         .route("/ws/chats/{id}", get(ws::ws_chat_handler))
+        .route("/ws/office", get(ws::office_ws_handler))
         // Static assets + SPA fallback
         .fallback(static_files::static_or_spa_fallback)
         // Auth middleware applies to all `/api/*` routes except `/api/health` and `/api/login`

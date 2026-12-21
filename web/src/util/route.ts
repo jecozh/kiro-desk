@@ -7,6 +7,16 @@ export function pathForChat(id: string): string {
   return `${CHATS}/${encodeURIComponent(id)}`;
 }
 
+/** The agent office of one chat, a route of its own so it can be linked to. */
+export const OFFICE_ROUTE = `${CHATS}/:chatId/office`;
+
+export function pathForOffice(id: string): string {
+  return `${CHATS}/${encodeURIComponent(id)}/office`;
+}
+
+/** The shared office showing every live session. */
+export const SHARED_OFFICE_PAGE = '/office';
+
 /**
  * A chat the user is composing but the server has not been told about yet. Its own path rather
  * than a chat id, so nothing has to reserve the name "new" among real ones.
