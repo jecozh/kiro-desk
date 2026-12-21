@@ -97,6 +97,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         )
         .route("/api/chats/{id}/download", get(workspace::download_file))
         .route("/api/chats/{id}/preview", get(workspace::preview_file))
+        .route("/api/chats/{id}/workflows", get(workspace::list_workflows))
         .route("/api/chats/{id}/git/status", get(git::git_status))
         .route("/api/chats/{id}/git/diff", get(git::git_diff))
         .route("/api/chats/{id}/git/stage", post(git::git_stage))
@@ -118,6 +119,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/api/projects/{id}/docs",
             get(projects::list_project_docs).put(projects::save_project_doc),
         )
+        .route("/api/projects/{id}/git", get(projects::get_project_git))
         // External sessions
         .route(
             "/api/external-sessions",

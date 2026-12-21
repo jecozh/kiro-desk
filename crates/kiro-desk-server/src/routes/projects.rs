@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use kiro_desk_core::confined_file::{is_within_root, real_confine_ancestor, real_confine_to_root};
+use kiro_desk_core::git_branch::read_git_branch;
 use kiro_desk_core::paths::lexical_resolve;
 use kiro_desk_core::titles::sanitize_title;
 use serde::Serialize;
@@ -30,6 +31,14 @@ pub struct ProjectDocInfo {
     pub size: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGitResponse {
+    pub is_repo: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
 }
 
 fn is_project_uuid(id: &str) -> bool {
@@ -306,4 +315,22 @@ pub async fn save_project_doc(
 
     let doc = read_doc(&state.config.file_root, &cwd, name);
     (StatusCode::OK, Json(doc)).into_response()
+}
+
+pub async fn get_project_git(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(cwd) = project_cwd(&state, &id) else {
+        return json_error(StatusCode::NOT_FOUND, format!("Unknown project: {id}"));
+    };
+    let branch = read_git_branch(&cwd, Some(&state.config.file_root));
+    (
+        StatusCode::OK,
+        Json(ProjectGitResponse {
+            is_repo: branch.is_some(),
+            branch,
+        }),
+    )
+        .into_response()
 }

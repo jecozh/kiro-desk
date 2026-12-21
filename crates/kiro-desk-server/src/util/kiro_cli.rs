@@ -799,7 +799,7 @@ fn parse_agent_list_row(line: &str) -> Option<String> {
     if scope_ok { Some(id.to_string()) } else { None }
 }
 
-fn parse_front_matter(text: &str) -> HashMap<String, String> {
+pub fn parse_front_matter(text: &str) -> HashMap<String, String> {
     let mut out = HashMap::new();
     let Some(rest) = text
         .strip_prefix("---\n")

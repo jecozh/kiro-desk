@@ -3076,6 +3076,7 @@ impl SessionManager {
                 .or_else(|| chat.session_id.clone()),
             title: self.title_of(chat, kiro_title, first_prompt, Path::new(&cwd_str)),
             cwd: cwd_str,
+            git_branch: None,
             created_at,
             updated_at,
             liveness: if live_view.as_ref().is_some_and(|l| l.has_proc) {
