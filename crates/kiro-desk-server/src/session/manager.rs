@@ -61,8 +61,8 @@ use crate::protocol::{
     SubagentDetailResponse, SubagentStatus, SubagentSummary, TurnStats, WaitingFor, acp_methods,
     context_breakdown_of,
 };
+use crate::session::activity::{self, ActivityTracker};
 use crate::session::event_store::{EVENT_BUFFER_SIZE, EventStore};
-use crate::session::subagents::SubagentTracker;
 use crate::session::turn_state::{TurnRecorder, TurnState};
 
 /// Default grace period for a cancelled turn before killing its process.
@@ -307,7 +307,7 @@ struct SessionState {
     replaying: bool,
     turn_state: TurnState,
     recorder: TurnRecorder,
-    subagents: SubagentTracker,
+    activity: ActivityTracker,
 }
 
 impl SessionState {
@@ -322,6 +322,20 @@ impl SessionState {
 
     fn is_ghost(&self, has_file: bool) -> bool {
         !has_file && self.ever_live && self.proc.is_none()
+    }
+
+    /// Keeps the office main agent named after the session's current agent mode.
+    fn sync_agent_name(&mut self) {
+        let Some(id) = self.current_mode_id.as_deref().or(self.agent_id.as_deref()) else {
+            return;
+        };
+        let name = self
+            .available_modes
+            .iter()
+            .find(|mode| mode.id == id)
+            .map(|mode| mode.name.clone())
+            .unwrap_or_else(|| id.to_string());
+        self.activity.set_main_name(&name);
     }
 }
 
@@ -370,7 +384,7 @@ impl Session {
                 replaying: false,
                 turn_state: TurnState::new(),
                 recorder: TurnRecorder::new(),
-                subagents: SubagentTracker::new(),
+                activity: ActivityTracker::new(),
             }),
             lifecycle_lock: AsyncMutex::new(()),
             reload_done: Notify::new(),
@@ -386,7 +400,9 @@ impl Session {
     fn record(&self, payload: KiroDeskEventPayload) -> KiroDeskEvent {
         let mut st = self.state.lock().expect("session state mutex poisoned");
         st.updated_at = now_iso_utc();
+        st.sync_agent_name();
         st.turn_state.apply(&payload);
+        st.activity.apply_event(&payload);
         let event = self.store.append(payload);
         let model_id = st.model_id.clone();
         st.recorder.observe(&event, model_id.as_deref());
@@ -892,6 +908,7 @@ impl SessionManager {
             st.created_at = persisted.created_at;
             st.updated_at = persisted.updated_at;
             st.ever_live = true;
+            st.sync_agent_name();
             st.turn_state
                 .seed(persisted.context_usage_percentage.unwrap_or(0.0));
         }
@@ -1152,6 +1169,7 @@ impl SessionManager {
                 st.current_mode_id = Some(res.modes.current_mode_id.clone());
                 st.agent_id = Some(res.modes.current_mode_id);
             }
+            st.sync_agent_name();
             if let Some((m, e)) = session_settings(res.config_options.as_deref()) {
                 if m.is_some() {
                     st.model_id = m;
@@ -1453,8 +1471,8 @@ impl SessionManager {
         }
 
         // Subagent isolation: updates tagged with `_meta.kiro.agentSubtaskId` (other than the
-        // parent's own `kind == "agent-subtask"` tool call) update ONLY `SubagentTracker` and
-        // NEVER enter the parent chat's EventStore as `session_update`.
+        // parent's own `kind == "agent-subtask"` tool call) update ONLY the chat's
+        // `ActivityTracker` and NEVER enter the parent chat's EventStore as `session_update`.
         let meta = kiro_meta(update);
         let subagent_id = meta
             .and_then(|m| m.get("agentSubtaskId"))
@@ -1464,15 +1482,10 @@ impl SessionManager {
         if let Some(sub_id) = subagent_id
             && meta_kind != Some("agent-subtask")
         {
-            let activity = if update_kind == "tool_call" {
-                update.get("title").and_then(Value::as_str)
-            } else {
-                None
-            };
             let subagents_snapshot = {
                 let mut st = s.state.lock().expect("session state");
-                if st.subagents.progressed(sub_id, activity) {
-                    Some(st.subagents.list())
+                if st.activity.observe_subagent(sub_id, update) {
+                    Some(st.activity.subagents())
                 } else {
                     None
                 }
@@ -1525,6 +1538,7 @@ impl SessionManager {
 
         {
             let mut st = s.state.lock().expect("session state");
+            st.activity.observe_main(update);
             if let Some(lt) = &mut st.last_turn {
                 lt.output = true;
             }
@@ -1545,22 +1559,24 @@ impl SessionManager {
         let subagents_snapshot = {
             let mut st = s.state.lock().expect("session state");
             let changed = if update_kind == "tool_call" {
-                let name = update
-                    .get("rawInput")
+                let raw_input = update.get("rawInput");
+                let name = raw_input
                     .and_then(|r| r.get("name"))
                     .and_then(Value::as_str)
                     .or_else(|| update.get("title").and_then(Value::as_str))
                     .unwrap_or(subagent_id);
-                st.subagents.started(subagent_id, tool_call_id, name)
+                let purpose = activity::subagent_purpose(raw_input);
+                st.activity
+                    .subagent_started(subagent_id, tool_call_id, name, purpose.as_deref())
             } else {
                 match update.get("status").and_then(Value::as_str) {
-                    Some("completed") => st.subagents.finished(tool_call_id, true),
-                    Some("failed") => st.subagents.finished(tool_call_id, false),
+                    Some("completed") => st.activity.subagent_finished(tool_call_id, true),
+                    Some("failed") => st.activity.subagent_finished(tool_call_id, false),
                     _ => false,
                 }
             };
             if changed {
-                Some(st.subagents.list())
+                Some(st.activity.subagents())
             } else {
                 None
             }
@@ -1901,6 +1917,7 @@ impl SessionManager {
             st.model_id = model_id;
             st.effort_level = effort_level;
             st.fork_of = fork_of;
+            st.sync_agent_name();
         }
         {
             let mut map = self
@@ -2435,8 +2452,8 @@ impl SessionManager {
                 }
                 st.running = false;
                 st.last_activity_ms = Utc::now().timestamp_millis();
-                if st.subagents.turn_ended() {
-                    Some(st.subagents.list())
+                if st.activity.subagents_turn_ended() {
+                    Some(st.activity.subagents())
                 } else {
                     None
                 }
@@ -2785,6 +2802,7 @@ impl SessionManager {
             let mut st = s.state.lock().expect("session state");
             st.current_mode_id = Some(mode_id.to_string());
             st.agent_id = Some(mode_id.to_string());
+            st.sync_agent_name();
             st.last_activity_ms = Utc::now().timestamp_millis();
         }
         self.emit_state_changed(chat_id);
@@ -3266,7 +3284,7 @@ impl SessionManager {
             .read()
             .expect("sessions rwlock poisoned")
             .get(&session_id)
-            .map(|s| s.state.lock().expect("session state").subagents.list())
+            .map(|s| s.state.lock().expect("session state").activity.subagents())
             .unwrap_or_default();
 
         let mut by_id: HashMap<String, SubagentSummary> = HashMap::new();
@@ -3308,8 +3326,8 @@ impl SessionManager {
                 s.state
                     .lock()
                     .expect("session state")
-                    .subagents
-                    .get(subagent_id)
+                    .activity
+                    .subagent(subagent_id)
             });
         let recorded = list_sub_executions(&self.inner.config.kiro_sessions_dir, &parent_sid)
             .and_then(|list| list.into_iter().find(|x| x.session_id == subagent_id));

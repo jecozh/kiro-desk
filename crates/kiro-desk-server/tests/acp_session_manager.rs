@@ -1,5 +1,5 @@
 //! End-to-end integration tests for `AcpClient`, `KiroProcess`, `EventStore`,
-//! `SubagentTracker`, `TurnState`, and `SessionManager` against a mock ACP process.
+//! `ActivityTracker`, `TurnState`, and `SessionManager` against a mock ACP process.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
