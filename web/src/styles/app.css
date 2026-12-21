@@ -4413,7 +4413,7 @@ button.composer-branch:hover {
   flex-shrink: 0;
 }
 .wf-badge {
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 16px;
   padding: 0 5px;
   border-radius: var(--r-pill);
@@ -7221,7 +7221,6 @@ html[data-desktop='mac'] .layout:not(.nav-open) .chats-head {
   .composer-btn,
   .composer-plus,
   button.composer-branch,
-  .dirpick-clear,
   .wf-use-btn,
   .composer-queue-btn,
   .composer-queue-act,
@@ -7242,8 +7241,6 @@ html[data-desktop='mac'] .layout:not(.nav-open) .chats-head {
   .composer-btn::after,
   .composer-plus::after,
   button.composer-branch::after,
-  .dirpick-clear::after,
-  .wf-use-btn::after,
   .composer-queue-btn::after,
   .composer-queue-act::after,
   .composer-actions-right .dd-trigger::after,
@@ -7268,6 +7265,16 @@ html[data-desktop='mac'] .layout:not(.nav-open) .chats-head {
   }
   .msg-action::after {
     inset: -10px;
+  }
+  .dirpick-clear::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+  .wf-use-btn::after {
+    content: '';
+    position: absolute;
+    inset: -9px;
   }
   .compaction-head::after {
     inset: -12px 0;
