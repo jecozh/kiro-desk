@@ -5,6 +5,11 @@ All notable changes to Kiro Desk will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.3] - 2026-12-21
+
+### Changed
+- **46% smaller desktop bundle (`43.8 MiB` → `23.8 MiB`)**: Switched `highlightWorker` from full `shiki` to `shiki/core` + `shiki/engine/javascript` with 2 bundled themes and 49 on-demand languages (cutting `web/dist` from 15 MB / 413 files to 8.7 MB / 205 files and removing `onig.wasm`), and enabled size-optimized Rust release profile (`opt-level = "s"`, `lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`, `panic = "abort"`).
+
 ## [1.2.2] - 2026-12-21
 
 ### Added
