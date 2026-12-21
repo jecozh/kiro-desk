@@ -9,7 +9,7 @@ import { lastActive } from '../../util/relTime.js';
 import { CHATS_PAGE, pathForChat } from '../../util/route.js';
 import { useFadingScrollbar } from '../common/useFadingScrollbar.js';
 import { FileTextIcon, FolderIcon, MenuIcon, PlusIcon } from '../common/icons.js';
-import { WidthToggleButton } from '../controls/AppearanceControls.js';
+import { WidthToggleButton, WindowMaximizeButton } from '../controls/AppearanceControls.js';
 
 interface Props {
   projectId: string;
@@ -194,6 +194,7 @@ export function ProjectHomePage({ projectId, navOpen, onToggleNav }: Props) {
               </button>
             )}
             <WidthToggleButton />
+            <WindowMaximizeButton />
           </div>
         </header>
 

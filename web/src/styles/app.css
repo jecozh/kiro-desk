@@ -12,7 +12,7 @@
 }
 
 .sidebar {
-  width: 260px;
+  width: var(--sidebar-w, 260px);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -40,7 +40,51 @@
   display: none;
 }
 
+html.is-resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+html.is-resizing .sidebar,
+html.is-resizing .ftree-aside {
+  transition: none;
+}
+
+.pane-resizer {
+  position: relative;
+  z-index: 12;
+  width: 6px;
+  margin: 0 -3px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: transparent;
+  touch-action: none;
+}
+.pane-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.12s;
+}
+.pane-resizer:hover::after {
+  background: var(--n2);
+}
+.pane-resizer:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--frost) 35%, transparent);
+}
+.pane-resizer:focus-visible::after,
+html.is-resizing .pane-resizer:hover::after {
+  background: var(--frost);
+}
+
 @media (max-width: 768px) {
+  .pane-resizer {
+    display: none;
+  }
   .sidebar {
     position: fixed;
     z-index: 40;
@@ -3536,7 +3580,7 @@ a.websearch-row:hover {
   opacity: 0;
 }
 .ftree-aside.is-open {
-  width: 300px;
+  width: var(--wsp-w, 300px);
   opacity: 1;
   box-shadow: inset 1px 0 0 var(--n2);
   overflow: hidden;
@@ -5970,7 +6014,16 @@ a.btn-secondary {
   background: var(--row-hover);
   color: var(--n5);
 }
-.width-toggle + .chat-reload {
+.window-max-toggle {
+  width: 32px;
+  height: 32px;
+}
+.window-max-toggle[aria-pressed='true'] {
+  background: var(--row-hover);
+  color: var(--n5);
+}
+.width-toggle + .chat-reload,
+.window-max-toggle + .chat-reload {
   margin-left: 0;
 }
 /* Below the standard column plus gutters the width setting changes nothing. A static
@@ -5978,6 +6031,9 @@ a.btn-secondary {
 @media (max-width: 800px) {
   .width-toggle {
     display: none;
+  }
+  .chat-head .window-max-toggle {
+    margin-left: auto;
   }
 }
 

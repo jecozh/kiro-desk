@@ -1,6 +1,15 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePreferences, type ThemePref, type WidthPref } from '../../state/preferences.js';
-import { CompressWidthIcon, ExpandWidthIcon, MonitorIcon, MoonIcon, SunIcon } from '../common/icons.js';
+import { isDesktop, isMaximized, toggleMaximize } from '../../util/desktop.js';
+import {
+  CompressWidthIcon,
+  ExpandWidthIcon,
+  MaximizeWindowIcon,
+  MonitorIcon,
+  MoonIcon,
+  RestoreWindowIcon,
+  SunIcon,
+} from '../common/icons.js';
 
 // Controls for the two display preferences in state/preferences.ts. They only read and write
 // that store, so none of them waits on the server.
@@ -38,6 +47,66 @@ export function WidthToggleButton() {
       title={wide ? 'Wide width. Switch to standard.' : 'Standard width. Switch to wide.'}
     >
       {wide ? <CompressWidthIcon size={18} /> : <ExpandWidthIcon size={18} />}
+    </button>
+  );
+}
+
+/** Desktop header button: toggles native window maximize/restore. Hidden in web browsers. */
+export function WindowMaximizeButton() {
+  const desktop = isDesktop();
+  const [maximized, setMaximized] = useState(false);
+
+  useEffect(() => {
+    if (!desktop) return;
+    let cancelled = false;
+    let rafId: number | null = null;
+
+    const sync = () => {
+      void isMaximized()
+        .then((val) => {
+          if (!cancelled && typeof val === 'boolean') setMaximized(val);
+        })
+        .catch(() => {});
+    };
+
+    const onResize = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        sync();
+      });
+    };
+
+    sync();
+    window.addEventListener('resize', onResize);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('resize', onResize);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [desktop]);
+
+  if (!desktop) return null;
+
+  const handleToggle = async () => {
+    try {
+      const next = await toggleMaximize();
+      if (typeof next === 'boolean') setMaximized(next);
+    } catch {
+      // Ignore transient IPC errors; the next resize or click resyncs.
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      className="chat-head-btn window-max-toggle"
+      aria-label={maximized ? 'Restore window size' : 'Maximize window'}
+      aria-pressed={maximized}
+      title={maximized ? 'Restore window' : 'Maximize window'}
+      onClick={() => void handleToggle()}
+    >
+      {maximized ? <RestoreWindowIcon size={17} /> : <MaximizeWindowIcon size={17} />}
     </button>
   );
 }

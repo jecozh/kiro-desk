@@ -46,6 +46,8 @@ export interface KiroDesktopBridge {
   copyLanToken?(): Promise<{ ok: boolean }>;
   checkForUpdate?(): Promise<UpdateCheckResult>;
   installUpdate?(): Promise<InstallUpdateResult>;
+  toggleMaximize?(): Promise<boolean>;
+  isMaximized?(): Promise<boolean>;
 }
 
 interface TauriInternals {
@@ -89,6 +91,8 @@ function createTauriFallbackBridge(internals: TauriInternals): KiroDesktopBridge
     copyLanToken: () => invoke<{ ok: boolean }>('copy_lan_token'),
     checkForUpdate: () => invoke<UpdateCheckResult>('check_for_update'),
     installUpdate: () => invoke<InstallUpdateResult>('install_update'),
+    toggleMaximize: () => invoke<boolean>('toggle_maximize'),
+    isMaximized: () => invoke<boolean>('is_maximized'),
   };
 }
 
@@ -190,4 +194,16 @@ export async function installUpdate(): Promise<InstallUpdateResult | null> {
   const bridge = getBridge();
   if (!bridge || typeof bridge.installUpdate !== 'function') return null;
   return bridge.installUpdate();
+}
+
+export async function toggleMaximize(): Promise<boolean | null> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.toggleMaximize !== 'function') return null;
+  return bridge.toggleMaximize();
+}
+
+export async function isMaximized(): Promise<boolean | null> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.isMaximized !== 'function') return null;
+  return bridge.isMaximized();
 }

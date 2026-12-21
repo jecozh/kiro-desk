@@ -1,6 +1,15 @@
-import { useMemo, useState, useEffect, useRef } from 'react';
+import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { useStore } from '../../state/store.js';
 import { sessionController } from '../../state/sessionController.js';
+import {
+  clampWorkspaceWidth,
+  DEFAULT_WORKSPACE_WIDTH,
+  loadSidebarWidth,
+  loadWorkspaceWidth,
+  MAX_WORKSPACE_WIDTH,
+  MIN_WORKSPACE_WIDTH,
+  saveWorkspaceWidth,
+} from '../../state/panelSizes.js';
 import {
   downloadMarkdown,
   fetchFullTranscript,
@@ -12,9 +21,10 @@ import { WorkspacePanel } from '../chat/WorkspacePanel.js';
 import { FilePreview } from '../chat/FilePreview.js';
 import { Composer } from '../chat/Composer.js';
 import { ProjectPicker } from '../controls/ProjectPicker.js';
-import { WidthToggleButton } from '../controls/AppearanceControls.js';
+import { WidthToggleButton, WindowMaximizeButton } from '../controls/AppearanceControls.js';
 import { ConnDot } from '../common/ConnBanner.js';
 import { PopoverMenu } from '../common/PopoverMenu.js';
+import { ResizeHandle } from '../common/ResizeHandle.js';
 import {
   BranchIcon,
   Spinner,
@@ -59,7 +69,38 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
   const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null);
   const [exporting, setExporting] = useState(false);
   const [copiedMd, setCopiedMd] = useState(false);
+  const [workspaceWidth, setWorkspaceWidth] = useState<number>(() => loadWorkspaceWidth());
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const handleWorkspaceResize = useCallback(
+    (next: number) => {
+      setWorkspaceWidth(clampWorkspaceWidth(next, window.innerWidth, navOpen ? loadSidebarWidth() : 0));
+    },
+    [navOpen],
+  );
+
+  const handleWorkspaceCommit = useCallback(
+    (finalValue: number) => {
+      const clamped = clampWorkspaceWidth(
+        finalValue,
+        window.innerWidth,
+        navOpen ? loadSidebarWidth() : 0,
+      );
+      setWorkspaceWidth(clamped);
+      saveWorkspaceWidth(clamped);
+    },
+    [navOpen],
+  );
+
+  const handleWorkspaceReset = useCallback(() => {
+    const clamped = clampWorkspaceWidth(
+      DEFAULT_WORKSPACE_WIDTH,
+      window.innerWidth,
+      navOpen ? loadSidebarWidth() : 0,
+    );
+    setWorkspaceWidth(clamped);
+    saveWorkspaceWidth(clamped);
+  }, [navOpen]);
 
   const parentChat = useMemo(
     () => (activeSummary?.parentChatId ? chats.find((c) => c.chatId === activeSummary.parentChatId) : undefined),
@@ -252,7 +293,10 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
   );
 
   return (
-    <main className={`chatpane chatpane-split ${showTree ? 'has-tree' : ''}`}>
+    <main
+      className={`chatpane chatpane-split ${showTree ? 'has-tree' : ''}`}
+      style={{ ['--wsp-w' as string]: `${workspaceWidth}px` }}
+    >
       <div className="chat-col">
         <header className="chat-head">
           <button
@@ -342,6 +386,7 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
           )}
           {!isDraft && <ConnDot status={connStatus} />}
           <WidthToggleButton />
+          <WindowMaximizeButton />
           {!isDraft && (
             <button
               className="chat-head-btn chat-reload"
@@ -402,6 +447,19 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
         {composing ? draftBody : sessionBody}
       </div>
 
+      {activeId && showTree && (
+        <ResizeHandle
+          side="right"
+          label="Resize workspace panel"
+          value={workspaceWidth}
+          min={MIN_WORKSPACE_WIDTH}
+          max={MAX_WORKSPACE_WIDTH}
+          defaultValue={DEFAULT_WORKSPACE_WIDTH}
+          onChange={handleWorkspaceResize}
+          onCommit={handleWorkspaceCommit}
+          onReset={handleWorkspaceReset}
+        />
+      )}
       {activeId && (
         <aside className={`ftree-aside ${showTree ? 'is-open' : ''}`}>
           {showTree && <WorkspacePanel chatId={activeId} />}
