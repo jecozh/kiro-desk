@@ -1,5 +1,136 @@
 /* Import after theme.css. */
 
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+.app-shell > .layout {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+/* Fixed-height desktop titlebar above the layout. Buttons reserve a fixed box, so nothing
+   shifts as the breadcrumb or update state changes. */
+.desktop-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  flex-shrink: 0;
+  padding: 0 8px;
+  background: var(--n0);
+  border-bottom: 1px solid var(--n2);
+  color: var(--n4);
+  user-select: none;
+  -webkit-user-select: none;
+}
+html[data-desktop='mac'] .desktop-titlebar {
+  padding-left: 76px;
+}
+.desktop-titlebar-btn {
+  width: 28px;
+  height: 28px;
+}
+.desktop-titlebar .window-max-toggle {
+  width: 28px;
+  height: 28px;
+}
+.desktop-titlebar-crumb {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--n4);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.desktop-titlebar-crumb-icon,
+.desktop-titlebar-sep {
+  flex-shrink: 0;
+}
+.desktop-titlebar-project {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desktop-titlebar-context {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--n5);
+}
+.desktop-titlebar-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  flex-shrink: 0;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  font-size: 12.5px;
+  color: var(--n4);
+  transition: background 0.12s, color 0.12s;
+}
+.desktop-titlebar-search:hover {
+  background: var(--row-hover);
+  color: var(--n5);
+}
+.desktop-titlebar-kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--n4);
+  background: var(--n1);
+  border: 1px solid var(--n2);
+  border-radius: var(--r-sm);
+  padding: 1px 5px;
+}
+@media (max-width: 768px) {
+  .desktop-titlebar-search span {
+    display: none;
+  }
+}
+
+.error-boundary {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 24px;
+  background: var(--n-abyss);
+}
+.error-boundary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(440px, 100%);
+  padding: 24px;
+  border: 1px solid var(--modal-edge);
+  border-radius: var(--r-lg);
+  background: var(--n0);
+}
+.error-boundary-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--n6);
+}
+.error-boundary-message {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--n4);
+  word-break: break-word;
+}
+.error-boundary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .layout {
   display: flex;
   height: 100%;
@@ -235,6 +366,21 @@ html.is-resizing .pane-resizer:hover::after {
   gap: 2px;
   flex-shrink: 0;
   padding: 8px 8px calc(8px + var(--safe-bottom));
+}
+.sidebar-foot .sb-icon {
+  position: relative;
+}
+/* Absolutely placed inside the icon box, so the update dot never pushes the Settings label. */
+.settings-update-dot {
+  position: absolute;
+  top: -1px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--frost);
+  box-shadow: 0 0 0 2px var(--n0);
+  pointer-events: none;
 }
 /* The nav and every chat section scroll together; only the brand header stays put. */
 .sidebar-scroll {
@@ -7421,8 +7567,8 @@ a.btn-secondary {
   white-space: nowrap;
 }
 
-/* macOS desktop (hiddenInset): titlebar drag regions and traffic-light clearance.
-   Strictly scoped to html[data-desktop='mac'] so web browsers are untouched. */
+/* macOS desktop (hiddenInset): header drag regions. Traffic-light clearance lives in the
+   fixed-height .desktop-titlebar, so the sidebar and chat headers share one height. */
 html[data-desktop='mac'] .sidebar-head,
 html[data-desktop='mac'] .chat-head,
 html[data-desktop='mac'] .chats-head,
@@ -7433,20 +7579,6 @@ html[data-desktop='mac'] .wsp-tabs {
 }
 html[data-desktop='mac'] :is(.sidebar-head, .chat-head, .chats-head, .wsp-tabs) :is(button, a, input, select, textarea, [role='button'], [role='menu'], [role='tab']) {
   -webkit-app-region: no-drag;
-}
-html[data-desktop='mac'] .sidebar-head {
-  height: calc(var(--header-h) + 28px + var(--safe-top));
-  padding-top: calc(28px + var(--safe-top));
-}
-html[data-desktop='mac'] .layout:not(.nav-open) .chat-head,
-html[data-desktop='mac'] .layout:not(.nav-open) .chats-head {
-  padding-left: 78px;
-}
-@media (max-width: 768px) {
-  html[data-desktop='mac'] .chat-head,
-  html[data-desktop='mac'] .chats-head {
-    padding-left: 78px;
-  }
 }
 
 /* Touch: a 44px hit area on controls and rows that are smaller with a pointer. A static media

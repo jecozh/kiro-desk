@@ -7,6 +7,9 @@ import { sessionController } from './state/sessionController.js';
 import { useDraftProjectSync } from './state/useDraftProjectSync.js';
 import { useShellRoute } from './state/useShellRoute.js';
 import { Sidebar } from './components/layout/Sidebar.js';
+import { DesktopTitlebar } from './components/layout/DesktopTitlebar.js';
+import { ErrorBoundary } from './components/common/ErrorBoundary.js';
+import { checkForUpdate, isDesktop } from './util/desktop.js';
 import { ChatsPage } from './components/layout/ChatsPage.js';
 import { ActivityPage } from './components/layout/ActivityPage.js';
 import { AnalyticsPage } from './components/layout/AnalyticsPage.js';
@@ -62,7 +65,18 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
+const UPDATE_STARTUP_DELAY_MS = 1500;
+const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
 export function App() {
+  return (
+    <ErrorBoundary>
+      <AppRoutes />
+    </ErrorBoundary>
+  );
+}
+
+function AppRoutes() {
   const [auth, setAuth] = useState<AuthState>('checking');
 
   useEffect(() => {
@@ -145,6 +159,26 @@ export function Shell({ onLock }: { onLock: () => void }) {
   useEffect(() => {
     sessionController.syncRoute(matchedId, isDraft);
   }, [matchedId, isDraft]);
+
+  useEffect(() => {
+    if (!isDesktop()) return;
+    let cancelled = false;
+    const run = () => {
+      void checkForUpdate({ silent: true })
+        .then((res) => {
+          if (cancelled || !res || res.error) return;
+          useStore.getState().setDesktopUpdate(res);
+        })
+        .catch(() => {});
+    };
+    const first = setTimeout(run, UPDATE_STARTUP_DELAY_MS);
+    const interval = setInterval(run, UPDATE_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(first);
+      clearInterval(interval);
+    };
+  }, []);
 
   useDraftProjectSync(isDraft, projectId);
 
@@ -232,7 +266,7 @@ export function Shell({ onLock }: { onLock: () => void }) {
     if (window.innerWidth <= MOBILE_MAX) setNavOpen(false);
   }, []);
 
-  return (
+  const layout = (
     <div
       className={`layout ${navOpen ? 'nav-open' : ''}`}
       style={{ ['--sidebar-w' as string]: `${sidebarWidth}px` }}
@@ -343,6 +377,21 @@ export function Shell({ onLock }: { onLock: () => void }) {
         />
       )}
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+    </div>
+  );
+
+  if (!isDesktop()) return layout;
+  return (
+    <div className="app-shell">
+      <DesktopTitlebar
+        navOpen={navOpen}
+        onToggleNav={() => setNavOpen((o) => !o)}
+        onSearch={() => {
+          setShortcutsOpen(false);
+          setSearchOpen((o) => !o);
+        }}
+      />
+      {layout}
     </div>
   );
 }

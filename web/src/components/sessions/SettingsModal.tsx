@@ -14,6 +14,7 @@ import {
   isDesktop,
   setLanAccess,
   setOpenAtLogin,
+  setQuitPreferences,
   type DesktopSettingsSnapshot,
   type UpdateCheckResult,
 } from '../../util/desktop.js';
@@ -258,14 +259,21 @@ function AgentOfficeCard() {
 }
 
 function DesktopCard() {
+  const storeUpdate = useStore((s) => s.desktopUpdate);
   const [desktop, setDesktop] = useState<DesktopSettingsSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [updateBusy, setUpdateBusy] = useState(false);
-  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(
+    () => useStore.getState().desktopUpdate,
+  );
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (storeUpdate) setUpdateInfo(storeUpdate);
+  }, [storeUpdate]);
 
   useEffect(() => {
     let active = true;
@@ -312,6 +320,50 @@ function DesktopCard() {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update launch at login.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleConfirmOnQuit = async () => {
+    if (!desktop || busy) return;
+    setBusy(true);
+    setError(null);
+    setStatus(null);
+    try {
+      const next = await setQuitPreferences(
+        !(desktop.confirmOnQuit ?? false),
+        desktop.closeToTray ?? true,
+      );
+      if (next) {
+        setDesktop(next);
+      } else {
+        setError('Could not update quit preferences.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update quit preferences.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleCloseToTray = async () => {
+    if (!desktop || busy) return;
+    setBusy(true);
+    setError(null);
+    setStatus(null);
+    try {
+      const next = await setQuitPreferences(
+        desktop.confirmOnQuit ?? false,
+        !(desktop.closeToTray ?? true),
+      );
+      if (next) {
+        setDesktop(next);
+      } else {
+        setError('Could not update quit preferences.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update quit preferences.');
     } finally {
       setBusy(false);
     }
@@ -380,6 +432,7 @@ function DesktopCard() {
         setError(res.error);
       } else {
         setUpdateInfo(res);
+        useStore.getState().setDesktopUpdate(res);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not check for updates.');
@@ -431,6 +484,38 @@ function DesktopCard() {
               </button>
             </SettingRow>
           )}
+          <SettingRow
+            label="Confirm before quitting"
+            hint="Ask before quitting when no task is running. A running task always asks."
+          >
+            <button
+              type="button"
+              role="switch"
+              className="desktop-switch"
+              aria-checked={desktop.confirmOnQuit ?? false}
+              aria-label="Confirm before quitting"
+              disabled={busy}
+              onClick={() => void toggleConfirmOnQuit()}
+            >
+              <span className="desktop-switch-thumb" aria-hidden="true" />
+            </button>
+          </SettingRow>
+          <SettingRow
+            label="Close to tray"
+            hint="Closing the window keeps Kiro Desk running in the tray."
+          >
+            <button
+              type="button"
+              role="switch"
+              className="desktop-switch"
+              aria-checked={desktop.closeToTray ?? true}
+              aria-label="Close to tray"
+              disabled={busy}
+              onClick={() => void toggleCloseToTray()}
+            >
+              <span className="desktop-switch-thumb" aria-hidden="true" />
+            </button>
+          </SettingRow>
           <SettingRow
             label="Allow LAN access"
             hint="Let phones and tablets on the same Wi-Fi connect using the access token."

@@ -26,6 +26,7 @@ import { removeProject, sortProjects, upsertProject } from './projects.js';
 import { classifyTurnFailure } from '../util/turnFailure.js';
 import { uuid } from '../util/uuid.js';
 import type { ConnStatus } from '../api/SessionSocket.js';
+import type { UpdateCheckResult } from '../util/desktop.js';
 
 export type ToolCallView = TranscriptToolCall;
 
@@ -104,6 +105,8 @@ export interface KiroDeskState {
   composerInsert: { id: number; text: string } | null;
   workspacePanelOpen: boolean;
   workspacePanelTab: WorkspaceTab;
+  /** Latest background desktop update check, for the sidebar badge and Settings card. */
+  desktopUpdate: UpdateCheckResult | null;
   /** Follow-up prompts queued while a turn runs, dispatched FIFO once turns finish. */
   promptQueue: QueuedPrompt[];
 
@@ -137,6 +140,7 @@ export interface KiroDeskState {
   clearComposerInsert: () => void;
   setWorkspacePanelOpen: (open: boolean) => void;
   setWorkspacePanelTab: (tab: WorkspaceTab) => void;
+  setDesktopUpdate: (update: UpdateCheckResult | null) => void;
   openWorkspaceTab: (tab: WorkspaceTab) => void;
   toggleWorkspacePanel: () => void;
   enqueuePrompt: (text: string) => void;
@@ -192,6 +196,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   composerInsert: null,
   workspacePanelOpen: false,
   workspacePanelTab: 'files',
+  desktopUpdate: null,
   promptQueue: [],
 
   setConnStatus: (connStatus) => set({ connStatus }),
@@ -204,6 +209,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   clearComposerInsert: () => set({ composerInsert: null }),
   setWorkspacePanelOpen: (workspacePanelOpen) => set({ workspacePanelOpen }),
   setWorkspacePanelTab: (workspacePanelTab) => set({ workspacePanelTab }),
+  setDesktopUpdate: (desktopUpdate) => set({ desktopUpdate }),
   openWorkspaceTab: (workspacePanelTab) => set({ workspacePanelOpen: true, workspacePanelTab }),
   toggleWorkspacePanel: () => set((s) => ({ workspacePanelOpen: !s.workspacePanelOpen })),
   enqueuePrompt: (text) => {

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::paths::restrict_mode;
+use crate::paths::{atomic_write_private, restrict_mode};
 use crate::titles::sanitize_title;
 
 const SCHEMA: &str = r#"
@@ -360,6 +360,16 @@ impl Database {
             conn: Mutex::new(conn),
             path: Some(file),
         })
+    }
+
+    /// Opens `<data_dir>/kiro-desk.db` after a `PRAGMA quick_check(1)`. When the database
+    /// or its JSON settings are corrupt, they are backed up under `<data_dir>/backups/`
+    /// (`0600`) and a clean database is created.
+    pub fn open_with_integrity_check(data_dir: &Path) -> DbResult<Self> {
+        if needs_recovery(data_dir) {
+            backup_and_reset_data_dir(data_dir)?;
+        }
+        Self::open(data_dir)
     }
 
     /// Opens an in-memory SQLite database initialized with the full schema (for unit tests).
@@ -1336,6 +1346,95 @@ impl Database {
     }
 }
 
+const RECOVERY_SETTINGS_FILES: &[&str] = &["desktop-settings.json", "window-state.json"];
+
+fn sqlite_database_is_healthy(file: &Path) -> bool {
+    if !file.exists() {
+        return true;
+    }
+    let result = (|| -> Result<String, rusqlite::Error> {
+        let conn = Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))
+    })();
+    matches!(result, Ok(v) if v.eq_ignore_ascii_case("ok"))
+}
+
+fn json_file_is_malformed(path: &Path) -> bool {
+    match std::fs::read_to_string(path) {
+        Ok(raw) => serde_json::from_str::<serde_json::Value>(&raw).is_err(),
+        Err(_) => false,
+    }
+}
+
+/// Whether `<data_dir>` contains a corrupt database or malformed JSON settings.
+pub fn needs_recovery(data_dir: &Path) -> bool {
+    !sqlite_database_is_healthy(&data_dir.join("kiro-desk.db"))
+        || RECOVERY_SETTINGS_FILES
+            .iter()
+            .any(|name| json_file_is_malformed(&data_dir.join(name)))
+}
+
+fn backup_corrupt_file(source: &Path, backups_dir: &Path, stamp: &str) -> std::io::Result<PathBuf> {
+    let name = source
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("file");
+    let dest = backups_dir.join(format!("{name}.corrupt-{stamp}.bak"));
+    let bytes = std::fs::read(source)?;
+    atomic_write_private(&dest, &bytes)?;
+    Ok(dest)
+}
+
+/// Backs up corrupted database files (`kiro-desk.db`, `-wal`, `-shm`) and malformed JSON
+/// settings to `<data_dir>/backups/<name>.corrupt-<timestamp>.bak` (`0600`), then removes
+/// the originals so a clean database can be created.
+pub fn backup_and_reset_data_dir(data_dir: &Path) -> DbResult<Vec<PathBuf>> {
+    let db_file = data_dir.join("kiro-desk.db");
+    let db_corrupt = !sqlite_database_is_healthy(&db_file);
+    let settings_corrupt: Vec<PathBuf> = RECOVERY_SETTINGS_FILES
+        .iter()
+        .map(|name| data_dir.join(name))
+        .filter(|path| json_file_is_malformed(path))
+        .collect();
+    if !db_corrupt && settings_corrupt.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let backups_dir = data_dir.join("backups");
+    std::fs::create_dir_all(&backups_dir)?;
+    let _ = restrict_mode(&backups_dir, 0o700);
+    let stamp = Utc::now().format("%Y%m%dT%H%M%S%3fZ").to_string();
+
+    let mut backups = Vec::new();
+    let mut originals = Vec::new();
+    if db_corrupt {
+        for candidate in [
+            db_file.clone(),
+            PathBuf::from(format!("{}-wal", db_file.display())),
+            PathBuf::from(format!("{}-shm", db_file.display())),
+        ] {
+            if candidate.is_file() {
+                backups.push(backup_corrupt_file(&candidate, &backups_dir, &stamp)?);
+                originals.push(candidate);
+            }
+        }
+    }
+    for path in settings_corrupt {
+        if path.is_file() {
+            backups.push(backup_corrupt_file(&path, &backups_dir, &stamp)?);
+            originals.push(path);
+        }
+    }
+    for original in originals {
+        if let Err(err) = std::fs::remove_file(&original)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(err.into());
+        }
+    }
+    Ok(backups)
+}
+
 /// Turns raw user input into safe quoted FTS5 prefix tokens, matching
 /// `server/src/session/transcriptSearch.ts`.
 pub fn sanitize_fts_query(raw: &str) -> String {
@@ -1849,5 +1948,76 @@ mod tests {
         assert!(db.get_chat("c1").unwrap().is_none());
         assert!(db.attachments_by_chat("c1").unwrap().is_empty());
         assert!(db.turn_endings_by_chat("c1").unwrap().is_empty());
+    }
+
+    #[test]
+    fn open_with_integrity_check_backs_up_corrupt_database_and_settings() {
+        let dir = tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let db_file = data_dir.join("kiro-desk.db");
+        let wal_file = data_dir.join("kiro-desk.db-wal");
+        let shm_file = data_dir.join("kiro-desk.db-shm");
+        std::fs::write(&db_file, b"definitely not a sqlite database").unwrap();
+        std::fs::write(&wal_file, b"corrupt wal").unwrap();
+        std::fs::write(&shm_file, b"corrupt shm").unwrap();
+        let settings_file = data_dir.join("desktop-settings.json");
+        std::fs::write(&settings_file, "{broken json").unwrap();
+        let window_state = data_dir.join("window-state.json");
+        std::fs::write(&window_state, "not-json").unwrap();
+
+        assert!(needs_recovery(&data_dir));
+        let db = Database::open_with_integrity_check(&data_dir).unwrap();
+        assert!(db.get_chat("any").unwrap().is_none());
+        assert!(!needs_recovery(&data_dir));
+        assert!(!settings_file.exists());
+        assert!(!window_state.exists());
+
+        let backups_dir = data_dir.join("backups");
+        let backup_names: Vec<String> = std::fs::read_dir(&backups_dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        for prefix in [
+            "kiro-desk.db.corrupt-",
+            "kiro-desk.db-wal.corrupt-",
+            "kiro-desk.db-shm.corrupt-",
+            "desktop-settings.json.corrupt-",
+            "window-state.json.corrupt-",
+        ] {
+            assert!(
+                backup_names
+                    .iter()
+                    .any(|n| n.starts_with(prefix) && n.ends_with(".bak")),
+                "missing backup with prefix {prefix}: {backup_names:?}"
+            );
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for entry in std::fs::read_dir(&backups_dir).unwrap() {
+                let mode = entry.unwrap().metadata().unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o600);
+            }
+            let db_mode = std::fs::metadata(&db_file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(db_mode, 0o600);
+        }
+    }
+
+    #[test]
+    fn open_with_integrity_check_leaves_healthy_data_untouched() {
+        let dir = tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        {
+            let db = Database::open(&data_dir).unwrap();
+            db.create_chat("keep").unwrap();
+        }
+        std::fs::write(data_dir.join("desktop-settings.json"), "{}").unwrap();
+
+        assert!(!needs_recovery(&data_dir));
+        let db = Database::open_with_integrity_check(&data_dir).unwrap();
+        assert!(db.get_chat("keep").unwrap().is_some());
+        assert!(!data_dir.join("backups").exists());
     }
 }

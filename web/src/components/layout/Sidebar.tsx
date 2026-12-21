@@ -9,6 +9,7 @@ import {
   pathForProjectHome,
 } from '../../util/route.js';
 import { usePreferences } from '../../state/preferences.js';
+import { useStore } from '../../state/store.js';
 import { groupByDate } from '../../util/chatGroups.js';
 import { EXTERNAL_BADGE, externalDeleteWording } from '../../util/continueSession.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -127,6 +128,8 @@ export function Sidebar({
   const onOffice = useMatch(SHARED_OFFICE_PAGE) !== null;
   const onAnalytics = useMatch(ANALYTICS_PAGE) !== null;
   const sharedOffice = usePreferences((s) => s.features.sharedOffice);
+  const desktopUpdate = useStore((s) => s.desktopUpdate);
+  const updateAvailable = Boolean(desktopUpdate?.available);
   const [internalSearchOpen, setInternalSearchOpen] = useState(false);
   const searchOpen = controlledSearchOpen ?? internalSearchOpen;
   const setSearchOpen = onSearchOpenChange ?? setInternalSearchOpen;
@@ -642,6 +645,18 @@ export function Sidebar({
         <button className="snav-item" onClick={() => setSettingsOpen(true)}>
           <span className="sb-icon">
             <GearIcon size={16} />
+            {updateAvailable && (
+              <span
+                className="settings-update-dot"
+                role="img"
+                aria-label="Update available"
+                title={
+                  desktopUpdate?.latestVersion
+                    ? `Version ${desktopUpdate.latestVersion} is available`
+                    : 'Update available'
+                }
+              />
+            )}
           </span>
           Settings
         </button>
