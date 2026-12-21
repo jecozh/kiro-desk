@@ -50,6 +50,9 @@ Markdown, LaTeX, Mermaid diagrams, syntax-highlighted code, tool-call summaries,
 
 <p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/rendering.gif" alt="Rich rendering and widgets" width="85%"/></p>
 
+### Agent Office
+Turn live agent work into a pixel office. Open **Agent office** from a chat header to watch its main agent and subagents read, search, edit, run commands, and wait for you at their stations, or open **Office** in the sidebar to see every live session at once. Each view has its own switch in **Settings → General → Agent office**.
+
 ### Model, effort, and agent per chat
 Pick them per chat and watch live context usage and credits.
 

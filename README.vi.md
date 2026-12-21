@@ -50,6 +50,9 @@ Markdown, LaTeX, sơ đồ Mermaid, code highlight, tóm tắt tool call, transc
 
 <p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/rendering.gif" alt="Hiển thị phong phú" width="85%"/></p>
 
+### Agent Office
+Biến hoạt động trực tiếp của agent thành một văn phòng pixel. Mở **Agent office** từ header chat để xem agent chính và các subagent đọc, tìm kiếm, sửa file, chạy lệnh và chờ bạn tại từng trạm, hoặc mở **Office** ở sidebar để xem mọi session đang chạy cùng lúc. Mỗi view có công tắc riêng trong **Settings → General → Agent office**.
+
 ### Model, effort và agent cho từng chat
 Chọn riêng cho mỗi chat, theo dõi context usage và credits trực tiếp.
 
