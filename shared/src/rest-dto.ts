@@ -289,6 +289,21 @@ export interface OfficeSnapshotResponse {
   agents: OfficeAgent[];
 }
 
+/** One live session in the shared office (`GET /api/office`, `/ws/office`). */
+export interface OfficeSessionView {
+  chatId: string;
+  title?: string;
+  projectId?: string;
+  running: boolean;
+  waitingFor?: 'choice' | 'permission';
+  agents: OfficeAgent[];
+}
+
+/** Every live session in the shared office, ordered by `chatId`. */
+export interface OfficeSessionsResponse {
+  sessions: OfficeSessionView[];
+}
+
 export interface SetModelRequest {
   modelId: string;
 }

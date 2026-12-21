@@ -20,7 +20,7 @@ use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
 
-use crate::protocol::{KiroDeskEvent, PromptContentBlock};
+use crate::protocol::{KiroDeskEvent, OfficeSessionView, PromptContentBlock};
 use crate::state::AppState;
 use crate::ws::dir_watchers::DirWatchers;
 
@@ -74,6 +74,15 @@ pub enum ServerMessage {
     },
 }
 
+/// Outbound messages on `/ws/office` matching `OfficeServerMessage` in `shared/src/ws-protocol.ts`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum OfficeServerMessage {
+    OfficeSnapshot { sessions: Vec<OfficeSessionView> },
+    Pong,
+    Error { message: String },
+}
+
 fn parse_cursor(cursor: Option<&str>, after: Option<&str>) -> u64 {
     cursor
         .or(after)
@@ -114,6 +123,182 @@ pub async fn ws_chat_handler(
 
     ws.max_message_size(WS_MAX_MESSAGE_BYTES)
         .on_upgrade(move |socket| handle_socket(socket, state, authorized, chat_id, start_cursor))
+}
+
+/// `GET /ws/office`: full shared-office snapshots, pushed whenever a live session changes.
+pub async fn office_ws_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Response {
+    let authorized = !state.auth_enabled() || state.has_valid_session(cookie_header(&headers));
+    ws.max_message_size(WS_MAX_MESSAGE_BYTES)
+        .on_upgrade(move |socket| handle_office_socket(socket, state, authorized))
+}
+
+async fn send_office_msg(
+    sink: &mut futures_util::stream::SplitSink<WebSocket, Message>,
+    msg: &OfficeServerMessage,
+) -> bool {
+    let Ok(json) = serde_json::to_string(msg) else {
+        return false;
+    };
+    sink.send(Message::Text(json.into())).await.is_ok()
+}
+
+async fn close_office_with_error(
+    sink: &mut futures_util::stream::SplitSink<WebSocket, Message>,
+    code: u16,
+    reason: &'static str,
+    error_message: impl Into<String>,
+) {
+    let _ = send_office_msg(
+        sink,
+        &OfficeServerMessage::Error {
+            message: error_message.into(),
+        },
+    )
+    .await;
+    let _ = sink
+        .send(Message::Close(Some(CloseFrame {
+            code,
+            reason: reason.into(),
+        })))
+        .await;
+    let _ = sink.close().await;
+}
+
+async fn handle_office_socket(socket: WebSocket, state: Arc<AppState>, authorized: bool) {
+    let (mut sink, mut stream) = socket.split();
+
+    if !authorized {
+        close_office_with_error(&mut sink, 1008, "Unauthorized", "Unauthorized").await;
+        return;
+    }
+
+    let hub = state.manager.office_hub();
+    let (initial, mut updates) = hub.subscribe_with_snapshot();
+    if !send_office_msg(
+        &mut sink,
+        &OfficeServerMessage::OfficeSnapshot {
+            sessions: initial.sessions,
+        },
+    )
+    .await
+    {
+        return;
+    }
+
+    let mut heartbeat = tokio::time::interval(HEARTBEAT_INTERVAL);
+    heartbeat.tick().await; // consume immediate first tick
+    let mut alive = true;
+
+    loop {
+        tokio::select! {
+            update = updates.recv() => {
+                match update {
+                    Ok(snapshot) => {
+                        if !send_office_msg(
+                            &mut sink,
+                            &OfficeServerMessage::OfficeSnapshot { sessions: snapshot.sessions },
+                        )
+                        .await
+                        {
+                            break;
+                        }
+                    }
+                    Err(RecvError::Lagged(_)) => {
+                        let latest = hub.snapshot();
+                        if !send_office_msg(
+                            &mut sink,
+                            &OfficeServerMessage::OfficeSnapshot { sessions: latest.sessions },
+                        )
+                        .await
+                        {
+                            break;
+                        }
+                    }
+                    Err(RecvError::Closed) => break,
+                }
+            }
+
+            _ = heartbeat.tick() => {
+                if !alive {
+                    let _ = sink.close().await;
+                    break;
+                }
+                alive = false;
+                if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
+                    break;
+                }
+            }
+
+            incoming = stream.next() => {
+                match incoming {
+                    Some(Ok(Message::Text(text))) => {
+                        alive = true;
+                        handle_office_client_text(&text, &mut sink).await;
+                    }
+                    Some(Ok(Message::Binary(bytes))) => {
+                        alive = true;
+                        if let Ok(text) = std::str::from_utf8(&bytes) {
+                            handle_office_client_text(text, &mut sink).await;
+                        } else {
+                            let _ = send_office_msg(
+                                &mut sink,
+                                &OfficeServerMessage::Error {
+                                    message: "Invalid JSON".to_string(),
+                                },
+                            )
+                            .await;
+                        }
+                    }
+                    Some(Ok(Message::Pong(_))) => {
+                        alive = true;
+                    }
+                    Some(Ok(Message::Ping(payload))) => {
+                        alive = true;
+                        if sink.send(Message::Pong(payload)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn handle_office_client_text(
+    raw: &str,
+    sink: &mut futures_util::stream::SplitSink<WebSocket, Message>,
+) {
+    let Ok(val) = serde_json::from_str::<Value>(raw) else {
+        let _ = send_office_msg(
+            sink,
+            &OfficeServerMessage::Error {
+                message: "Invalid JSON".to_string(),
+            },
+        )
+        .await;
+        return;
+    };
+    match val.get("type").and_then(Value::as_str) {
+        Some("ping") => {
+            let _ = send_office_msg(sink, &OfficeServerMessage::Pong).await;
+        }
+        _ => {
+            let _ = send_office_msg(
+                sink,
+                &OfficeServerMessage::Error {
+                    message: "Unknown message type".to_string(),
+                },
+            )
+            .await;
+        }
+    }
 }
 
 async fn send_msg(
@@ -576,5 +761,40 @@ async fn handle_client_text(
                 message: "Unknown message type".to_string(),
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn office_server_messages_match_shared_protocol() {
+        let view = OfficeSessionView {
+            chat_id: "c1".to_string(),
+            title: Some("Chat".to_string()),
+            project_id: None,
+            running: true,
+            waiting_for: None,
+            agents: Vec::new(),
+        };
+        let snapshot = serde_json::to_value(OfficeServerMessage::OfficeSnapshot {
+            sessions: vec![view],
+        })
+        .unwrap();
+        assert_eq!(snapshot["type"], "office_snapshot");
+        assert_eq!(snapshot["sessions"][0]["chatId"], "c1");
+        assert_eq!(snapshot["sessions"][0]["running"], true);
+        assert_eq!(
+            serde_json::to_value(OfficeServerMessage::Pong).unwrap(),
+            serde_json::json!({ "type": "pong" })
+        );
+        assert_eq!(
+            serde_json::to_value(OfficeServerMessage::Error {
+                message: "boom".to_string(),
+            })
+            .unwrap(),
+            serde_json::json!({ "type": "error", "message": "boom" })
+        );
     }
 }

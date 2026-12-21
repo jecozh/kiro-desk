@@ -495,6 +495,28 @@ pub struct OfficeSnapshotResponse {
     pub agents: Vec<OfficeAgent>,
 }
 
+/// One live session in the shared office (`GET /api/office`, `/ws/office`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfficeSessionView {
+    pub chat_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    pub running: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_for: Option<WaitingFor>,
+    pub agents: Vec<OfficeAgent>,
+}
+
+/// The full shared-office snapshot: live sessions sorted by `chatId`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfficeSessionsResponse {
+    pub sessions: Vec<OfficeSessionView>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountUsage {

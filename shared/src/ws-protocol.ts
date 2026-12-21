@@ -16,6 +16,7 @@ import type {
 import type {
   MessageAttachment,
   OfficeAgent,
+  OfficeSessionView,
   PendingPermission,
   SubagentSummary,
   TurnStats,
@@ -299,3 +300,11 @@ export type ServerMessage =
   | ServerAck
   | ServerPong
   | ServerError;
+
+/** Full snapshot of every live session, sent first on `/ws/office` and on each change. */
+export interface ServerOfficeSnapshot {
+  type: 'office_snapshot';
+  sessions: OfficeSessionView[];
+}
+
+export type OfficeServerMessage = ServerOfficeSnapshot | ServerPong | ServerError;

@@ -9,12 +9,12 @@ use kiro_desk_core::config::Config;
 use kiro_desk_core::db::{Database, PermissionMode, TurnEndingKind};
 use kiro_desk_server::acp::KiroSpawnConfig;
 use kiro_desk_server::protocol::{
-    KiroDeskEvent, KiroDeskEventPayload, LastTurnStatus, PromptContentBlock, SessionLiveness,
-    SubagentStatus, WaitingFor,
+    KiroDeskEvent, KiroDeskEventPayload, LastTurnStatus, OfficeSessionsResponse,
+    PromptContentBlock, SessionLiveness, SubagentStatus, WaitingFor,
 };
 use kiro_desk_server::session::{
     ActivityKind, CreateChatOptions, ManagerNotification, OfficeAgent, OfficeAgentStatus,
-    OfficeRole, SessionError, SessionManager, SessionManagerOptions,
+    OfficeHub, OfficeRole, SessionError, SessionManager, SessionManagerOptions,
 };
 use serde_json::Value;
 use tempfile::TempDir;
@@ -1667,4 +1667,178 @@ async fn lru_eviction_never_evicts_active_turn_and_dispose_all_cleans_up() {
 
     h.manager.dispose_all_and_wait().await;
     assert_eq!(h.manager.live_count(), 0);
+}
+
+async fn wait_for_office<F>(
+    hub: &OfficeHub,
+    deadline: Duration,
+    mut pred: F,
+) -> OfficeSessionsResponse
+where
+    F: FnMut(&OfficeSessionsResponse) -> bool,
+{
+    let end = Instant::now() + deadline;
+    loop {
+        let snapshot = hub.snapshot();
+        if pred(&snapshot) {
+            return snapshot;
+        }
+        assert!(
+            Instant::now() < end,
+            "timed out waiting for office snapshot; latest: {snapshot:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+}
+
+#[tokio::test]
+async fn office_hub_tracks_live_session_activity_and_removes_on_process_exit() {
+    let h = TestHarness::new(4, 100, true);
+    let hub = h.manager.office_hub();
+
+    let created = h
+        .manager
+        .create_chat(CreateChatOptions::default())
+        .await
+        .unwrap();
+    let chat_id = created.summary.chat_id.clone();
+
+    let present = wait_for_office(hub, Duration::from_secs(5), |s| {
+        s.sessions.iter().any(|v| v.chat_id == chat_id)
+    })
+    .await;
+    let view = present
+        .sessions
+        .iter()
+        .find(|v| v.chat_id == chat_id)
+        .unwrap();
+    assert!(!view.running);
+    assert!(view.title.as_deref().is_some_and(|t| !t.is_empty()));
+    assert!(view.waiting_for.is_none());
+    assert_eq!(view.agents.len(), 1);
+    assert_eq!(view.agents[0].id, "main");
+    assert_eq!(view.agents[0].role, OfficeRole::Main);
+
+    let (_initial, mut rx) = hub.subscribe_with_snapshot();
+    h.manager
+        .run_prompt(&chat_id, text_prompt("run_subagent"), None, false)
+        .await
+        .unwrap();
+
+    let mut saw_running = false;
+    let mut saw_subagent = false;
+    let end = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let remaining = end.saturating_duration_since(tokio::time::Instant::now());
+        assert!(!remaining.is_zero(), "timed out waiting for office updates");
+        let snapshot = match tokio::time::timeout(remaining, rx.recv()).await {
+            Ok(Ok(snapshot)) => snapshot,
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => hub.snapshot(),
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) => {
+                panic!("office hub channel closed")
+            }
+            Err(_) => panic!("timed out waiting for office update"),
+        };
+        let serialized = serde_json::to_string(&snapshot).unwrap();
+        assert!(
+            !serialized.contains("SECRET_SUBAGENT_TEXT"),
+            "office snapshot leaked subagent content"
+        );
+        let Some(view) = snapshot.sessions.iter().find(|v| v.chat_id == chat_id) else {
+            continue;
+        };
+        saw_running |= view.running;
+        saw_subagent |= view.agents.iter().any(|a| a.role == OfficeRole::Subagent);
+        if saw_running
+            && saw_subagent
+            && !view.running
+            && view
+                .agents
+                .iter()
+                .all(|a| a.status == OfficeAgentStatus::Completed)
+        {
+            break;
+        }
+    }
+    assert!(saw_running, "expected a running office snapshot");
+    assert!(saw_subagent, "expected a subagent in the office snapshot");
+
+    h.manager.dispose_all_and_wait().await;
+    wait_for_office(hub, Duration::from_secs(5), |s| {
+        s.sessions.iter().all(|v| v.chat_id != chat_id)
+    })
+    .await;
+    assert!(hub.snapshot().sessions.is_empty());
+}
+
+#[tokio::test]
+async fn office_hub_excludes_ephemeral_chats_and_removes_on_idle_stop_and_delete() {
+    let h = TestHarness::new(4, 100, true);
+    let hub = h.manager.office_hub();
+
+    // Ephemeral chats (and their activity) never enter the shared office.
+    let ephemeral = h
+        .manager
+        .create_chat(CreateChatOptions {
+            ephemeral: true,
+            ..CreateChatOptions::default()
+        })
+        .await
+        .unwrap();
+    let ephemeral_id = ephemeral.summary.chat_id.clone();
+    assert!(
+        hub.snapshot().sessions.is_empty(),
+        "ephemeral chat must not enter the hub"
+    );
+
+    let store = h.manager.get_store(&ephemeral_id).unwrap();
+    let mut ev_rx = store.subscribe();
+    h.manager
+        .run_prompt(&ephemeral_id, text_prompt("burst_events"), None, false)
+        .await
+        .unwrap();
+    wait_for_event(&mut ev_rx, Duration::from_secs(5), |e| {
+        matches!(e.payload, KiroDeskEventPayload::TurnEnded { .. })
+    })
+    .await;
+    assert!(
+        hub.snapshot().sessions.is_empty(),
+        "ephemeral chat updates must not enter the hub"
+    );
+
+    // A live chat is in the hub and leaves it when its idle process is stopped.
+    let chat = h
+        .manager
+        .create_chat(CreateChatOptions::default())
+        .await
+        .unwrap();
+    let chat_id = chat.summary.chat_id.clone();
+    wait_for_office(hub, Duration::from_secs(5), |s| {
+        s.sessions.iter().any(|v| v.chat_id == chat_id)
+    })
+    .await;
+
+    h.manager.stop_idle_processes(i64::MAX / 2);
+    wait_for_office(hub, Duration::from_secs(5), |s| {
+        s.sessions.iter().all(|v| v.chat_id != chat_id)
+    })
+    .await;
+
+    // Deleting a live chat also removes it from the hub.
+    let chat2 = h
+        .manager
+        .create_chat(CreateChatOptions::default())
+        .await
+        .unwrap();
+    let chat2_id = chat2.summary.chat_id.clone();
+    wait_for_office(hub, Duration::from_secs(5), |s| {
+        s.sessions.iter().any(|v| v.chat_id == chat2_id)
+    })
+    .await;
+    h.manager.delete_chat(&chat2_id).await.unwrap();
+    wait_for_office(hub, Duration::from_secs(5), |s| {
+        s.sessions.iter().all(|v| v.chat_id != chat2_id)
+    })
+    .await;
+    assert!(hub.snapshot().sessions.is_empty());
 }
