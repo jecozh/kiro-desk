@@ -14,20 +14,27 @@ import {
 // Controls for the two display preferences in state/preferences.ts. They only read and write
 // that store, so none of them waits on the server.
 
+interface ThemeToggleProps {
+  /** Icon-only rail button: no visible label, named by aria-label and title. */
+  iconOnly?: boolean;
+}
+
 /** Sidebar item: flips between an explicit light and dark theme from what is showing now. */
-export function ThemeToggleButton() {
+export function ThemeToggleButton({ iconOnly = false }: ThemeToggleProps = {}) {
   const resolved = usePreferences((s) => s.resolved);
   const setTheme = usePreferences((s) => s.setTheme);
   const next = resolved === 'dark' ? 'light' : 'dark';
+  const label = next === 'light' ? 'Light mode' : 'Dark mode';
   return (
     <button
       type="button"
-      className="snav-item theme-toggle"
+      className={`snav-item theme-toggle${iconOnly ? ' rail-item' : ''}`}
       onClick={() => setTheme(next)}
       title={`Switch to ${next} theme`}
+      aria-label={iconOnly ? label : undefined}
     >
       <span className="sb-icon">{next === 'light' ? <SunIcon size={16} /> : <MoonIcon size={16} />}</span>
-      {next === 'light' ? 'Light mode' : 'Dark mode'}
+      {!iconOnly && label}
     </button>
   );
 }

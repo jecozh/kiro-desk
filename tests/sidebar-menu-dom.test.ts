@@ -130,20 +130,82 @@ describe('sidebar sections (rendered in a DOM)', () => {
   const rowsIn = (name: string) =>
     [...host.querySelectorAll(`.sidebar-section[aria-label="${name}"] .srow-title`)].map((t) => t.textContent);
 
-  it('scrolls the nav and the chats together, between a fixed header and a fixed footer', () => {
+  it('splits into a fixed icon rail and a list column, with labelled icon-only rail items', () => {
     const aside = host.querySelector('aside.sidebar')!;
     assert.deepEqual(
       [...aside.children].map((el) => el.className),
-      ['sidebar-head', 'sidebar-scroll fade-scroll', 'sidebar-foot'],
+      ['sidebar-rail', 'sidebar-col'],
+    );
+    const itemLabels = (scope: string) =>
+      [...host.querySelectorAll(`${scope} .snav-item`)].map((el) => el.getAttribute('aria-label'));
+    assert.deepEqual(itemLabels('nav.sidebar-nav'), [
+      'Chats',
+      'Search',
+      'Activity',
+      'Analytics',
+      'Office',
+      'External sessions',
+    ]);
+    const theme = host.querySelector('.sidebar-foot .theme-toggle') as HTMLElement;
+    assert.deepEqual(itemLabels('.sidebar-foot'), ['Settings', theme.getAttribute('aria-label')]);
+    assert.match(theme.getAttribute('aria-label') ?? '', /^(Light|Dark) mode$/);
+    for (const item of host.querySelectorAll('.sidebar-rail .snav-item')) {
+      assert.ok(item.getAttribute('aria-label'), 'every rail item is always named');
+      assert.ok(item.getAttribute('title'), 'and carries a hover tooltip');
+      assert.equal(item.textContent?.trim(), '', 'the rail never shows a text label');
+    }
+    assert.deepEqual(
+      [...host.querySelectorAll('.sidebar-nav button')].map((b) => b.getAttribute('aria-label')),
+      ['Search'],
     );
     assert.deepEqual(
-      [...host.querySelectorAll('.sidebar-nav button')].map((b) => b.textContent?.trim()),
-      ['New', 'Search'],
+      [...host.querySelectorAll('.sidebar-new')].map((b) => b.textContent?.trim()),
+      ['New chat'],
     );
-    assert.deepEqual(
-      [...host.querySelectorAll('.sidebar-foot button')].map((b) => b.textContent?.trim()),
-      ['Settings', 'Light mode'],
+  });
+
+  it('keeps the rail first in tab order, then New chat, then the list', () => {
+    const rail = host.querySelector('.sidebar-rail')!;
+    const items = [...host.querySelectorAll('aside.sidebar a[href], aside.sidebar button')] as HTMLElement[];
+    const newChat = host.querySelector('.sidebar-new')!;
+    const at = items.indexOf(newChat as HTMLElement);
+    assert.ok(at > 0, 'New chat is in the tab order');
+    assert.ok(items.slice(0, at).every((el) => rail.contains(el)), 'every earlier stop is in the rail');
+    assert.ok(
+      items.slice(at + 1).some((el) => el.closest('.srow') !== null),
+      'the session rows follow it',
     );
+  });
+
+  it('marks the active route in the rail', () => {
+    const props = {
+      sessions,
+      activeId: 's2',
+      loadingId: null,
+      onOpen: () => {},
+      onPrefetch: () => {},
+      onNew: () => {},
+      onDelete: () => {},
+      onRename: () => {},
+      onPin: () => {},
+      onLock: () => {},
+    };
+    act(() => {
+      root.unmount();
+      root = createRoot(host);
+      root.render(
+        createElement(
+          MemoryRouter,
+          { initialEntries: ['/chats'] },
+          createElement(Sidebar, props),
+        ),
+      );
+    });
+    const chats = host.querySelector('nav.sidebar-nav a[aria-label="Chats"]') as HTMLAnchorElement;
+    assert.ok(chats.classList.contains('is-active'));
+    assert.equal(chats.getAttribute('aria-current'), 'page');
+    const activity = host.querySelector('nav.sidebar-nav a[aria-label="Activity"]') as HTMLAnchorElement;
+    assert.ok(!activity.classList.contains('is-active'));
   });
 
   it('draws a line under the header only while the list is scrolled down', () => {
@@ -202,13 +264,24 @@ describe('sidebar sections (rendered in a DOM)', () => {
     assert.deepEqual(rowsIn('Chats'), ['second']);
   });
 
-  it('groups the unpinned chats by date, and remembers the choice', () => {
-    click(buttonNamed('Group chats by date'));
+  it('groups the unpinned chats by date from the list menu, and remembers the choice', () => {
+    const openMenu = () => click(host.querySelector('button[aria-label="Projects options"]')!);
+    const groupItem = () =>
+      [...w.document.body.querySelectorAll('.menu-list-floating .menu-item')].find(
+        (b: Element) => b.textContent?.trim() === 'Group chats by date',
+      ) as HTMLElement;
+    openMenu();
+    const toggle = groupItem();
+    assert.equal(toggle.getAttribute('role'), 'menuitemcheckbox');
+    assert.equal(toggle.getAttribute('aria-checked'), 'false');
+    click(toggle);
     assert.deepEqual(sectionNames(), ['Pinned', 'Today']);
     assert.deepEqual(rowsIn('Today'), ['second']);
     assert.equal(w.localStorage.getItem('kiro-desk.groupChatsByDate'), '1');
-    assert.ok(host.querySelector('.sidebar-section[aria-label="Today"] [aria-label="Group chats by date"]'));
-    click(buttonNamed('Group chats by date'));
+    openMenu();
+    const on = groupItem();
+    assert.equal(on.getAttribute('aria-checked'), 'true');
+    click(on);
     assert.deepEqual(sectionNames(), ['Pinned', 'Chats']);
   });
 
@@ -234,7 +307,7 @@ describe('sidebar sections (rendered in a DOM)', () => {
   });
 
   it('wires each control', () => {
-    click(buttonNamed('New'));
+    click(buttonNamed('New chat'));
     assert.deepEqual(calls, ['new']);
     click(buttonNamed('Search'));
     assert.ok(w.document.querySelector('.search-modal'), 'search opens');
@@ -281,7 +354,9 @@ describe('the settings dialog (rendered in a DOM)', () => {
     });
     try {
       await act(async () => {
-        [...host.querySelectorAll('.sidebar-foot button')].find((b) => b.textContent?.trim() === 'Settings')!.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+        [...host.querySelectorAll('.sidebar-foot button')]
+          .find((b) => b.getAttribute('aria-label') === 'Settings')!
+          .dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
       });
       const dialog = () => w.document.querySelector('.settings-modal') as HTMLElement;
       assert.deepEqual([...dialog().querySelectorAll('[role="tab"]')].map((t) => t.textContent), ['General', 'Tools', 'Account', 'About']);

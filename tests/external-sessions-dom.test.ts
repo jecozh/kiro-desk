@@ -725,11 +725,14 @@ describe('the sidebar link', () => {
     root = createRoot(host);
     act(() => root.render(createElement(MemoryRouter, { initialEntries: [path] }, createElement(Sidebar, props(over)))));
   };
-  const link = () => host.querySelector('nav.sidebar-nav a.snav-item') as HTMLAnchorElement;
+  const link = () =>
+    host.querySelector('nav.sidebar-nav a.snav-item[aria-label="External sessions"]') as HTMLAnchorElement;
 
-  it('is in the nav, named, pointing at /external', () => {
+  it('is in the rail nav, named, pointing at /external', () => {
     at('/c/abc');
-    assert.equal(link().textContent, 'External sessions');
+    assert.equal(link().getAttribute('aria-label'), 'External sessions');
+    assert.equal(link().getAttribute('title'), 'External sessions');
+    assert.equal(link().textContent, '', 'the rail item is icon-only');
     assert.equal(link().getAttribute('href'), '/external');
     assert.ok(link().querySelector('svg'), 'an SVG icon');
     assert.ok(!link().classList.contains('is-active'));
@@ -755,9 +758,17 @@ describe('the sidebar link', () => {
     assert.equal(n, 1);
   });
 
-  it('leaves the buttons of the nav as they were', () => {
+  it('leaves the buttons of the rail nav as they were', () => {
     at('/');
-    assert.deepEqual([...host.querySelectorAll('nav.sidebar-nav button')].map((b) => b.textContent?.trim()), ['New', 'Search']);
+    assert.deepEqual(
+      [...host.querySelectorAll('nav.sidebar-nav button')].map((b) => b.getAttribute('aria-label')),
+      ['Search'],
+    );
+    assert.deepEqual(
+      [...host.querySelectorAll('.sidebar-new')].map((b) => b.textContent?.trim()),
+      ['New chat'],
+      'New chat heads the list column instead of the rail',
+    );
   });
 });
 

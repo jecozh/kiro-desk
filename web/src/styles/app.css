@@ -146,11 +146,26 @@ html[data-desktop='mac'] .desktop-titlebar {
   width: var(--sidebar-w, 260px);
   flex-shrink: 0;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   background: var(--n0);
   overflow: hidden;
   /* visibility must stay last: a step function, it must flip only at the end of close. */
   transition: width 0.15s ease, opacity 0.15s ease, visibility 0.15s;
+}
+.sidebar-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 0 0 48px;
+  width: 48px;
+  min-height: 0;
+}
+.sidebar-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .chatpane {
@@ -239,6 +254,10 @@ html.is-resizing .pane-resizer:hover::after {
     width: min(86vw, 320px);
     box-shadow: 0 0 40px var(--scrim);
     transition: transform 0.15s ease, visibility 0.15s;
+  }
+  /* The drawer is the list column alone; the desktop icon rail is not part of it. */
+  .sidebar-rail {
+    display: none;
   }
   .layout:not(.nav-open) .sidebar {
     width: min(86vw, 320px);
@@ -343,9 +362,11 @@ html.is-resizing .pane-resizer:hover::after {
 .sidebar-nav {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 2px;
   flex-shrink: 0;
-  padding: 4px 8px 8px;
+  width: 100%;
+  padding: 8px 0 4px;
 }
 .snav-item {
   display: flex;
@@ -372,14 +393,38 @@ html.is-resizing .pane-resizer:hover::after {
 .snav-item.is-active .sb-icon {
   color: var(--n5);
 }
-/* Settings and the theme switch, pinned under the list. Safe-area padding keeps them clear
+/* Icon-only rail item: a fixed 36px square inside the 48px rail, never grows a label. */
+.snav-item.rail-item {
+  position: relative;
+  flex: none;
+  width: 36px;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+}
+/* A solid bar at the rail edge marks the route; absolute, so it takes no width or height. */
+.snav-item.rail-item.is-active::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -6px;
+  translate: 0 -50%;
+  width: 3px;
+  height: 18px;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  background: var(--frost);
+}
+/* Settings and the theme switch, pinned under the rail. Safe-area padding keeps them clear
    of the iOS home indicator when the sidebar is the mobile drawer. */
 .sidebar-foot {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 2px;
   flex-shrink: 0;
-  padding: 8px 8px calc(8px + var(--safe-bottom));
+  width: 100%;
+  margin-top: auto;
+  padding: 8px 0 calc(8px + var(--safe-bottom));
 }
 .sidebar-foot .sb-icon {
   position: relative;
@@ -405,6 +450,24 @@ html.is-resizing .pane-resizer:hover::after {
   padding-bottom: 16px;
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
+}
+/* The one New chat button at the head of the list column, above the chat sections. */
+.sidebar-new {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 16px);
+  height: 36px;
+  margin: 4px 8px 8px;
+  padding: 0 8px;
+  border-radius: var(--r-md);
+  font-size: 14px;
+  color: var(--n5);
+  text-align: left;
+  transition: background 0.12s;
+}
+.sidebar-new:hover {
+  background: var(--row-hover);
 }
 /* The thumb of a .fade-scroll list fades out once the list has been still for a second;
    the track keeps its width, so nothing moves. useFadingScrollbar sets is-scrolling. A
@@ -482,9 +545,6 @@ html.is-resizing .pane-resizer:hover::after {
 .sidebar-section-head .sidebar-section-btn:hover {
   background: var(--row-hover);
   color: var(--n5);
-}
-.sidebar-group-btn.is-on {
-  color: var(--frost);
 }
 .sidebar-list {
   padding: 0 8px;
@@ -6284,21 +6344,6 @@ a.btn-sm {
   }
 }
 
-/* The sidebar's link to the chats page, under the list. */
-.sidebar-viewall {
-  display: block;
-  margin: 2px 8px 10px;
-  padding: 6px 8px;
-  border-radius: var(--r-sm);
-  font-size: 13px;
-  color: var(--n4);
-  text-decoration: none;
-}
-.sidebar-viewall:hover {
-  background: var(--row-hover);
-  color: var(--n5);
-}
-
 /* The chats page: every chat, with search, an age filter and bulk delete. The page itself
    scrolls, so the scrollbar is at the window's edge, and the header sticks to the top. */
 .chats-page {
@@ -6962,10 +7007,6 @@ a.btn-secondary {
    No-layout-shift rules: header buttons reserve their space and only fade (opacity), the chip
    has a fixed height and an ellipsised label, the draft row is one fixed height whichever
    project is chosen, and the fold chevron only rotates. */
-.sidebar-section-btn + .sidebar-section-btn {
-  margin-left: 0;
-}
-/* The Projects title row, which is not a list of chats and so is not a .sidebar-section. */
 .sidebar-section + .sidebar-projects,
 .sidebar-projects + .sidebar-section {
   margin-top: 8px;
@@ -7004,7 +7045,7 @@ a.btn-secondary {
 .sproj-head.is-menu-open {
   background: var(--row-hover);
 }
-/* The right padding is always there, so the + and ⋮ fading in take no room from the name. */
+/* The right padding is always there, so the ⋮ fading in takes no room from the name. */
 .sproj-toggle {
   flex: 1;
   min-width: 0;
@@ -7012,7 +7053,7 @@ a.btn-secondary {
   align-items: center;
   gap: 8px;
   height: 36px;
-  padding: 0 64px 0 8px;
+  padding: 0 36px 0 8px;
   border-radius: var(--r-md);
   color: var(--n5);
   text-align: left;

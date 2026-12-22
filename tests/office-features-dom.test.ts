@@ -245,22 +245,23 @@ describe('sidebar entry point', () => {
     });
   };
   const officeLink = () =>
-    [...host.querySelectorAll('nav.sidebar-nav a.snav-item')].find(
-      (a) => a.textContent?.trim() === 'Office',
-    ) as HTMLAnchorElement | undefined;
+    host.querySelector('nav.sidebar-nav a.snav-item[aria-label="Office"]') as HTMLAnchorElement | null;
 
-  it('shows the Office link after Activity and before Analytics', () => {
+  it('shows the Office link after Analytics and before External sessions', () => {
     sidebar('/c/abc');
     const link = officeLink();
-    assert.ok(link, 'Office link is in the nav');
+    assert.ok(link, 'Office link is in the rail nav');
+    assert.equal(link.getAttribute('aria-label'), 'Office');
+    assert.equal(link.getAttribute('title'), 'Office');
+    assert.equal(link.textContent, '', 'the rail item is icon-only');
     assert.equal(link.getAttribute('href'), '/office');
     assert.ok(link.querySelector('svg'), 'an SVG icon');
     assert.ok(!link.classList.contains('is-active'));
     assert.equal(link.getAttribute('aria-current'), null);
     const labels = [...host.querySelectorAll('nav.sidebar-nav a.snav-item')].map((a) =>
-      a.textContent?.trim(),
+      a.getAttribute('aria-label'),
     );
-    assert.deepEqual(labels, ['External sessions', 'Activity', 'Office', 'Analytics']);
+    assert.deepEqual(labels, ['Chats', 'Activity', 'Analytics', 'Office', 'External sessions']);
   });
 
   it('is marked active on /office and not elsewhere', () => {
@@ -280,7 +281,7 @@ describe('sidebar entry point', () => {
     assert.equal(closed, 1);
 
     act(() => setFeatures(true, false));
-    assert.equal(officeLink(), undefined);
+    assert.equal(officeLink(), null);
     act(() => setFeatures(true, true));
     assert.ok(officeLink(), 'comes back when re-enabled');
   });
@@ -289,7 +290,7 @@ describe('sidebar entry point', () => {
     sidebar('/');
     assert.ok(officeLink());
     act(() => prefs.usePreferences.getState().setFeature('sharedOffice', false));
-    assert.equal(officeLink(), undefined);
+    assert.equal(officeLink(), null);
     act(() => prefs.usePreferences.getState().setFeature('sharedOffice', true));
     assert.ok(officeLink());
   });

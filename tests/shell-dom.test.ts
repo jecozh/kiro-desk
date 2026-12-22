@@ -91,27 +91,29 @@ afterEach(() => {
 });
 
 describe('sidebar footer', () => {
-  it('holds Settings and the theme item, outside the nav and outside the scrolling list', () => {
+  it('holds Settings and the theme item in the rail foot, outside the nav and outside the scrolling list', () => {
     sidebar([chat('a', 'First'), chat('b', 'Second')]);
     const foot = host.querySelector('.sidebar-foot')!;
-    assert.ok(foot, 'the footer renders');
+    assert.ok(foot, 'the rail footer renders');
+    assert.ok(host.querySelector('.sidebar-rail')!.contains(foot), 'the footer is part of the rail');
     assert.equal(foot.closest('.sidebar-scroll'), null, 'the footer is not inside the scrolling list');
     assert.equal(host.querySelector('.sidebar-scroll')!.contains(foot), false);
     assert.deepEqual(
-      [...foot.querySelectorAll('button')].map((b) => b.textContent?.trim()),
-      ['Settings', foot.querySelector('.theme-toggle')!.textContent?.trim()],
+      [...foot.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')),
+      ['Settings', foot.querySelector('.theme-toggle')!.getAttribute('aria-label')],
     );
-    assert.match(foot.querySelector('.theme-toggle')!.textContent!, /^(Light|Dark) mode$/);
+    assert.match(foot.querySelector('.theme-toggle')!.getAttribute('aria-label')!, /^(Light|Dark) mode$/);
+    assert.equal(foot.querySelector('.theme-toggle')!.textContent?.trim(), '', 'the rail theme toggle is icon-only');
 
     const nav = host.querySelector('nav.sidebar-nav')!;
     assert.equal(nav.querySelector('.theme-toggle'), null, 'the theme item left the nav');
     assert.ok(
-      ![...nav.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Settings'),
+      ![...nav.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === 'Settings'),
       'Settings left the nav',
     );
     assert.deepEqual(
-      [...nav.querySelectorAll('button')].map((b) => b.textContent?.trim()),
-      ['New', 'Search'],
+      [...nav.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')),
+      ['Search'],
     );
     assert.equal(host.querySelectorAll('.theme-toggle').length, 1, 'the theme item appears exactly once');
   });
@@ -130,7 +132,7 @@ describe('sidebar footer', () => {
       sidebar();
       assert.equal(w.document.querySelector('.settings-modal'), null);
       const settings = [...host.querySelectorAll('.sidebar-foot button')].find(
-        (b) => b.textContent?.trim() === 'Settings',
+        (b) => b.getAttribute('aria-label') === 'Settings',
       )!;
       await act(async () => {
         settings.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
@@ -146,8 +148,10 @@ describe('sidebar footer', () => {
     const aside = host.querySelector('aside.sidebar')!;
     const scroll = host.querySelector('.sidebar-scroll')!;
     assert.equal(aside.querySelector('.sidebar-head .brand-logo') !== null, true);
+    assert.ok(aside.querySelector('.sidebar-rail'), 'the rail sits beside the list column');
+    assert.equal(scroll.contains(aside.querySelector('.sidebar-rail')), false, 'the rail does not scroll');
+    assert.ok(scroll.querySelector('button.sidebar-new'), 'New chat heads the list column');
     assert.ok(scroll.querySelector('.srow'), 'chats scroll');
-    assert.ok(scroll.querySelector('nav.sidebar-nav'), 'with the nav above them');
   });
 });
 
