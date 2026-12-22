@@ -13,17 +13,20 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Kiro Desk</title>
     <script>
-      // Sets data-theme and data-width before first paint. Mirrors applyPreferences in
+      // Sets data-theme, data-width and data-font before first paint. Mirrors applyPreferences in
       // src/state/preferences.ts; tests/preferences.test.ts runs both and compares.
       (function () {
         try {
           var t = 'system';
           var w = 'standard';
+          var f = 'system';
           try {
             var a = localStorage.getItem('kiro-desk.theme');
             var b = localStorage.getItem('kiro-desk.chatWidth');
+            var c = localStorage.getItem('kiro-desk.font');
             if (a === 'light' || a === 'dark' || a === 'system') t = a;
             if (b === 'wide' || b === 'standard') w = b;
+            if (c === 'system' || c === 'rounded' || c === 'serif' || c === 'mono') f = c;
           } catch (e) {}
           var dark = true;
           if (typeof matchMedia === 'function') dark = matchMedia('(prefers-color-scheme: dark)').matches;
@@ -31,6 +34,7 @@
           var d = document.documentElement;
           d.setAttribute('data-theme', r);
           d.setAttribute('data-width', w);
+          d.setAttribute('data-font', f);
           var m = document.querySelector('meta[name="theme-color"]');
           if (m) m.setAttribute('content', r === 'dark' ? '#212121' : '#ffffff');
         } catch (e) {}

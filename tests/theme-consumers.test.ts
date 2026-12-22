@@ -155,6 +155,26 @@ describe('mermaidConfigFor', () => {
       assert.equal(v.primaryBorderColor, t['--frost']);
     });
   }
+
+  it('takes its font from the --font-body token, with the system stack as fallback', () => {
+    const g = globalThis as Any;
+    const hadDoc = 'document' in g;
+    const prevDoc = g.document;
+    const prevGet = g.getComputedStyle;
+    try {
+      g.document = { documentElement: {} };
+      g.getComputedStyle = () => ({
+        getPropertyValue: (name: string) => (name === '--font-body' ? ' ui-serif, Georgia, serif ' : ''),
+      });
+      assert.equal(mermaidConfigFor('dark').themeVariables.fontFamily, 'ui-serif, Georgia, serif');
+      g.getComputedStyle = () => ({ getPropertyValue: () => '' });
+      assert.match(mermaidConfigFor('dark').themeVariables.fontFamily as string, /-apple-system/);
+    } finally {
+      g.getComputedStyle = prevGet;
+      if (hadDoc) g.document = prevDoc;
+      else delete g.document;
+    }
+  });
 });
 
 describe('no leftover Dracula palette', () => {

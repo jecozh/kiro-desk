@@ -153,6 +153,22 @@
   --chat-max: 1120px;
 }
 
+/* Font preference: local stacks only, no web fonts. The default stays the macOS system stack. */
+:root[data-font='rounded'] {
+  --font-display: ui-rounded, -apple-system, BlinkMacSystemFont, 'SF Pro Rounded', 'Segoe UI', system-ui, sans-serif;
+  --font-body: ui-rounded, -apple-system, BlinkMacSystemFont, 'SF Pro Rounded', 'Segoe UI', system-ui, sans-serif;
+}
+
+:root[data-font='serif'] {
+  --font-display: ui-serif, 'New York', Georgia, 'Times New Roman', serif;
+  --font-body: ui-serif, 'New York', Georgia, 'Times New Roman', serif;
+}
+
+:root[data-font='mono'] {
+  --font-display: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font-body: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
