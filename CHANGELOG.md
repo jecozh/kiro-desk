@@ -5,6 +5,11 @@ All notable changes to Kiro Desk will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.2] - 2026-12-22
+
+### Fixed
+- **Flaky DOM tests**: throwaway session controllers no longer leave chat-list refresh timers behind to fire into the next test, and the directory picker tests wait out the listing debounce before asserting.
+
 ## [1.4.1] - 2026-12-22
 
 ### Added
