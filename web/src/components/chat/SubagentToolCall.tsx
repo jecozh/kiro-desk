@@ -305,6 +305,7 @@ function SubagentTranscript({
                 chatId={chatId}
                 onOpenFile={openFilePreview}
                 readOnly
+                showTurnHeaders={false}
               />
             </div>
           </Collapse>

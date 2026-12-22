@@ -1609,6 +1609,42 @@ html.is-resizing .pane-resizer:hover::after {
 .transcript > .msg-user:not(:first-child) {
   margin-top: 8px;
 }
+/* A fixed-height mono slot above every turn, so a timestamp or model that arrives
+   later cannot change height or reflow what follows. */
+.turn-header {
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  margin: 8px 0 -8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--n2);
+  overflow: hidden;
+}
+.transcript > .turn-header:first-child {
+  margin-top: 0;
+}
+.transcript > .msg-user-wrap + .turn-header,
+.transcript > .msg-user + .turn-header {
+  margin-top: 0;
+}
+.transcript > .turn-header + .msg-user-wrap,
+.transcript > .turn-header + .msg-user {
+  margin-top: 0;
+}
+.turn-header-label {
+  display: block;
+  height: 17px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+  color: var(--n4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .transcript-empty {
   margin: auto;
   text-align: center;
@@ -1634,12 +1670,12 @@ html.is-resizing .pane-resizer:hover::after {
   line-height: 1.65;
 }
 .msg-user {
-  align-self: flex-end;
+  align-self: flex-start;
   max-width: 80%;
   background: var(--n1);
-  border: 1px solid transparent;
-  border-radius: var(--r-bubble);
-  padding: 10px 16px;
+  border: 1px solid var(--n2);
+  border-radius: var(--r-sm);
+  padding: 8px 12px;
   color: var(--n5);
 }
 .msg-user-text {
@@ -1651,11 +1687,11 @@ html.is-resizing .pane-resizer:hover::after {
    it (see the hover: none block). */
 .msg-user-wrap {
   position: relative;
-  align-self: flex-end;
+  align-self: flex-start;
   max-width: 80%;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 2px;
 }
 .msg-user-wrap > .msg {
@@ -1670,13 +1706,13 @@ html.is-resizing .pane-resizer:hover::after {
 }
 .msg-user-actions {
   position: absolute;
-  right: 100%;
+  left: 100%;
   bottom: 4px;
   display: flex;
   gap: 2px;
   height: 24px;
   /* The padding keeps the pointer inside the wrap while it crosses to the buttons. */
-  padding-right: 6px;
+  padding-left: 6px;
   opacity: 0;
   transition: opacity 0.12s;
 }
@@ -1690,7 +1726,7 @@ html.is-resizing .pane-resizer:hover::after {
   }
   .msg-user-actions {
     position: static;
-    padding-right: 0;
+    padding-left: 0;
     opacity: 1;
   }
 }
@@ -1887,7 +1923,19 @@ html.is-resizing .pane-resizer:hover::after {
   white-space: pre-wrap;
 }
 
-/* Compaction divider - marks where kiro condensed the history into a summary. */
+/* Machine metadata: timestamps in mono, with the same reserved measure everywhere. */
+.log-time {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  color: var(--n4);
+  white-space: nowrap;
+}
+
+/* Compaction log row - marks where kiro condensed the history into a summary. */
 .compaction {
   align-self: stretch;
   width: 100%;
@@ -1897,23 +1945,16 @@ html.is-resizing .pane-resizer:hover::after {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.compaction-rule::before,
-.compaction-rule::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--n2);
+  min-height: 28px;
 }
 .compaction-head {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   flex-shrink: 0;
-  padding: 2px 8px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--n2);
-  background: var(--n1);
+  padding: 2px 0;
+  border: none;
+  background: none;
   font-size: 12px;
   font-weight: 600;
   color: var(--n4);
@@ -1921,7 +1962,6 @@ html.is-resizing .pane-resizer:hover::after {
 }
 .compaction-head:hover {
   color: var(--n6);
-  border-color: var(--n3);
 }
 .compaction-icon {
   flex-shrink: 0;
@@ -1949,7 +1989,6 @@ html.is-resizing .pane-resizer:hover::after {
 }
 .compaction-live .compaction-head:hover {
   color: var(--n4);
-  border-color: var(--n2);
 }
 .compaction-live .compaction-icon {
   color: var(--frost-deep);
@@ -1968,7 +2007,7 @@ html.is-resizing .pane-resizer:hover::after {
   margin: 0;
   background: var(--n1);
   border: 1px solid var(--n2);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-sm);
   font-size: 14px;
 }
 .turn-end.is-failed {
@@ -1985,6 +2024,9 @@ html.is-resizing .pane-resizer:hover::after {
   gap: 8px;
   min-height: 48px;
   padding: 8px 8px 8px 12px;
+}
+.turn-end-time {
+  margin-right: 2px;
 }
 .turn-end.is-settled .turn-end-row {
   min-height: 36px;
