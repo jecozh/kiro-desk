@@ -183,7 +183,8 @@ export function SettingsModal({ onClose, onLock }: Props) {
 function AccountPane({ onLock }: { onLock: () => void }) {
   return (
     <div className="settings-stack">
-      <DevicesPanel onSelfRevoked={onLock} />
+      {/* Desktop is a single-user local app: its session cookies would pile up as devices. */}
+      {!isDesktop() && <DevicesPanel onSelfRevoked={onLock} />}
       <FilterCard text="This browser Lock this app Sign this browser out. Running chats keep going. Lock">
         <section className="settings-card" aria-label="This browser">
           <header className="settings-card-head">

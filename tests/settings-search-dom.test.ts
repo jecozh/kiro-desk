@@ -306,6 +306,37 @@ describe('Settings search', () => {
   });
 });
 
+describe('Settings account pane in the desktop app', () => {
+  it('hides logged-in devices and keeps the Lock this app card', async () => {
+    w.kiroDesktop = {
+      isDesktop: true,
+      platform: 'darwin',
+      pickDirectory: async () => null,
+      openExternal: async () => true,
+      getServerInfo: async () => ({ url: 'http://127.0.0.1:4319' }),
+      getDesktopSettings: async () => ({ ...desktopSnapshot, lanUrls: [...desktopSnapshot.lanUrls] }),
+    };
+    await open();
+    click(tab('Account'));
+    await flush();
+    await waitFor('Lock this app card', () =>
+      modal().querySelector('section.settings-card[aria-label="This browser"]') !== null,
+    );
+    assert.deepEqual(cardLabels(), ['This browser']);
+    assert.equal(modal().querySelector('section.settings-card[aria-label="Logged-in devices"]'), null);
+    assert.ok(modal().textContent!.includes('Lock this app'));
+    assert.ok(!modal().textContent!.includes('Logged-in devices'));
+
+    await type('logged-in devices');
+    assert.deepEqual(cardLabels(), []);
+    assert.equal(modal().querySelector('.settings-search-empty')?.textContent, 'No settings match');
+
+    await type('devices');
+    await waitFor('device-scoped cards', () => cardLabels().includes('MCP servers'));
+    assert.ok(!cardLabels().includes('Logged-in devices'));
+  });
+});
+
 describe('Settings scope labels', () => {
   it('separates all devices, this browser and the defaults for new chats', async () => {
     await open();
