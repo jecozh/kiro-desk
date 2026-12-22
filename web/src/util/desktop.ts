@@ -16,6 +16,16 @@ export interface DesktopSettingsSnapshot {
   appVersion: string;
   confirmOnQuit?: boolean;
   closeToTray?: boolean;
+  notifications?: boolean;
+}
+
+export interface NotificationStatus {
+  enabled: boolean;
+  permission: string;
+}
+
+export interface TestNotificationResult {
+  ok: boolean;
 }
 
 export const DESKTOP_FILES_DROPPED_EVENT = 'kiro-desktop:files-dropped';
@@ -55,6 +65,10 @@ export interface KiroDesktopBridge {
     confirmOnQuit: boolean,
     closeToTray: boolean,
   ): Promise<DesktopSettingsSnapshot>;
+  getNotificationStatus?(): Promise<NotificationStatus>;
+  setNotificationsEnabled?(enabled: boolean): Promise<DesktopSettingsSnapshot>;
+  requestNotificationPermission?(): Promise<string>;
+  sendTestNotification?(): Promise<TestNotificationResult>;
   copyLanToken?(): Promise<{ ok: boolean }>;
   checkForUpdate?(opts?: { silent?: boolean }): Promise<UpdateCheckResult>;
   installUpdate?(): Promise<InstallUpdateResult>;
@@ -108,6 +122,11 @@ function createTauriFallbackBridge(internals: TauriInternals): KiroDesktopBridge
         confirmOnQuit,
         closeToTray,
       }),
+    getNotificationStatus: () => invoke<NotificationStatus>('get_notification_status'),
+    setNotificationsEnabled: (enabled: boolean) =>
+      invoke<DesktopSettingsSnapshot>('set_notifications_enabled', { enabled }),
+    requestNotificationPermission: () => invoke<string>('request_notification_permission'),
+    sendTestNotification: () => invoke<TestNotificationResult>('send_test_notification'),
     copyLanToken: () => invoke<{ ok: boolean }>('copy_lan_token'),
     checkForUpdate: (opts?: { silent?: boolean }) =>
       invoke<UpdateCheckResult>('check_for_update', { silent: Boolean(opts?.silent) }),
@@ -210,6 +229,32 @@ export async function setQuitPreferences(
   const bridge = getBridge();
   if (!bridge || typeof bridge.setQuitPreferences !== 'function') return null;
   return bridge.setQuitPreferences(confirmOnQuit, closeToTray);
+}
+
+export async function getNotificationStatus(): Promise<NotificationStatus | null> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.getNotificationStatus !== 'function') return null;
+  return bridge.getNotificationStatus();
+}
+
+export async function setNotificationsEnabled(
+  enabled: boolean,
+): Promise<DesktopSettingsSnapshot | null> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.setNotificationsEnabled !== 'function') return null;
+  return bridge.setNotificationsEnabled(enabled);
+}
+
+export async function requestNotificationPermission(): Promise<string | null> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.requestNotificationPermission !== 'function') return null;
+  return bridge.requestNotificationPermission();
+}
+
+export async function sendTestNotification(): Promise<TestNotificationResult> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.sendTestNotification !== 'function') return { ok: false };
+  return bridge.sendTestNotification();
 }
 
 export async function copyLanToken(): Promise<{ ok: boolean }> {

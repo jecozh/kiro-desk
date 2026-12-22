@@ -66,6 +66,7 @@ const desktopSnapshot = {
   appVersion: '1.2.3',
   confirmOnQuit: false,
   closeToTray: true,
+  notifications: true,
 };
 
 const modal = () => w.document.body.querySelector('.settings-modal') as HTMLElement;
@@ -224,6 +225,29 @@ describe('Settings search', () => {
     await waitFor('token marked', () => marks().some((m) => m.toLowerCase() === 'token'));
     assert.deepEqual(marks().map((m) => m.toLowerCase()), ['token']);
     assert.equal(scopeOf('Desktop'), 'this device');
+  });
+
+  it('finds native notification settings in the Desktop card on desktop', async () => {
+    w.kiroDesktop = {
+      isDesktop: true,
+      platform: 'darwin',
+      pickDirectory: async () => null,
+      openExternal: async () => true,
+      getServerInfo: async () => ({ url: 'http://127.0.0.1:4319' }),
+      getDesktopSettings: async () => ({ ...desktopSnapshot, lanUrls: [...desktopSnapshot.lanUrls] }),
+      getNotificationStatus: async () => ({ enabled: true, permission: 'granted' }),
+    };
+    await open();
+    await waitFor('desktop card loaded', () => modal().textContent!.includes('Allow LAN access'));
+
+    await type('notifications');
+    assert.deepEqual(cardLabels(), ['Desktop']);
+    await waitFor(
+      'notification controls shown',
+      () => modal().textContent!.includes('Notification permission') && modal().textContent!.includes('Send test'),
+    );
+    assert.ok(marks().some((m) => m.toLowerCase() === 'notifications'));
+    assert.equal(modal().querySelector('section.settings-card[aria-label="Notifications"]'), null);
   });
 
   it('shows a plain empty state when nothing matches, and recovers on the next query', async () => {

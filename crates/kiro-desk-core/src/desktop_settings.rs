@@ -14,6 +14,10 @@ fn default_close_to_tray() -> bool {
     true
 }
 
+fn default_notifications() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopSettings {
@@ -26,6 +30,9 @@ pub struct DesktopSettings {
     /// Keep running in the tray when the window's close button is pressed.
     #[serde(default = "default_close_to_tray")]
     pub close_to_tray: bool,
+    /// Show native OS notifications when a turn finishes, fails, or needs approval.
+    #[serde(default = "default_notifications")]
+    pub notifications: bool,
 }
 
 impl Default for DesktopSettings {
@@ -36,6 +43,7 @@ impl Default for DesktopSettings {
             open_at_login: false,
             confirm_on_quit: false,
             close_to_tray: true,
+            notifications: true,
         }
     }
 }
@@ -72,6 +80,7 @@ fn normalize_settings(settings: &DesktopSettings) -> DesktopSettings {
         open_at_login: settings.open_at_login,
         confirm_on_quit: settings.confirm_on_quit,
         close_to_tray: settings.close_to_tray,
+        notifications: settings.notifications,
     }
 }
 
@@ -95,6 +104,7 @@ pub fn load_desktop_settings(file_path: &Path) -> DesktopSettings {
         open_at_login: obj.get("openAtLogin") == Some(&Value::Bool(true)),
         confirm_on_quit: obj.get("confirmOnQuit") == Some(&Value::Bool(true)),
         close_to_tray: obj.get("closeToTray") != Some(&Value::Bool(false)),
+        notifications: obj.get("notifications") != Some(&Value::Bool(false)),
     }
 }
 
@@ -187,6 +197,7 @@ mod tests {
                 open_at_login: false,
                 confirm_on_quit: false,
                 close_to_tray: true,
+                notifications: true,
             }
         );
 
@@ -203,11 +214,17 @@ mod tests {
         let legacy = load_desktop_settings(&file);
         assert!(!legacy.confirm_on_quit);
         assert!(legacy.close_to_tray);
+        assert!(legacy.notifications);
 
-        std::fs::write(&file, r#"{"confirmOnQuit": true, "closeToTray": false}"#).unwrap();
+        std::fs::write(
+            &file,
+            r#"{"confirmOnQuit": true, "closeToTray": false, "notifications": false}"#,
+        )
+        .unwrap();
         let updated = load_desktop_settings(&file);
         assert!(updated.confirm_on_quit);
         assert!(!updated.close_to_tray);
+        assert!(!updated.notifications);
     }
 
     #[test]
@@ -220,6 +237,7 @@ mod tests {
             open_at_login: true,
             confirm_on_quit: true,
             close_to_tray: false,
+            notifications: false,
         };
         save_desktop_settings(&settings_file, &input).unwrap();
         assert_eq!(load_desktop_settings(&settings_file), input);

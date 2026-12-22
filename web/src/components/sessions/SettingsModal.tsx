@@ -10,12 +10,17 @@ import {
   checkForUpdate,
   copyLanToken,
   getDesktopSettings,
+  getNotificationStatus,
   installUpdate,
   isDesktop,
+  requestNotificationPermission,
+  sendTestNotification,
   setLanAccess,
+  setNotificationsEnabled,
   setOpenAtLogin,
   setQuitPreferences,
   type DesktopSettingsSnapshot,
+  type NotificationStatus,
   type UpdateCheckResult,
 } from '../../util/desktop.js';
 import { Dropdown } from '../common/Dropdown.js';
@@ -306,7 +311,7 @@ function GeneralPane({
           <Highlight text="These are kiro’s own defaults, so the kiro CLI uses them too." />
         </p>
       </FilterCard>
-      <NotificationsCard />
+      {!isDesktop() && <NotificationsCard />}
       {isDesktop() && <DesktopCard />}
     </div>
   );
@@ -365,7 +370,7 @@ function AgentOfficeCard() {
 }
 
 const DESKTOP_SEARCH_TEXT =
-  'Desktop this device Launch at login Start Kiro Desk automatically when you sign in. Confirm before quitting Ask before quitting when no task is running. A running task always asks. Close to tray Closing the window keeps Kiro Desk running in the tray. Allow LAN access Let phones and tablets on the same Wi-Fi connect using the access token. App updates Copy URL Copy access token No local network IPv4 address detected. Check for updates Install & restart Download update';
+  'Desktop this device Launch at login Start Kiro Desk automatically when you sign in. Confirm before quitting Ask before quitting when no task is running. A running task always asks. Close to tray Closing the window keeps Kiro Desk running in the tray. Allow LAN access Let phones and tablets on the same Wi-Fi connect using the access token. Notifications Show native notifications when a turn finishes, fails, or needs approval. Notification permission Allowed in system settings. Enable notifications Send test App updates Copy URL Copy access token No local network IPv4 address detected. Check for updates Install & restart Download update';
 
 function DesktopCard() {
   const storeUpdate = useStore((s) => s.desktopUpdate);
@@ -373,6 +378,9 @@ function DesktopCard() {
   const [desktop, setDesktop] = useState<DesktopSettingsSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [notifBusy, setNotifBusy] = useState(false);
+  const [notificationStatus, setNotificationStatus] = useState<NotificationStatus | null>(null);
+  const [notificationMessage, setNotificationMessage] = useState<string | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(
     () => useStore.getState().desktopUpdate,
@@ -398,6 +406,12 @@ function DesktopCard() {
         setError(err instanceof Error ? err.message : 'Could not load desktop settings.');
         setLoading(false);
       },
+    );
+    void getNotificationStatus().then(
+      (status) => {
+        if (active && status) setNotificationStatus(status);
+      },
+      () => {},
     );
     return () => {
       active = false;
@@ -476,6 +490,77 @@ function DesktopCard() {
       setError(err instanceof Error ? err.message : 'Could not update quit preferences.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const toggleNotifications = async () => {
+    if (!desktop || busy) return;
+    setBusy(true);
+    setError(null);
+    setNotificationMessage(null);
+    try {
+      const next = await setNotificationsEnabled(!(desktop.notifications ?? true));
+      if (next) {
+        setDesktop(next);
+        setNotificationStatus((prev) =>
+          prev ? { ...prev, enabled: next.notifications ?? prev.enabled } : prev,
+        );
+      } else {
+        setError('Could not update notifications.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update notifications.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRequestNotificationPermission = async () => {
+    if (notifBusy) return;
+    setNotifBusy(true);
+    setError(null);
+    setNotificationMessage(null);
+    try {
+      const permission = await requestNotificationPermission();
+      if (!permission) {
+        setNotificationMessage('Notification permission is unavailable.');
+        return;
+      }
+      const refreshed = await getNotificationStatus();
+      setNotificationStatus({
+        enabled: refreshed?.enabled ?? desktop?.notifications ?? true,
+        permission: refreshed?.permission ?? permission,
+      });
+      setNotificationMessage(
+        (refreshed?.permission ?? permission) === 'granted'
+          ? 'Notifications allowed.'
+          : 'Permission was not granted.',
+      );
+    } catch (err) {
+      setNotificationMessage(
+        err instanceof Error ? err.message : 'Could not request notification permission.',
+      );
+    } finally {
+      setNotifBusy(false);
+    }
+  };
+
+  const handleSendTestNotification = async () => {
+    if (notifBusy) return;
+    setNotifBusy(true);
+    setError(null);
+    setNotificationMessage(null);
+    try {
+      const res = await sendTestNotification();
+      setNotificationMessage(
+        res.ok ? 'Test notification sent.' : 'Could not send a test notification.',
+      );
+    } catch (err) {
+      setNotificationMessage(
+        err instanceof Error ? err.message : 'Could not send a test notification.',
+      );
+    } finally {
+      setNotifBusy(false);
     }
   };
 
@@ -635,6 +720,58 @@ function DesktopCard() {
               <span className="desktop-switch-thumb" aria-hidden="true" />
             </button>
           </SettingRow>
+          <SettingRow
+            label="Notifications"
+            hint="Show native notifications when a turn finishes, fails, or needs approval."
+          >
+            <button
+              type="button"
+              role="switch"
+              className="desktop-switch"
+              aria-checked={desktop.notifications ?? true}
+              aria-label="Notifications"
+              disabled={busy}
+              onClick={() => void toggleNotifications()}
+            >
+              <span className="desktop-switch-thumb" aria-hidden="true" />
+            </button>
+          </SettingRow>
+          <SettingRow
+            label="Notification permission"
+            hint={
+              notificationStatus?.permission === 'granted'
+                ? 'Allowed in system settings.'
+                : notificationStatus?.permission === 'denied'
+                  ? 'Blocked in system settings. Allow Kiro Desk in your OS notification settings.'
+                  : notificationStatus
+                    ? 'Permission has not been requested yet.'
+                    : 'System permission for native notifications.'
+            }
+          >
+            <span className="push-actions">
+              {notificationStatus && notificationStatus.permission !== 'granted' && (
+                <button
+                  type="button"
+                  className="btn-sm btn-primary"
+                  disabled={notifBusy}
+                  onClick={() => void handleRequestNotificationPermission()}
+                >
+                  Enable notifications
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-sm btn-secondary"
+                disabled={notifBusy}
+                onClick={() => void handleSendTestNotification()}
+              >
+                Send test
+              </button>
+            </span>
+          </SettingRow>
+          <p className="push-status" role="status" aria-live="polite">
+            {notificationMessage ?? ''}
+          </p>
           <SettingRow
             label="Allow LAN access"
             hint="Let phones and tablets on the same Wi-Fi connect using the access token."

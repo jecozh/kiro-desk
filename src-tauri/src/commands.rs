@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
@@ -53,6 +54,20 @@ pub struct DesktopSettingsSnapshot {
     pub app_version: String,
     pub confirm_on_quit: bool,
     pub close_to_tray: bool,
+    pub notifications: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationStatus {
+    pub enabled: bool,
+    pub permission: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestNotificationResult {
+    pub ok: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +176,53 @@ pub async fn set_quit_preferences(
     Ok(runtime
         .update_quit_preferences(confirm_on_quit, close_to_tray)
         .await)
+}
+
+fn notification_permission(app: &AppHandle) -> String {
+    app.notification()
+        .permission_state()
+        .map(|state| state.to_string())
+        .unwrap_or_else(|_| "prompt".to_string())
+}
+
+#[tauri::command]
+pub async fn get_notification_status(
+    app: AppHandle,
+    runtime: State<'_, Arc<DesktopRuntime>>,
+) -> Result<NotificationStatus, String> {
+    Ok(NotificationStatus {
+        enabled: runtime.notifications_enabled(),
+        permission: notification_permission(&app),
+    })
+}
+
+#[tauri::command]
+pub async fn set_notifications_enabled(
+    runtime: State<'_, Arc<DesktopRuntime>>,
+    enabled: bool,
+) -> Result<DesktopSettingsSnapshot, String> {
+    Ok(runtime.update_notifications_enabled(enabled).await)
+}
+
+#[tauri::command]
+pub async fn request_notification_permission(app: AppHandle) -> Result<String, String> {
+    let state = app
+        .notification()
+        .request_permission()
+        .map_err(|e| e.to_string())?;
+    Ok(state.to_string())
+}
+
+#[tauri::command]
+pub async fn send_test_notification(app: AppHandle) -> Result<TestNotificationResult, String> {
+    let ok = app
+        .notification()
+        .builder()
+        .title("Kiro Desk")
+        .body("Notifications are working.")
+        .show()
+        .is_ok();
+    Ok(TestNotificationResult { ok })
 }
 
 #[tauri::command]
@@ -555,6 +617,7 @@ mod tests {
             app_version: "1.1.0".to_string(),
             confirm_on_quit: true,
             close_to_tray: false,
+            notifications: true,
         };
         let snap_val = serde_json::to_value(&snap).unwrap();
         assert_eq!(snap_val["lanAccess"], false);
@@ -564,6 +627,21 @@ mod tests {
         assert_eq!(snap_val["appVersion"], "1.1.0");
         assert_eq!(snap_val["confirmOnQuit"], true);
         assert_eq!(snap_val["closeToTray"], false);
+        assert_eq!(snap_val["notifications"], true);
+
+        let status = NotificationStatus {
+            enabled: true,
+            permission: "granted".to_string(),
+        };
+        let status_val = serde_json::to_value(&status).unwrap();
+        assert_eq!(status_val["enabled"], true);
+        assert_eq!(status_val["permission"], "granted");
+
+        let test_result = TestNotificationResult { ok: false };
+        assert_eq!(
+            serde_json::to_value(&test_result).unwrap()["ok"],
+            serde_json::json!(false)
+        );
     }
 
     #[test]

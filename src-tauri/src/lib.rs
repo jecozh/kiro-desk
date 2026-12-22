@@ -102,6 +102,7 @@ pub struct DesktopRuntime {
     bounds_transitioning: AtomicBool,
     confirm_on_quit: AtomicBool,
     close_to_tray: AtomicBool,
+    notifications_enabled: AtomicBool,
     quitting: AtomicBool,
     quit_in_progress: AtomicBool,
 }
@@ -115,6 +116,7 @@ impl DesktopRuntime {
     ) -> Self {
         let confirm_on_quit = settings.confirm_on_quit;
         let close_to_tray = settings.close_to_tray;
+        let notifications_enabled = settings.notifications;
         Self {
             paths,
             shell_env,
@@ -136,6 +138,7 @@ impl DesktopRuntime {
             bounds_transitioning: AtomicBool::new(false),
             confirm_on_quit: AtomicBool::new(confirm_on_quit),
             close_to_tray: AtomicBool::new(close_to_tray),
+            notifications_enabled: AtomicBool::new(notifications_enabled),
             quitting: AtomicBool::new(false),
             quit_in_progress: AtomicBool::new(false),
         }
@@ -151,6 +154,10 @@ impl DesktopRuntime {
 
     pub fn confirm_on_quit(&self) -> bool {
         self.confirm_on_quit.load(Ordering::SeqCst)
+    }
+
+    pub fn notifications_enabled(&self) -> bool {
+        self.notifications_enabled.load(Ordering::SeqCst)
     }
 
     pub fn path_env(&self) -> Option<OsString> {
@@ -296,6 +303,7 @@ impl DesktopRuntime {
             app_version: app_version.to_string(),
             confirm_on_quit: inner.settings.confirm_on_quit,
             close_to_tray: inner.settings.close_to_tray,
+            notifications: inner.settings.notifications,
         }
     }
 
@@ -388,6 +396,14 @@ impl DesktopRuntime {
             .store(guard.settings.confirm_on_quit, Ordering::SeqCst);
         self.close_to_tray
             .store(guard.settings.close_to_tray, Ordering::SeqCst);
+        Self::snapshot_from(&guard, &self.app_version)
+    }
+
+    pub async fn update_notifications_enabled(&self, enabled: bool) -> DesktopSettingsSnapshot {
+        let mut guard = self.inner.lock().await;
+        guard.settings.notifications = enabled;
+        let _ = save_desktop_settings(&self.paths.desktop_settings_path, &guard.settings);
+        self.notifications_enabled.store(enabled, Ordering::SeqCst);
         Self::snapshot_from(&guard, &self.app_version)
     }
 
@@ -660,6 +676,10 @@ pub fn build_initialization_script() -> String {
           closeToTray: Boolean(closeToTray),
         }});
       }},
+      getNotificationStatus: function () {{ return invoke('get_notification_status'); }},
+      setNotificationsEnabled: function (enabled) {{ return invoke('set_notifications_enabled', {{ enabled: Boolean(enabled) }}); }},
+      requestNotificationPermission: function () {{ return invoke('request_notification_permission'); }},
+      sendTestNotification: function () {{ return invoke('send_test_notification'); }},
       copyLanToken: function () {{ return invoke('copy_lan_token'); }},
       checkForUpdate: function (opts) {{
         return invoke('check_for_update', {{ silent: Boolean(opts && opts.silent) }});
@@ -1373,6 +1393,10 @@ pub fn run() {
             commands::set_open_at_login,
             commands::set_lan_access,
             commands::set_quit_preferences,
+            commands::get_notification_status,
+            commands::set_notifications_enabled,
+            commands::request_notification_permission,
+            commands::send_test_notification,
             commands::copy_lan_token,
             commands::check_for_update,
             commands::install_update,
@@ -1503,6 +1527,10 @@ mod tests {
             "set_open_at_login",
             "set_lan_access",
             "set_quit_preferences",
+            "get_notification_status",
+            "set_notifications_enabled",
+            "request_notification_permission",
+            "send_test_notification",
             "copy_lan_token",
             "check_for_update",
             "install_update",
@@ -1518,6 +1546,10 @@ mod tests {
             );
         }
         assert!(script.contains("setQuitPreferences"));
+        assert!(script.contains("getNotificationStatus"));
+        assert!(script.contains("setNotificationsEnabled"));
+        assert!(script.contains("requestNotificationPermission"));
+        assert!(script.contains("sendTestNotification"));
         assert!(script.contains("detectEditors"));
         assert!(script.contains("openInEditor"));
         assert!(script.contains("toggleMaximize"));
@@ -1541,6 +1573,10 @@ mod tests {
         "set_open_at_login",
         "set_lan_access",
         "set_quit_preferences",
+        "get_notification_status",
+        "set_notifications_enabled",
+        "request_notification_permission",
+        "send_test_notification",
         "copy_lan_token",
         "check_for_update",
         "install_update",
@@ -1636,6 +1672,55 @@ mod tests {
                 "generated permission for {cmd} missing {allow}"
             );
         }
+    }
+
+    #[test]
+    fn notifications_setting_updates_atomic_and_persists() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DesktopPaths {
+            home: dir.path().to_path_buf(),
+            data_dir: dir.path().to_path_buf(),
+            config_file: dir.path().join("config.json"),
+            desktop_settings_path: dir.path().join("desktop-settings.json"),
+            window_state_path: dir.path().join("window-state.json"),
+            web_dist: dir.path().join("web"),
+        };
+        let runtime = DesktopRuntime::new(
+            paths,
+            HashMap::new(),
+            DesktopSettings::default(),
+            "1.0.0".to_string(),
+        );
+        assert!(runtime.notifications_enabled());
+
+        let snapshot = tauri::async_runtime::block_on(runtime.update_notifications_enabled(false));
+        assert!(!snapshot.notifications);
+        assert!(!runtime.notifications_enabled());
+        assert!(
+            !load_desktop_settings(&runtime.paths.desktop_settings_path).notifications,
+            "saved settings should persist notifications = false"
+        );
+
+        let snapshot = tauri::async_runtime::block_on(runtime.update_notifications_enabled(true));
+        assert!(snapshot.notifications);
+        assert!(runtime.notifications_enabled());
+    }
+
+    #[test]
+    fn settings_snapshot_includes_notifications() {
+        let inner = RuntimeInner {
+            settings: DesktopSettings {
+                notifications: false,
+                ..DesktopSettings::default()
+            },
+            server: None,
+            running_count: 0,
+            waiting_count: 0,
+            lan_change_in_flight: false,
+            last_notification_route: None,
+        };
+        let snapshot = DesktopRuntime::snapshot_from(&inner, "1.0.0");
+        assert!(!snapshot.notifications);
     }
 
     #[test]
