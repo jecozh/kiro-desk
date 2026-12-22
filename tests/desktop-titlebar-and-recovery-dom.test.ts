@@ -147,6 +147,7 @@ describe('DesktopTitlebar', () => {
     assert.equal(header.hasAttribute('data-tauri-drag-region'), true);
     assert.ok(header.textContent?.includes('Alpha'));
     assert.ok(header.textContent?.includes('Fix the titlebar'));
+    assert.equal(host.querySelectorAll('.window-max-toggle').length, 1);
 
     await click(host.querySelector('button[aria-label="Show sidebar"], button[aria-label="Hide sidebar"]')!);
     assert.equal(toggled, 1);

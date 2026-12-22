@@ -11,7 +11,7 @@ import { pathForChat, pathForOffice } from '../../util/route.js';
 import { ConnDot } from '../common/ConnBanner.js';
 import { MenuIcon } from '../common/icons.js';
 import { useFadingScrollbar } from '../common/useFadingScrollbar.js';
-import { WidthToggleButton, WindowMaximizeButton } from '../controls/AppearanceControls.js';
+import { WidthToggleButton } from '../controls/AppearanceControls.js';
 import { OfficeSessionList } from './OfficeAgentList.js';
 import { OfficeCanvas } from './OfficeCanvas.js';
 
@@ -127,7 +127,6 @@ export function SharedOfficePage({ navOpen, onToggleNav }: Props) {
             </span>
             <ConnDot status={status} />
             <WidthToggleButton />
-            <WindowMaximizeButton />
           </div>
         </header>
 

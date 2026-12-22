@@ -97,6 +97,8 @@ pub struct DesktopRuntime {
     pre_maximize_bounds: StdMutex<Option<SavedPhysicalBounds>>,
     #[cfg(target_os = "macos")]
     pre_maximize_cocoa_frame: StdMutex<Option<CocoaFrame>>,
+    #[cfg(target_os = "macos")]
+    mac_maximized: AtomicBool,
     bounds_transitioning: AtomicBool,
     confirm_on_quit: AtomicBool,
     close_to_tray: AtomicBool,
@@ -129,6 +131,8 @@ impl DesktopRuntime {
             pre_maximize_bounds: StdMutex::new(None),
             #[cfg(target_os = "macos")]
             pre_maximize_cocoa_frame: StdMutex::new(None),
+            #[cfg(target_os = "macos")]
+            mac_maximized: AtomicBool::new(false),
             bounds_transitioning: AtomicBool::new(false),
             confirm_on_quit: AtomicBool::new(confirm_on_quit),
             close_to_tray: AtomicBool::new(close_to_tray),
@@ -771,23 +775,6 @@ pub fn open_settings_in_window(app: &AppHandle) {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
-const WORK_AREA_TOLERANCE_PX: i64 = 8;
-
-#[cfg(any(target_os = "macos", test))]
-fn rect_fills_work_area(window: SavedPhysicalBounds, work_area: SavedPhysicalBounds) -> bool {
-    if work_area.size.width == 0 || work_area.size.height == 0 {
-        return false;
-    }
-    (i64::from(window.position.x) - i64::from(work_area.position.x)).abs() <= WORK_AREA_TOLERANCE_PX
-        && (i64::from(window.position.y) - i64::from(work_area.position.y)).abs()
-            <= WORK_AREA_TOLERANCE_PX
-        && (i64::from(window.size.width) - i64::from(work_area.size.width)).abs()
-            <= WORK_AREA_TOLERANCE_PX
-        && (i64::from(window.size.height) - i64::from(work_area.size.height)).abs()
-            <= WORK_AREA_TOLERANCE_PX
-}
-
 /// A window frame in Cocoa points (origin bottom-left, size in points).
 #[cfg(any(target_os = "macos", test))]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -796,6 +783,39 @@ struct CocoaFrame {
     y: f64,
     width: f64,
     height: f64,
+}
+
+#[cfg(any(target_os = "macos", test))]
+const FRAME_TOLERANCE_POINTS: f64 = 1.0;
+
+#[cfg(any(target_os = "macos", test))]
+fn frames_close(a: CocoaFrame, b: CocoaFrame) -> bool {
+    (a.x - b.x).abs() <= FRAME_TOLERANCE_POINTS
+        && (a.y - b.y).abs() <= FRAME_TOLERANCE_POINTS
+        && (a.width - b.width).abs() <= FRAME_TOLERANCE_POINTS
+        && (a.height - b.height).abs() <= FRAME_TOLERANCE_POINTS
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn frame_overlap_area(a: CocoaFrame, b: CocoaFrame) -> f64 {
+    let left = a.x.max(b.x);
+    let right = (a.x + a.width).min(b.x + b.width);
+    let bottom = a.y.max(b.y);
+    let top = (a.y + a.height).min(b.y + b.height);
+    (right - left).max(0.0) * (top - bottom).max(0.0)
+}
+
+/// Picks the screen whose visible frame overlaps the window the most.
+#[cfg(any(target_os = "macos", test))]
+fn pick_screen_visible_frame(window: CocoaFrame, screens: &[CocoaFrame]) -> Option<CocoaFrame> {
+    let mut best: Option<(f64, CocoaFrame)> = None;
+    for &screen in screens {
+        let overlap = frame_overlap_area(window, screen);
+        if overlap > 0.0 && best.is_none_or(|(area, _)| overlap > area) {
+            best = Some((overlap, screen));
+        }
+    }
+    best.map(|(_, frame)| frame)
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -817,11 +837,11 @@ mod mac_window {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    use objc2_app_kit::NSWindow;
-    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    use objc2_app_kit::{NSScreen, NSWindow};
+    use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
     use tauri::WebviewWindow;
 
-    use super::CocoaFrame;
+    use super::{CocoaFrame, frames_close, pick_screen_visible_frame};
 
     impl CocoaFrame {
         fn to_nsrect(self) -> NSRect {
@@ -841,6 +861,22 @@ mod mac_window {
         }
     }
 
+    /// Visible frame of the screen holding the window, falling back to the screen with the
+    /// largest overlap and then the main screen when AppKit reports no screen yet.
+    fn screen_visible_frame(window: &NSWindow) -> Option<CocoaFrame> {
+        if let Some(screen) = window.screen() {
+            return Some(from_nsrect(screen.visibleFrame()));
+        }
+        let mtm = MainThreadMarker::from(window);
+        let mut visible_frames = Vec::new();
+        for screen in NSScreen::screens(mtm) {
+            visible_frames.push(from_nsrect(screen.visibleFrame()));
+        }
+        pick_screen_visible_frame(from_nsrect(window.frame()), &visible_frames)
+            .or_else(|| NSScreen::mainScreen(mtm).map(|screen| from_nsrect(screen.visibleFrame())))
+            .or_else(|| visible_frames.first().copied())
+    }
+
     fn run_with_window<T: Send + 'static>(
         win: &WebviewWindow,
         f: impl FnOnce(*mut NSWindow) -> T + Send + 'static,
@@ -855,6 +891,19 @@ mod mac_window {
         rx.recv_timeout(Duration::from_secs(2)).ok()
     }
 
+    fn apply_frame(window: &NSWindow, frame: CocoaFrame, zoom_fallback: bool) -> CocoaFrame {
+        window.setFrame_display_animate(frame.to_nsrect(), true, false);
+        let mut applied = from_nsrect(window.frame());
+        if zoom_fallback && !frames_close(applied, frame) && !window.isZoomed() {
+            window.zoom(None);
+            let zoomed = from_nsrect(window.frame());
+            if frames_close(zoomed, frame) {
+                applied = zoomed;
+            }
+        }
+        applied
+    }
+
     pub fn current_frame(win: &WebviewWindow) -> Option<CocoaFrame> {
         run_with_window(win, |ptr| {
             let window = unsafe { &*ptr };
@@ -865,16 +914,34 @@ mod mac_window {
     pub fn visible_frame(win: &WebviewWindow) -> Option<CocoaFrame> {
         run_with_window(win, |ptr| {
             let window = unsafe { &*ptr };
-            let screen = window.screen()?;
-            Some(from_nsrect(screen.visibleFrame()))
+            screen_visible_frame(window)
         })
         .flatten()
     }
 
-    pub fn set_frame(win: &WebviewWindow, frame: CocoaFrame) -> Result<(), String> {
+    pub fn fills_visible_frame(win: &WebviewWindow) -> bool {
+        run_with_window(win, |ptr| {
+            let window = unsafe { &*ptr };
+            let Some(visible) = screen_visible_frame(window) else {
+                return false;
+            };
+            frames_close(from_nsrect(window.frame()), visible)
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn set_frame(win: &WebviewWindow, frame: CocoaFrame) -> Result<CocoaFrame, String> {
         run_with_window(win, move |ptr| {
             let window = unsafe { &*ptr };
-            window.setFrame_display_animate(frame.to_nsrect(), true, false);
+            apply_frame(window, frame, false)
+        })
+        .ok_or_else(|| "Could not apply the window frame on the main thread".to_string())
+    }
+
+    pub fn maximize_frame(win: &WebviewWindow, frame: CocoaFrame) -> Result<CocoaFrame, String> {
+        run_with_window(win, move |ptr| {
+            let window = unsafe { &*ptr };
+            apply_frame(window, frame, true)
         })
         .ok_or_else(|| "Could not apply the window frame on the main thread".to_string())
     }
@@ -895,56 +962,44 @@ impl Drop for BoundsTransition<'_> {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn window_monitor(win: &WebviewWindow) -> Option<tauri::Monitor> {
-    win.current_monitor()
-        .ok()
-        .flatten()
-        .or_else(|| win.primary_monitor().ok().flatten())
-}
-
-#[cfg(target_os = "macos")]
-fn window_fills_work_area(win: &WebviewWindow) -> bool {
-    let Some(mon) = window_monitor(win) else {
-        return false;
-    };
-    let wa = mon.work_area();
-    let Ok(pos) = win.outer_position() else {
-        return false;
-    };
-    let Ok(size) = win.outer_size() else {
-        return false;
-    };
-    rect_fills_work_area(
-        SavedPhysicalBounds {
-            position: pos,
-            size,
-        },
-        SavedPhysicalBounds {
-            position: wa.position,
-            size: wa.size,
-        },
-    )
-}
-
-pub fn is_window_maximized(win: &WebviewWindow) -> bool {
+impl DesktopRuntime {
     #[cfg(target_os = "macos")]
-    {
-        win.is_fullscreen().unwrap_or(false)
-            || window_fills_work_area(win)
-            || win.is_maximized().unwrap_or(false)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        win.is_maximized().unwrap_or(false)
+    fn reconcile_maximized_state(&self, win: &WebviewWindow) {
+        if self.bounds_transitioning.load(Ordering::SeqCst)
+            || !self.mac_maximized.load(Ordering::SeqCst)
+            || mac_window::fills_visible_frame(win)
+        {
+            return;
+        }
+        self.mac_maximized.store(false, Ordering::SeqCst);
+        if let Ok(mut guard) = self.pre_maximize_cocoa_frame.lock() {
+            *guard = None;
+        }
+        if let Ok(mut guard) = self.pre_maximize_bounds.lock() {
+            *guard = None;
+        }
     }
 }
 
 impl DesktopRuntime {
+    pub fn is_window_maximized(&self, win: &WebviewWindow) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            win.is_fullscreen().unwrap_or(false)
+                || self.mac_maximized.load(Ordering::SeqCst)
+                || mac_window::fills_visible_frame(win)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = self;
+            win.is_maximized().unwrap_or(false)
+        }
+    }
+
     pub fn maximize_window(&self, win: &WebviewWindow) -> Result<bool, String> {
         #[cfg(target_os = "macos")]
         {
-            if is_window_maximized(win) {
+            if self.is_window_maximized(win) {
                 return Ok(true);
             }
             if let (Ok(pos), Ok(size)) = (win.outer_position(), win.inner_size())
@@ -960,14 +1015,23 @@ impl DesktopRuntime {
                 *guard = frame;
             }
             if let Some(target) = mac_window::visible_frame(win) {
-                {
+                let applied = {
                     let _transition = BoundsTransition::begin(&self.bounds_transitioning);
-                    mac_window::set_frame(win, target)?;
+                    mac_window::maximize_frame(win, target)?
+                };
+                if !frames_close(applied, target) {
+                    let _ = win.maximize();
                 }
+                self.mac_maximized.store(true, Ordering::SeqCst);
                 persist_window_bounds(win, self);
                 return Ok(true);
             }
-            win.maximize().map_err(|e| e.to_string())?;
+            {
+                let _transition = BoundsTransition::begin(&self.bounds_transitioning);
+                win.maximize().map_err(|e| e.to_string())?;
+            }
+            self.mac_maximized.store(true, Ordering::SeqCst);
+            persist_window_bounds(win, self);
             Ok(true)
         }
         #[cfg(not(target_os = "macos"))]
@@ -987,10 +1051,8 @@ impl DesktopRuntime {
                 win.set_fullscreen(false).map_err(|e| e.to_string())?;
                 return Ok(false);
             }
-            if is_window_maximized(win) {
-                if win.is_maximized().unwrap_or(false) {
-                    let _ = win.unmaximize();
-                }
+            if self.is_window_maximized(win) {
+                self.mac_maximized.store(false, Ordering::SeqCst);
                 let saved_cocoa = self
                     .pre_maximize_cocoa_frame
                     .lock()
@@ -1036,7 +1098,7 @@ fn persist_window_bounds(win: &WebviewWindow, runtime: &DesktopRuntime) {
     if runtime.bounds_transitioning.load(Ordering::SeqCst) {
         return;
     }
-    let maximized = is_window_maximized(win);
+    let maximized = runtime.is_window_maximized(win);
     let scale = win.scale_factor().unwrap_or(1.0).max(0.5);
     let saved_normal = if maximized {
         runtime.pre_maximize_bounds.lock().ok().and_then(|g| *g)
@@ -1152,6 +1214,8 @@ fn create_main_window(
     let rt_events = Arc::clone(&runtime);
     win.on_window_event(move |event| match event {
         WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
+            #[cfg(target_os = "macos")]
+            rt_events.reconcile_maximized_state(&win_ref);
             persist_window_bounds(&win_ref, &rt_events);
         }
         WindowEvent::CloseRequested { api, .. } => {
@@ -1488,33 +1552,89 @@ mod tests {
     }
 
     #[test]
-    fn rect_fills_work_area_matches_within_tolerance_only() {
-        let wa = SavedPhysicalBounds {
-            position: PhysicalPosition::new(0, 50),
-            size: PhysicalSize::new(2880, 1750),
+    fn frames_close_matches_visible_frame_within_one_point() {
+        let visible = CocoaFrame {
+            x: 0.0,
+            y: 37.0,
+            width: 1512.0,
+            height: 945.0,
         };
-        assert!(rect_fills_work_area(wa, wa));
-        assert!(rect_fills_work_area(
-            SavedPhysicalBounds {
-                position: PhysicalPosition::new(2, 52),
-                size: PhysicalSize::new(2876, 1748),
+        assert!(frames_close(visible, visible));
+        assert!(frames_close(
+            CocoaFrame {
+                x: 0.5,
+                y: 37.5,
+                width: 1511.0,
+                height: 944.5,
             },
-            wa,
+            visible,
         ));
-        assert!(!rect_fills_work_area(
-            SavedPhysicalBounds {
-                position: PhysicalPosition::new(100, 100),
-                size: PhysicalSize::new(2560, 1680),
+        assert!(!frames_close(
+            CocoaFrame {
+                x: 2.0,
+                y: 37.0,
+                width: 1512.0,
+                height: 945.0,
             },
-            wa,
+            visible,
         ));
-        assert!(!rect_fills_work_area(
-            wa,
-            SavedPhysicalBounds {
-                position: PhysicalPosition::new(0, 50),
-                size: PhysicalSize::new(0, 1750),
+        assert!(!frames_close(
+            CocoaFrame {
+                x: 0.0,
+                y: 37.0,
+                width: 1510.0,
+                height: 945.0,
             },
+            visible,
         ));
+    }
+
+    #[test]
+    fn pick_screen_visible_frame_chooses_largest_overlap() {
+        let left = CocoaFrame {
+            x: 0.0,
+            y: 0.0,
+            width: 1440.0,
+            height: 875.0,
+        };
+        let right = CocoaFrame {
+            x: 1440.0,
+            y: 0.0,
+            width: 1200.0,
+            height: 775.0,
+        };
+        let span = CocoaFrame {
+            x: 900.0,
+            y: 100.0,
+            width: 1400.0,
+            height: 600.0,
+        };
+        assert_eq!(pick_screen_visible_frame(span, &[left, right]), Some(right));
+        assert_eq!(
+            pick_screen_visible_frame(
+                CocoaFrame {
+                    x: 200.0,
+                    y: 100.0,
+                    width: 600.0,
+                    height: 400.0,
+                },
+                &[left, right],
+            ),
+            Some(left)
+        );
+        assert_eq!(pick_screen_visible_frame(span, &[]), None);
+        assert_eq!(
+            pick_screen_visible_frame(
+                CocoaFrame {
+                    x: 4000.0,
+                    y: 4000.0,
+                    width: 100.0,
+                    height: 100.0,
+                },
+                &[left, right],
+            ),
+            None
+        );
     }
 
     #[test]

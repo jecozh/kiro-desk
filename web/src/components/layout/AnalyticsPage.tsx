@@ -5,7 +5,7 @@ import { formatCredits } from '../../util/credits.js';
 import { formatElapsed } from '../../util/duration.js';
 import { useFadingScrollbar } from '../common/useFadingScrollbar.js';
 import { MenuIcon } from '../common/icons.js';
-import { WidthToggleButton, WindowMaximizeButton } from '../controls/AppearanceControls.js';
+import { WidthToggleButton } from '../controls/AppearanceControls.js';
 
 interface Props {
   navOpen: boolean;
@@ -213,7 +213,6 @@ export function AnalyticsPage({ navOpen, onToggleNav }: Props) {
               })}
             </div>
             <WidthToggleButton />
-            <WindowMaximizeButton />
           </div>
         </header>
 

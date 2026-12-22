@@ -6930,8 +6930,7 @@ a.btn-secondary {
   background: var(--row-hover);
   color: var(--n5);
 }
-.width-toggle + .chat-reload,
-.window-max-toggle + .chat-reload {
+.width-toggle + .chat-reload {
   margin-left: 0;
 }
 /* Below the standard column plus gutters the width setting changes nothing. A static
@@ -6939,9 +6938,6 @@ a.btn-secondary {
 @media (max-width: 800px) {
   .width-toggle {
     display: none;
-  }
-  .chat-head .window-max-toggle {
-    margin-left: auto;
   }
 }
 
