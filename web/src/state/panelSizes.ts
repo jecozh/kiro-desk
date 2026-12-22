@@ -2,6 +2,7 @@ export const SIDEBAR_WIDTH_KEY = 'kiro-desk.sidebarWidth';
 export const WORKSPACE_WIDTH_KEY = 'kiro-desk.workspaceWidth';
 export const PREVIEW_WIDTH_KEY = 'kiro-desk.previewWidth';
 export const TERMINAL_HEIGHT_KEY = 'kiro-desk.terminalHeight';
+export const SPLIT_RATIO_KEY = 'kiro-desk.splitRatio';
 
 export const DEFAULT_SIDEBAR_WIDTH = 260;
 export const MIN_SIDEBAR_WIDTH = 200;
@@ -20,6 +21,15 @@ export const MIN_TERMINAL_HEIGHT = 120;
 export const MAX_TERMINAL_HEIGHT = 520;
 
 export const MIN_CHAT_WIDTH = 320;
+
+export const DEFAULT_SPLIT_RATIO = 0.5;
+export const MIN_SPLIT_RATIO = 0.3;
+export const MAX_SPLIT_RATIO = 0.7;
+
+export function clampSplitRatio(ratio: number): number {
+  const base = Number.isFinite(ratio) ? ratio : DEFAULT_SPLIT_RATIO;
+  return Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, base));
+}
 
 export function clampSidebarWidth(
   width: number,
@@ -195,4 +205,25 @@ export function loadTerminalHeight(): number {
 
 export function saveTerminalHeight(height: number): void {
   writeStoredWidth(TERMINAL_HEIGHT_KEY, height, clampTerminalHeight);
+}
+
+export function loadSplitRatio(): number {
+  try {
+    if (typeof localStorage === 'undefined') return DEFAULT_SPLIT_RATIO;
+    const raw = localStorage.getItem(SPLIT_RATIO_KEY);
+    if (raw === null || raw.trim() === '') return DEFAULT_SPLIT_RATIO;
+    return clampSplitRatio(Number(raw));
+  } catch {
+    return DEFAULT_SPLIT_RATIO;
+  }
+}
+
+export function saveSplitRatio(ratio: number): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const clamped = clampSplitRatio(ratio);
+    localStorage.setItem(SPLIT_RATIO_KEY, String(Math.round(clamped * 10000) / 10000));
+  } catch {
+    // Ignore storage quota or privacy-mode failures.
+  }
 }

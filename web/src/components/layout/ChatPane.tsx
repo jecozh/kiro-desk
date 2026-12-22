@@ -4,6 +4,8 @@ import { useStore } from '../../state/store.js';
 import { usePreferences } from '../../state/preferences.js';
 import { pathForOffice } from '../../util/route.js';
 import { sessionController } from '../../state/sessionController.js';
+import { pickSplitChat } from '../../state/splitView.js';
+import { useSplitAvailable } from '../../state/useSplitAvailable.js';
 import {
   clampTerminalHeight,
   clampWorkspaceWidth,
@@ -45,8 +47,10 @@ import {
   FilesIcon,
   LockIcon,
   MenuIcon,
+  MoreIcon,
   OfficeIcon,
   RefreshIcon,
+  SplitIcon,
   TrashIcon,
   WarningIcon,
   CloseIcon,
@@ -88,6 +92,10 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
   const showTree = useStore((s) => s.workspacePanelOpen);
   const setShowTree = useStore((s) => s.setWorkspacePanelOpen);
   const toggleTree = useStore((s) => s.toggleWorkspacePanel);
+  const splitOpen = useStore((s) => s.splitOpen);
+  const splitChatId = useStore((s) => s.splitChatId);
+  const splitFocused = useStore((s) => s.splitFocused);
+  const splitAvailable = useSplitAvailable();
   const previewPath = useStore((s) => s.previewPath);
   const previewMode = useStore((s) => s.previewMode);
   const previewDockOpen = Boolean(previewPath && previewMode === 'dock');
@@ -97,6 +105,7 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
   const inRouter = useInRouterContext();
   const [branchAnchor, setBranchAnchor] = useState<HTMLElement | null>(null);
   const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null);
+  const [paneMenuAnchor, setPaneMenuAnchor] = useState<HTMLElement | null>(null);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [copiedMd, setCopiedMd] = useState(false);
@@ -179,6 +188,7 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
     useStore.getState().setTerminalOpen(false);
     setBranchAnchor(null);
     setExportAnchor(null);
+    setPaneMenuAnchor(null);
     setIconPickerOpen(false);
     setCopiedMd(false);
     clearTimeout(copiedTimer.current);
@@ -376,7 +386,26 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
     </>
   );
 
-  const dockOpen = Boolean(activeId && previewDockOpen);
+  const splitActive = splitAvailable && splitOpen && Boolean(splitChatId);
+  const splitFocusedPrimary = splitActive && splitFocused === 'primary';
+  const focusPrimaryPane = () => {
+    if (splitActive) useStore.getState().focusSplitPane('primary');
+  };
+  const toggleSplitView = () => {
+    const s = useStore.getState();
+    s.toggleSplit(pickSplitChat(s.chats, s.activeId));
+  };
+  const removePrimaryFromSplit = () => {
+    const target = splitChatId;
+    useStore.getState().closeSplit();
+    if (target && target !== activeId) sessionController.goToChat(target);
+  };
+  // The workspace panel and file preview follow the focused pane; the store's active
+  // chat drives the primary pane, and the secondary pane's chat is read from its detail.
+  const workspaceChatId =
+    splitActive && splitFocused === 'secondary' && splitChatId ? splitChatId : activeId;
+
+  const dockOpen = Boolean(workspaceChatId && previewDockOpen);
   const rightShare =
     showTree && dockOpen
       ? shareRightPaneWidths(
@@ -391,7 +420,13 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
 
   return (
     <main
-      className={`chatpane chatpane-split ${showTree ? 'has-tree' : ''}`}
+      className={`chatpane chatpane-split chatpane-primary ${showTree ? 'has-tree' : ''}${
+        splitActive ? ` pane-split-active${splitFocusedPrimary ? ' is-focused-pane' : ''}` : ''
+      }`}
+      data-pane="primary"
+      data-focused={splitFocusedPrimary ? 'true' : 'false'}
+      onPointerDownCapture={focusPrimaryPane}
+      onFocusCapture={focusPrimaryPane}
       style={{ ['--wsp-w' as string]: `${layoutWorkspaceWidth}px` }}
     >
       <div className="chat-col">
@@ -565,7 +600,7 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
                 <OfficeIcon size={18} />
               </a>
             ))}
-          {!isDraft && (
+          {(!isDraft || splitActive) && (
             <button
               className={`chat-head-btn ftree-toggle ${showTree ? 'is-active' : ''}`}
               onClick={toggleTree}
@@ -575,6 +610,62 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
             >
               <FilesIcon size={18} />
             </button>
+          )}
+          {splitAvailable && (
+            <>
+              <button
+                type="button"
+                className={`chat-head-btn split-toggle${splitOpen ? ' is-active' : ''}`}
+                onClick={toggleSplitView}
+                title={splitOpen ? 'Close split view (Cmd/Ctrl+\\)' : 'Split view (Cmd/Ctrl+\\)'}
+                aria-label={splitOpen ? 'Close split view' : 'Split view'}
+                aria-pressed={splitOpen}
+              >
+                <SplitIcon size={18} />
+              </button>
+              {splitActive && (
+                <>
+                  <button
+                    type="button"
+                    className="chat-head-btn pane-menu-btn"
+                    aria-label="Pane actions"
+                    title="Pane actions"
+                    aria-haspopup="menu"
+                    aria-expanded={paneMenuAnchor !== null}
+                    onClick={(e) => {
+                      const anchor = e.currentTarget;
+                      setPaneMenuAnchor((prev) => (prev ? null : anchor));
+                    }}
+                  >
+                    <MoreIcon size={18} />
+                  </button>
+                  {paneMenuAnchor && (
+                    <PopoverMenu anchor={paneMenuAnchor} onClose={() => setPaneMenuAnchor(null)}>
+                      <button
+                        role="menuitem"
+                        className="menu-item"
+                        onClick={() => {
+                          setPaneMenuAnchor(null);
+                          sessionController.startDraft();
+                        }}
+                      >
+                        Replace with new chat
+                      </button>
+                      <button
+                        role="menuitem"
+                        className="menu-item"
+                        onClick={() => {
+                          setPaneMenuAnchor(null);
+                          removePrimaryFromSplit();
+                        }}
+                      >
+                        Remove from split
+                      </button>
+                    </PopoverMenu>
+                  )}
+                </>
+              )}
+            </>
           )}
         </header>
 
@@ -607,7 +698,7 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
         )}
       </div>
 
-      {activeId && showTree && workspaceFits && (
+      {workspaceChatId && showTree && workspaceFits && (
         <ResizeHandle
           side="right"
           label="Resize workspace panel"
@@ -620,19 +711,20 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
           onReset={handleWorkspaceReset}
         />
       )}
-      {activeId && (
+      {workspaceChatId && (
         <aside className={`ftree-aside ${showTree && workspaceFits ? 'is-open' : ''}`}>
-          {showTree && workspaceFits && <WorkspacePanel chatId={activeId} />}
+          {showTree && workspaceFits && <WorkspacePanel chatId={workspaceChatId} />}
         </aside>
       )}
-      {activeId && (
+      {workspaceChatId && (
         <FilePreview
           workspaceOpen={showTree}
           workspaceWidth={layoutWorkspaceWidth}
           navOpen={navOpen}
+          chatId={workspaceChatId}
         />
       )}
-      {activeId && showTree && (
+      {workspaceChatId && showTree && (
         <div
           className="ftree-backdrop"
           onClick={() => setShowTree(false)}

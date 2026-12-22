@@ -3,6 +3,27 @@ interface IconProps {
   className?: string;
 }
 
+/** Two panes side by side - splits the chat into a second pane. */
+export function SplitIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <line x1="12" y1="4" x2="12" y2="20" />
+    </svg>
+  );
+}
+
 /** An arrow leaving a window - pops the preview out into its own window. */
 export function PopOutIcon({ size = 16, className }: IconProps) {
   return (

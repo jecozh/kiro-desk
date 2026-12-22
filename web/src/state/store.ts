@@ -24,6 +24,7 @@ import {
 
 import { bumpChatToTop, clearProject, upsertChat } from './chats.js';
 import { removeProject, sortProjects, upsertProject } from './projects.js';
+import { loadSplitView, saveSplitView, type SplitPaneId } from './splitView.js';
 import { classifyTurnFailure } from '../util/turnFailure.js';
 import { uuid } from '../util/uuid.js';
 import type { ConnStatus } from '../api/SessionSocket.js';
@@ -151,6 +152,12 @@ export interface KiroDeskState {
   desktopUpdate: UpdateCheckResult | null;
   /** Follow-up prompts queued while a turn runs, dispatched FIFO once turns finish. */
   promptQueue: QueuedPrompt[];
+  /** Whether the second (read-only) pane renders beside the chat on desktop. */
+  splitOpen: boolean;
+  /** The chat shown in the second pane; remembered while the split is closed. */
+  splitChatId: string | null;
+  /** The pane that owns the workspace panel and status rail focus. */
+  splitFocused: SplitPaneId;
 
   bumpFsPath: (path: string) => void;
   setWatchedPaths: (paths: string[]) => void;
@@ -211,7 +218,14 @@ export interface KiroDeskState {
   setChatArchived: (id: string, archived: boolean) => void;
   setChatIconRow: (id: string, icon: string | null) => void;
   setChatPermissionMode: (chatId: string, mode: PermissionMode) => void;
+  openSplit: (chatId: string) => void;
+  toggleSplit: (fallbackChatId?: string | null) => void;
+  closeSplit: () => void;
+  setSplitChat: (chatId: string) => void;
+  focusSplitPane: (pane: SplitPaneId) => void;
 }
+
+const initialSplit = loadSplitView();
 
 export const useStore = create<KiroDeskState>((set, get) => ({
   chats: [],
@@ -257,6 +271,9 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   gitRefreshKey: 0,
   desktopUpdate: null,
   promptQueue: [],
+  splitOpen: initialSplit.open,
+  splitChatId: initialSplit.chatId,
+  splitFocused: 'primary',
 
   setConnStatus: (connStatus) => set({ connStatus }),
   setCreateError: (createError) => set({ createError }),
@@ -381,6 +398,41 @@ export const useStore = create<KiroDeskState>((set, get) => ({
         sess.chatId === chatId ? { ...sess, permissionMode: mode } : sess,
       ),
     })),
+
+  openSplit: (chatId) => {
+    if (!chatId) return;
+    set({ splitOpen: true, splitChatId: chatId });
+    saveSplitView({ open: true, chatId });
+  },
+
+  toggleSplit: (fallbackChatId = null) => {
+    const s = get();
+    if (s.splitOpen) {
+      set({ splitOpen: false, splitFocused: 'primary' });
+      saveSplitView({ open: false, chatId: s.splitChatId });
+      return;
+    }
+    const chatId = s.splitChatId ?? fallbackChatId ?? null;
+    if (!chatId) return;
+    set({ splitOpen: true, splitChatId: chatId, splitFocused: 'primary' });
+    saveSplitView({ open: true, chatId });
+  },
+
+  closeSplit: () => {
+    const s = get();
+    set({ splitOpen: false, splitFocused: 'primary' });
+    saveSplitView({ open: false, chatId: s.splitChatId });
+  },
+
+  setSplitChat: (chatId) => {
+    if (!chatId) return;
+    const s = get();
+    set({ splitChatId: chatId });
+    saveSplitView({ open: s.splitOpen, chatId });
+  },
+
+  focusSplitPane: (splitFocused) =>
+    set((s) => (s.splitFocused === splitFocused ? {} : { splitFocused })),
 
   bumpFsPath: (path) =>
     set((s) => ({ fsVersion: { ...s.fsVersion, [path]: (s.fsVersion[path] ?? 0) + 1 } })),

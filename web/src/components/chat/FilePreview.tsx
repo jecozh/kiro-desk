@@ -505,6 +505,8 @@ export interface FilePreviewProps {
   workspaceOpen?: boolean;
   workspaceWidth?: number;
   navOpen?: boolean;
+  /** Chat the previewed file belongs to; defaults to the store's active chat. */
+  chatId?: string | null;
 }
 
 function PreviewDock({
@@ -607,11 +609,13 @@ export function FilePreview({
   workspaceOpen = false,
   workspaceWidth = 0,
   navOpen = false,
+  chatId: chatIdOverride,
 }: FilePreviewProps = {}) {
   const path = useStore((s) => s.previewPath);
   const highlightLine = useStore((s) => s.previewLine);
   const mode = useStore((s) => s.previewMode);
-  const chatId = useStore((s) => s.activeId);
+  const storeChatId = useStore((s) => s.activeId);
+  const chatId = chatIdOverride !== undefined ? chatIdOverride : storeChatId;
   const closeFilePreview = useStore((s) => s.closeFilePreview);
   const preview = usePreviewFile(path, chatId);
   const close = useCallback(() => closeFilePreview(), [closeFilePreview]);

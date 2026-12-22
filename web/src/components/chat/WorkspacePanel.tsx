@@ -20,7 +20,7 @@ export function WorkspacePanel({ chatId }: { chatId: string }) {
   const setOpen = useStore((s) => s.setWorkspacePanelOpen);
 
   return (
-    <div className="wsp">
+    <div className="wsp" data-chat-id={chatId}>
       <div className="wsp-tabs" role="tablist" aria-label="Workspace">
         {TABS.map((t) => (
           <button

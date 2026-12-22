@@ -19,7 +19,7 @@ import { ExternalSessionsPage } from './components/layout/ExternalSessionsPage.j
 import { ExternalSessionView } from './components/layout/ExternalSessionView.js';
 import { SessionOfficePage } from './components/office/SessionOfficePage.js';
 import { SharedOfficePage } from './components/office/SharedOfficePage.js';
-import { ChatPane } from './components/layout/ChatPane.js';
+import { SplitView } from './components/layout/SplitView.js';
 import { PreviewWindowPage } from './components/chat/PreviewWindowPage.js';
 import { TokenGate } from './components/common/TokenGate.js';
 import { ShortcutsModal } from './components/common/ShortcutsModal.js';
@@ -32,6 +32,8 @@ import {
   MIN_SIDEBAR_WIDTH,
   saveSidebarWidth,
 } from './state/panelSizes.js';
+import { isSplitAvailable, pickSplitChat } from './state/splitView.js';
+import { useSplitAvailable } from './state/useSplitAvailable.js';
 import {
   ACTIVITY_PAGE,
   ANALYTICS_PAGE,
@@ -142,6 +144,7 @@ export function Shell({ onLock }: { onLock: () => void }) {
   const projects = useStore((s) => s.projects);
   const sessionOffice = usePreferences((s) => s.features.sessionOffice);
   const sharedOffice = usePreferences((s) => s.features.sharedOffice);
+  const splitSupported = useSplitAvailable();
   const navigate = useNavigate();
   const {
     matchedId,
@@ -271,6 +274,13 @@ export function Shell({ onLock }: { onLock: () => void }) {
         }
         return;
       }
+      if (mod && !e.altKey && !e.shiftKey && (e.key === '\\' || e.code === 'Backslash')) {
+        if (!isSplitAvailable()) return;
+        e.preventDefault();
+        const s = useStore.getState();
+        s.toggleSplit(pickSplitChat(s.chats, s.activeId));
+        return;
+      }
       if (
         e.ctrlKey &&
         !e.metaKey &&
@@ -326,6 +336,7 @@ export function Shell({ onLock }: { onLock: () => void }) {
         onArchive={(id, archived) => void sessionController.archiveChat(id, archived)}
         onSetIcon={(id, icon) => void sessionController.setChatIcon(id, icon)}
         onLock={lock}
+        onSplit={splitSupported ? (id) => useStore.getState().openSplit(id) : undefined}
         projects={projects}
         onNewInProject={(id) => {
           sessionController.startDraft(id);
@@ -404,10 +415,12 @@ export function Shell({ onLock }: { onLock: () => void }) {
           onNew={() => sessionController.startDraft()}
         />
       ) : (
-        <ChatPane
+        <SplitView
           navOpen={navOpen}
           onToggleNav={() => setNavOpen((o) => !o)}
           isDraft={isDraft}
+          sidebarWidth={navOpen ? sidebarWidth : 0}
+          supported={splitSupported}
         />
       )}
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />

@@ -61,6 +61,8 @@ interface Props {
   onArchive?: (id: string, archived: boolean) => void;
   onSetIcon?: (id: string, icon: string | null) => void;
   onLock: () => void;
+  /** Opens this chat in the second pane when desktop split view is available. */
+  onSplit?: (id: string) => void;
   /** Folders remembered as projects, most recently used first. */
   projects?: ProjectSummary[];
   /** The plus on a project's header: open a draft in it. */
@@ -120,6 +122,7 @@ export function Sidebar({
   onArchive,
   onSetIcon,
   onLock,
+  onSplit,
   projects = [],
   onNewInProject,
   onProjectAdded,
@@ -521,6 +524,18 @@ export function Sidebar({
             >
               {s.pinned ? 'Unpin' : 'Pin'}
             </button>
+            {onSplit && (
+              <button
+                role="menuitem"
+                className="menu-item"
+                onClick={() => {
+                  closeRowMenu();
+                  onSplit(s.chatId);
+                }}
+              >
+                Split right
+              </button>
+            )}
             <button
               role="menuitem"
               className="menu-item"
