@@ -56,18 +56,30 @@ const more = () => host.querySelector('.dirpick-more') as HTMLElement | null;
 const opts = () => [...host.querySelectorAll('[role="option"]')] as HTMLElement[];
 const status = () => host.querySelector('.dirpick-status') as HTMLElement;
 
+/** A debounce the picker has not fired yet is invisible to the counters, so the quiet
+ *  spell has to outlast it. */
+const QUIET_MS = 250;
+
 /**
- * Wait out the picker's own 150ms debounce, then poll until every request it made has been
- * answered. Only the fixed part is a constant of ours; the waiting polls, so a slow box
- * makes this take longer rather than fail.
+ * Wait for the picker's listing to go quiet: every request it made answered, and none
+ * started for longer than its own 150ms debounce. Matching counters alone is not enough —
+ * a debounce that is merely late has not been counted yet, and the request it then makes
+ * lands in the assertions. Everything here polls, so a slow box takes longer, not wrong.
  */
-const settle = async (timeoutMs = 3000) => {
+const settle = async (timeoutMs = 5000) => {
   const started = Date.now();
+  let footprint = '';
+  let quietSince = started;
   while (Date.now() - started < timeoutMs) {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 10));
     });
-    if (Date.now() - started > 180 && responded === requested.length) return;
+    const now = `${requested.length}/${responded}`;
+    if (now !== footprint) {
+      footprint = now;
+      quietSince = Date.now();
+    }
+    if (requested.length > 0 && responded === requested.length && Date.now() - quietSince >= QUIET_MS) return;
   }
   assert.fail('the directory listing never settled');
 };
