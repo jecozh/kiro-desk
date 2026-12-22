@@ -9316,6 +9316,14 @@ button.cfg-item-main:not(:disabled) {
   width: min(100%, 460px);
   height: 140px;
 }
+.draft-hint {
+  margin: -8px 0 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--n4);
+  text-align: center;
+}
 .draft-cmd {
   display: flex;
   align-items: center;

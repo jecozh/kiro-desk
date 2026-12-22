@@ -339,6 +339,7 @@ describe('empty states and the draft splash', () => {
 
     const hero = host.querySelector('.draft-hero')!;
     assert.ok(hero.querySelector('svg.empty-vignette.draft-vignette'), 'the draft splash has a vignette');
+    assert.match(hero.querySelector('.draft-hint')?.textContent ?? '', /@.*files or folders/);
     const rows = [...host.querySelectorAll('.draft-commands .draft-cmd')] as HTMLButtonElement[];
     assert.deepEqual(
       rows.map((r) => r.querySelector('.draft-cmd-label')?.textContent),

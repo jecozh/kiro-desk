@@ -924,6 +924,32 @@ async fn workspace_confinement_fs_routes_and_multipart_uploads() {
         .await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(files["files"], json!(["sub/code.rs"]));
+    assert_eq!(files["directories"], json!([]));
+    assert_eq!(files["truncated"], false);
+
+    // Folders matching the filter come back alongside files; ignored folders stay out
+    let (st, _, listed) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/chats/{chat_id}/files?q=sub"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(listed["files"], json!(["sub/code.rs"]));
+    assert_eq!(listed["directories"], json!(["sub"]));
+
+    let (st, _, ignored) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/chats/{chat_id}/files?q=git"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(ignored["directories"], json!([]));
 
     // Preview text, raw HTML (CSP sandbox), binary hexdump, and traversal/symlink checks
     let req_preview = |path_q: &str| {

@@ -108,6 +108,7 @@ describe('Composer @file popover', () => {
       workspaceCalls.push(args);
       return {
         files: ['src/app.ts', 'src/api/rest.ts', 'README.md'],
+        directories: ['src/lib', 'docs/guides'],
         truncated: false,
       };
     };
@@ -169,6 +170,63 @@ describe('Composer @file popover', () => {
 
     await keyDown(input, 'Escape');
     assert.equal(host.querySelector('[role="listbox"]'), null);
+  });
+
+  it('renders matched folders with a folder icon and inserts a directory pill', async () => {
+    render(createElement(Composer, { chatId: 'chat-4', connStatus: 'connected' }));
+    const input = host.querySelector('textarea.composer-input') as HTMLTextAreaElement;
+
+    await setTextarea(input, '@src/li');
+    const options = [...host.querySelectorAll('[role="option"]')];
+    assert.equal(options.length, 1, 'only the matching folder');
+    assert.equal(options[0]!.querySelector('.composer-popover-label')?.textContent, 'lib');
+    assert.equal(options[0]!.querySelector('.composer-popover-desc')?.textContent, 'src');
+    const folderPath = options[0]!.querySelector('.composer-popover-icon svg path')?.getAttribute('d') ?? '';
+    assert.match(folderPath, /^M22 19/, 'rendered with FolderIcon, not FileIcon');
+
+    await keyDown(input, 'Enter');
+    assert.equal(input.value, '', 'the @ trigger is replaced by the pill');
+    assert.equal(host.querySelector('.composer-pill.is-dir .composer-pill-text')?.textContent, '@src/lib/');
+    assert.equal(host.querySelector('[role="listbox"]'), null, 'popover closes after selection');
+  });
+
+  it('sends a picked folder as a directory mention with a trailing slash', async () => {
+    const origSend = sessionController.send;
+    const sent: Any[] = [];
+    sessionController.send = (...args: Any[]) => {
+      sent.push(args);
+      return true;
+    };
+    try {
+      render(createElement(Composer, { chatId: 'chat-5', connStatus: 'connected' }));
+      const input = host.querySelector('textarea.composer-input') as HTMLTextAreaElement;
+
+      await setTextarea(input, '@src/li');
+      await keyDown(input, 'Enter');
+      await act(async () => {
+        (host.querySelector('button[aria-label="Send"]') as HTMLElement).dispatchEvent(
+          new w.MouseEvent('click', { bubbles: true }),
+        );
+      });
+      await Promise.resolve();
+
+      assert.equal(sent.length, 1);
+      const textBlocks = sent[0]![0].filter((b: Any) => b.type === 'text').map((b: Any) => b.text);
+      assert.ok(textBlocks.some((t: string) => t.includes('@src/lib/')));
+    } finally {
+      sessionController.send = origSend;
+    }
+  });
+
+  it('says files or folders when the @ popover has no matches', async () => {
+    render(createElement(Composer, { chatId: 'chat-6', connStatus: 'connected' }));
+    const input = host.querySelector('textarea.composer-input') as HTMLTextAreaElement;
+
+    await setTextarea(input, '@zzzzzz');
+    assert.equal(
+      host.querySelector('.composer-popover-empty')?.textContent,
+      'No matching files or folders',
+    );
   });
 });
 

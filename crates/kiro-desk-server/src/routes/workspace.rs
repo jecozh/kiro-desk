@@ -82,6 +82,7 @@ pub struct TreeResponse {
 #[derive(Debug, Serialize)]
 pub struct WorkspaceFileListResponse {
     pub files: Vec<String>,
+    pub directories: Vec<String>,
     pub truncated: bool,
 }
 
@@ -246,20 +247,51 @@ pub async fn list_workspace_files(
         .unwrap_or(DEFAULT_FILE_INDEX_LIMIT);
 
     let real_roots = [state.config.file_root.clone()];
+    let Some(index) = index_workspace_files(&resolved.real, &real_roots, &filter, limit) else {
+        return confine_error(workspace_not_found(&resolved.cwd));
+    };
+
+    (
+        StatusCode::OK,
+        Json(WorkspaceFileListResponse {
+            files: index.files,
+            directories: index.directories,
+            truncated: index.truncated,
+        }),
+    )
+        .into_response()
+}
+
+struct WorkspaceIndex {
+    files: Vec<String>,
+    directories: Vec<String>,
+    truncated: bool,
+}
+
+/// BFS over the chat workspace. Files and directories are capped separately so directory
+/// results never change which files come back.
+fn index_workspace_files(
+    root_real: &StdPath,
+    real_roots: &[PathBuf],
+    filter: &str,
+    limit: usize,
+) -> Option<WorkspaceIndex> {
     let mut files = Vec::new();
+    let mut directories = Vec::new();
     let mut truncated = false;
+    let mut stop = false;
     let mut visited = 0usize;
     let mut seen_dirs: HashSet<PathBuf> = HashSet::new();
-    seen_dirs.insert(resolved.real.clone());
+    seen_dirs.insert(root_real.to_path_buf());
     let mut queue: VecDeque<(PathBuf, String, usize)> = VecDeque::new();
-    queue.push_back((resolved.real.clone(), String::new(), 0));
+    queue.push_back((root_real.to_path_buf(), String::new(), 0));
 
     while let Some((real_dir, rel_dir, depth)) = queue.pop_front() {
         let read_dir = match std::fs::read_dir(&real_dir) {
             Ok(rd) => rd,
             Err(_) => {
                 if depth == 0 {
-                    return confine_error(workspace_not_found(&resolved.cwd));
+                    return None;
                 }
                 continue;
             }
@@ -271,6 +303,7 @@ pub async fn list_workspace_files(
         for d in dirents {
             if visited >= MAX_FILE_INDEX_VISITED {
                 truncated = true;
+                stop = true;
                 break;
             }
             visited += 1;
@@ -284,7 +317,7 @@ pub async fn list_workspace_files(
                 continue;
             }
 
-            let Some(target) = classify_dirent(&real_dir, &os_name, &ft, &real_roots) else {
+            let Some(target) = classify_dirent(&real_dir, &os_name, &ft, real_roots) else {
                 continue;
             };
 
@@ -298,30 +331,38 @@ pub async fn list_workspace_files(
                 if IGNORED_DIRS.contains(&name.as_str()) {
                     continue;
                 }
+                if filter.is_empty() || rel_path.to_lowercase().contains(filter) {
+                    if directories.len() >= limit {
+                        truncated = true;
+                    } else {
+                        directories.push(rel_path.clone());
+                    }
+                }
                 if depth < MAX_FILE_INDEX_DEPTH && seen_dirs.insert(target.real.clone()) {
                     queue.push_back((target.real, rel_path, depth + 1));
                 }
                 continue;
             }
 
-            if filter.is_empty() || rel_path.to_lowercase().contains(&filter) {
+            if filter.is_empty() || rel_path.to_lowercase().contains(filter) {
                 if files.len() >= limit {
                     truncated = true;
+                    stop = true;
                     break;
                 }
                 files.push(rel_path);
             }
         }
-        if truncated {
+        if stop {
             break;
         }
     }
 
-    (
-        StatusCode::OK,
-        Json(WorkspaceFileListResponse { files, truncated }),
-    )
-        .into_response()
+    Some(WorkspaceIndex {
+        files,
+        directories,
+        truncated,
+    })
 }
 
 pub async fn download_file(
@@ -1536,4 +1577,79 @@ pub async fn get_kiro_config(
         }),
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn touch(root: &StdPath, rel: &str) {
+        let path = root.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(path, "x").unwrap();
+    }
+
+    #[test]
+    fn index_filters_directories_like_files() {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path();
+        touch(root, "src/app.ts");
+        touch(root, "src/lib/util.ts");
+        touch(root, "docs/guide.md");
+        let roots = [root.to_path_buf()];
+
+        let index = index_workspace_files(root, &roots, "src", 500).unwrap();
+        assert_eq!(index.files, vec!["src/app.ts", "src/lib/util.ts"]);
+        assert_eq!(index.directories, vec!["src", "src/lib"]);
+        assert!(!index.truncated);
+    }
+
+    #[test]
+    fn index_skips_ignored_directories_for_files_and_directories() {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path();
+        touch(root, ".git/HEAD");
+        touch(root, "node_modules/pkg/index.js");
+        touch(root, "dist/bundle.js");
+        touch(root, ".worktrees/wt/notes.md");
+        touch(root, "src/keep.ts");
+        touch(root, "src/node_modules/dep.js");
+        touch(root, "visible_dir/file.txt");
+        let roots = [root.to_path_buf()];
+
+        let index = index_workspace_files(root, &roots, "", 500).unwrap();
+        assert_eq!(index.files, vec!["src/keep.ts", "visible_dir/file.txt"]);
+        assert_eq!(index.directories, vec!["src", "visible_dir"]);
+        assert!(!index.truncated);
+    }
+
+    #[test]
+    fn index_caps_directories_without_changing_files() {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        std::fs::create_dir_all(root.join("b")).unwrap();
+        touch(root, "z.txt");
+        let roots = [root.to_path_buf()];
+
+        let index = index_workspace_files(root, &roots, "", 1).unwrap();
+        assert_eq!(index.directories, vec!["a"]);
+        assert_eq!(index.files, vec!["z.txt"]);
+        assert!(index.truncated);
+
+        let files_only = {
+            let tmp = tempdir().unwrap();
+            let root = tmp.path();
+            touch(root, "a.txt");
+            touch(root, "b.txt");
+            let roots = [root.to_path_buf()];
+            index_workspace_files(root, &roots, "", 1).unwrap()
+        };
+        assert_eq!(files_only.files, vec!["a.txt"]);
+        assert!(files_only.directories.is_empty());
+        assert!(files_only.truncated);
+    }
 }

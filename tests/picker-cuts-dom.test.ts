@@ -351,7 +351,11 @@ describe('the composer while a turn runs', () => {
       assert.equal(host.querySelector('[aria-label="Send to the running turn"]'), null, 'nothing to send yet');
       assert.ok(host.querySelector('[aria-label="Stop"]'), 'an empty box shows Stop');
       const input = host.querySelector('textarea.composer-input') as HTMLTextAreaElement;
-      assert.equal(input.placeholder, 'Write a message…', 'the same text while a turn runs');
+      assert.equal(
+        input.placeholder,
+        'Write a message… type @ for files and folders',
+        'the same text while a turn runs',
+      );
       act(() => {
         Object.getOwnPropertyDescriptor(w.HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'Also do X');
         input.dispatchEvent(new w.Event('input', { bubbles: true }));

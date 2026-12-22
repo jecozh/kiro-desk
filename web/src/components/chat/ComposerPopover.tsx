@@ -7,7 +7,7 @@ import {
   formatConversationMarkdown,
   slugifyFilename,
 } from '../../util/exportMarkdown.js';
-import { CodeIcon, FileIcon, WorkflowIcon } from '../common/icons.js';
+import { CodeIcon, FileIcon, FolderIcon, WorkflowIcon } from '../common/icons.js';
 
 export interface ComposerTrigger {
   kind: 'file' | 'slash';
@@ -26,7 +26,7 @@ export interface BuiltInCommand {
 
 export interface ComposerPopoverItem {
   id: string;
-  kind: 'file' | 'command' | 'skill' | 'workflow';
+  kind: 'file' | 'directory' | 'command' | 'skill' | 'workflow';
   label: string;
   description?: string;
   value: string;
@@ -166,7 +166,7 @@ export function ComposerPopover({
           {loading
             ? 'Loading…'
             : kind === 'file'
-              ? 'No matching files'
+              ? 'No matching files or folders'
               : 'No matching commands'}
         </div>
       ) : (
@@ -188,6 +188,8 @@ export function ComposerPopover({
               <span className="composer-popover-icon">
                 {item.kind === 'file' ? (
                   <FileIcon size={14} />
+                ) : item.kind === 'directory' ? (
+                  <FolderIcon size={14} />
                 ) : item.kind === 'workflow' ? (
                   <WorkflowIcon size={14} />
                 ) : (

@@ -7,20 +7,23 @@ export function DraftCommands() {
   const prefillComposer = useStore((s) => s.prefillComposer);
 
   return (
-    <div className="draft-commands" role="group" aria-label="Composer commands">
-      {BUILT_IN_COMMANDS.map((cmd) => (
-        <button
-          key={cmd.name}
-          type="button"
-          className="draft-cmd"
-          onClick={() => prefillComposer(`${cmd.label} `)}
-          title={cmd.description}
-        >
-          <TerminalIcon size={13} className="draft-cmd-icon" />
-          <span className="draft-cmd-label">{cmd.label}</span>
-          <span className="draft-cmd-desc">{cmd.description}</span>
-        </button>
-      ))}
-    </div>
+    <>
+      <div className="draft-commands" role="group" aria-label="Composer commands">
+        {BUILT_IN_COMMANDS.map((cmd) => (
+          <button
+            key={cmd.name}
+            type="button"
+            className="draft-cmd"
+            onClick={() => prefillComposer(`${cmd.label} `)}
+            title={cmd.description}
+          >
+            <TerminalIcon size={13} className="draft-cmd-icon" />
+            <span className="draft-cmd-label">{cmd.label}</span>
+            <span className="draft-cmd-desc">{cmd.description}</span>
+          </button>
+        ))}
+      </div>
+      <p className="draft-hint">Type @ to mention files or folders</p>
+    </>
   );
 }

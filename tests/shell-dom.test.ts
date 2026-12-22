@@ -202,7 +202,10 @@ describe('composer', () => {
     assert.ok(host.querySelector('button[aria-label="Send"].composer-send'));
     const input = host.querySelector('.composer-box > textarea.composer-input') as HTMLTextAreaElement;
     assert.ok(input, 'the textarea is inside the card');
-    assert.equal(input.getAttribute('placeholder'), 'Write a message…');
+    assert.equal(
+      input.getAttribute('placeholder'),
+      'Write a message… type @ for files and folders',
+    );
     assert.ok(host.querySelector('.composer-box .composer-actions .composer-actions-right'));
   });
 
