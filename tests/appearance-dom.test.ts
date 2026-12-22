@@ -389,10 +389,10 @@ describe('where the controls render', () => {
     pane(true);
     assert.equal(host.querySelectorAll('button.width-toggle').length, 1);
     const head = [...host.querySelectorAll('.chat-head > *')].map((e) => e.className);
-    assert.deepEqual(head, ['navbtn', 'chat-head-btn width-toggle']);
+    assert.deepEqual(head, ['navbtn', 'chat-rail', 'chat-head-btn width-toggle']);
   });
 
-  it('the sidebar footer holds the theme item once, after Settings', () => {
+  it('the sidebar rail footer holds the theme item once, after Settings', () => {
     act(() => {
       root.render(
         createElement(
@@ -415,11 +415,15 @@ describe('where the controls render', () => {
       );
     });
     assert.equal(host.querySelectorAll('.theme-toggle').length, 1);
-    const items = [...host.querySelectorAll('.sidebar-foot > button')].map((b) => b.textContent);
+    const items = [...host.querySelectorAll('.sidebar-foot > button')].map((b) => b.getAttribute('aria-label'));
     assert.equal(items.length, 2);
     assert.equal(items[0], 'Settings');
     assert.match(items[1]!, /^(Light|Dark) mode$/);
-    assert.ok(host.querySelector('.sidebar-foot .theme-toggle')!.classList.contains('snav-item'));
+    const toggle = host.querySelector('.sidebar-foot .theme-toggle')!;
+    assert.ok(toggle.classList.contains('snav-item'));
+    assert.ok(toggle.classList.contains('rail-item'), 'the rail variant is icon-only');
+    assert.equal(toggle.textContent?.trim(), '');
+    assert.match(toggle.getAttribute('title') ?? '', /^Switch to (light|dark) theme$/);
     assert.equal(host.querySelector('nav.sidebar-nav .theme-toggle'), null, 'no longer in the top nav');
   });
 });

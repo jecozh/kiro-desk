@@ -23,6 +23,21 @@ export function TokenGate({ onReady }: { onReady: () => void }) {
 
   return (
     <div className="gate">
+      <svg
+        className="gate-frame"
+        viewBox="0 0 320 8"
+        width="320"
+        height="8"
+        preserveAspectRatio="none"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1"
+        strokeLinecap="round"
+        aria-hidden
+      >
+        <path d="M0 7.5h320" vectorEffect="non-scaling-stroke" />
+        <path d="M1 1v6.5M319 1v6.5M80 4v3.5M240 4v3.5" vectorEffect="non-scaling-stroke" />
+      </svg>
       <img className="gate-logo" src="/logo.svg" alt="" />
       <h1 className="gate-title">Kiro Desk</h1>
       <p className="gate-sub">Enter your access token to continue.</p>
@@ -47,6 +62,21 @@ export function TokenGate({ onReady }: { onReady: () => void }) {
       <p className="gate-hint">
         Don't have it? On the machine running Kiro Desk, run <code>kiro-desk token</code>.
       </p>
+      <svg
+        className="gate-frame gate-frame-bottom"
+        viewBox="0 0 320 8"
+        width="320"
+        height="8"
+        preserveAspectRatio="none"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1"
+        strokeLinecap="round"
+        aria-hidden
+      >
+        <path d="M0 0.5h320" vectorEffect="non-scaling-stroke" />
+        <path d="M1 7V0.5M319 7V0.5M80 4V0.5M240 4V0.5" vectorEffect="non-scaling-stroke" />
+      </svg>
     </div>
   );
 }

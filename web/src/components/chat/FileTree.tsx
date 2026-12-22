@@ -6,6 +6,7 @@ import { useStore } from '../../state/store.js';
 import { ChangeFolderSheet } from '../sessions/ChangeFolderSheet.js';
 import { PopoverMenu } from '../common/PopoverMenu.js';
 import { ConfirmDialog } from '../common/ConfirmDialog.js';
+import { EmptyState } from '../common/EmptyState.js';
 import { detectEditors, isDesktop, openInEditor } from '../../util/desktop.js';
 import {
   WORKSPACE_PATH_MIME,
@@ -931,7 +932,7 @@ export function FileTree({ chatId, onClose }: FileTreeProps) {
           </div>
         )}
         {!rootLoading && !rootError && rootEntries.length === 0 && !creatingAtRoot && (
-          <div className="ftree-empty">No files</div>
+          <EmptyState className="ftree-empty" kind="files" title="No files" />
         )}
         {!rootError &&
           creatingAtRoot &&

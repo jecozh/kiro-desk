@@ -17,8 +17,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatSummary, ProjectSummary } from '@kiro-desk/shared';
 import {
   ActivityIcon,
-  CalendarIcon,
   ChartIcon,
+  ChatBubbleIcon,
+  CheckIcon,
   ChevronIcon,
   FolderIcon,
   GearIcon,
@@ -35,6 +36,7 @@ import { SearchModal } from '../sessions/SearchModal.js';
 import { ProjectSheet } from '../sessions/ProjectSheet.js';
 import { SettingsModal } from '../sessions/SettingsModal.js';
 import { ConfirmDialog } from '../common/ConfirmDialog.js';
+import { ChatStatusGlyph } from '../common/ChatStatusGlyph.js';
 import { useFadingScrollbar } from '../common/useFadingScrollbar.js';
 import { ActivityStrip } from './ActivityStrip.js';
 import { ThreadIconPicker, renderThreadIcon } from '../chat/ThreadIconPicker.js';
@@ -60,6 +62,8 @@ interface Props {
   onArchive?: (id: string, archived: boolean) => void;
   onSetIcon?: (id: string, icon: string | null) => void;
   onLock: () => void;
+  /** Opens this chat in the second pane when desktop split view is available. */
+  onSplit?: (id: string) => void;
   /** Folders remembered as projects, most recently used first. */
   projects?: ProjectSummary[];
   /** The plus on a project's header: open a draft in it. */
@@ -119,6 +123,7 @@ export function Sidebar({
   onArchive,
   onSetIcon,
   onLock,
+  onSplit,
   projects = [],
   onNewInProject,
   onProjectAdded,
@@ -129,11 +134,13 @@ export function Sidebar({
 }: Props) {
   const navigate = useNavigate();
   // The page and every session under it.
+  const onChats = useMatch(CHATS_PAGE) !== null;
   const onExternal = useMatch({ path: EXTERNAL_PAGE, end: false }) !== null;
   const onActivity = useMatch(ACTIVITY_PAGE) !== null;
   const onOffice = useMatch(SHARED_OFFICE_PAGE) !== null;
   const onAnalytics = useMatch(ANALYTICS_PAGE) !== null;
   const sharedOffice = usePreferences((s) => s.features.sharedOffice);
+  const chatStatus = useStore((s) => s.chatStatus);
   const desktopUpdate = useStore((s) => s.desktopUpdate);
   const updateAvailable = Boolean(desktopUpdate?.available);
   const [internalSearchOpen, setInternalSearchOpen] = useState(false);
@@ -149,6 +156,7 @@ export function Sidebar({
   const [draft, setDraft] = useState('');
   const [grouped, setGrouped] = useState(loadGrouped);
   const [addingProject, setAddingProject] = useState(false);
+  const [listMenuAnchor, setListMenuAnchor] = useState<HTMLElement | null>(null);
   const [projectMenu, setProjectMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
   const [projectDraft, setProjectDraft] = useState('');
@@ -166,6 +174,7 @@ export function Sidebar({
     setMenuAnchor(null);
   }, []);
   const closeProjectMenu = useCallback(() => setProjectMenu(null), []);
+  const closeListMenu = useCallback(() => setListMenuAnchor(null), []);
 
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -216,12 +225,6 @@ export function Sidebar({
       return next;
     });
   }, [activeId, activeKey]);
-  const viewAll = nonEphemeral.length > 0 && (
-    <Link className="sidebar-viewall" to={CHATS_PAGE} onClick={onViewAll}>
-      View all
-    </Link>
-  );
-
   const toggleGrouped = () => {
     saveGrouped(!grouped);
     setGrouped(!grouped);
@@ -235,19 +238,7 @@ export function Sidebar({
       return next;
     });
 
-  const groupButton = (
-    <button
-      className={`iconbtn sidebar-section-btn sidebar-group-btn${grouped ? ' is-on' : ''}`}
-      aria-label="Group chats by date"
-      aria-pressed={grouped}
-      title={grouped ? 'Stop grouping by date' : 'Group by date'}
-      onClick={toggleGrouped}
-    >
-      <CalendarIcon size={15} />
-    </button>
-  );
-
-  const sectionHead = (label: string, action?: React.ReactNode, open?: boolean, key = label) => (
+  const sectionHead = (label: string, open?: boolean, key = label) => (
     <div className="sidebar-section-head">
       {open === undefined ? (
         <span className="sidebar-section-title">{label}</span>
@@ -257,17 +248,16 @@ export function Sidebar({
           <ChevronIcon size={12} className={`sidebar-section-chevron${open ? '' : ' is-closed'}`} />
         </button>
       )}
-      {action}
     </div>
   );
 
   /** `scope` keeps the fold state of a date group apart from the same label elsewhere. */
-  const section = (label: string, chats: ChatSummary[], action?: React.ReactNode, scope = '') => {
+  const section = (label: string, chats: ChatSummary[], scope = '') => {
     const key = scope + label;
     const open = !collapsed.has(key);
     return (
       <section key={key} className="sidebar-section" aria-label={label}>
-        {sectionHead(label, action, open, key)}
+        {sectionHead(label, open, key)}
         {open && <div className="sidebar-list">{chats.map(renderRow)}</div>}
       </section>
     );
@@ -336,14 +326,6 @@ export function Sidebar({
           <div className="sproj-actions">
             <button
               className="iconbtn sproj-btn"
-              aria-label={`New chat in ${p.name}`}
-              title="New chat in this project"
-              onClick={() => onNewInProject?.(p.projectId)}
-            >
-              <PlusIcon size={15} />
-            </button>
-            <button
-              className="iconbtn sproj-btn"
               aria-label="Project actions"
               aria-haspopup="menu"
               aria-expanded={menuOpen}
@@ -357,6 +339,16 @@ export function Sidebar({
           </div>
           {projectMenu && menuOpen && (
             <PopoverMenu anchor={projectMenu.anchor} onClose={closeProjectMenu}>
+              <button
+                role="menuitem"
+                className="menu-item"
+                onClick={() => {
+                  closeProjectMenu();
+                  onNewInProject?.(p.projectId);
+                }}
+              >
+                New chat in this project
+              </button>
               <button
                 role="menuitem"
                 className="menu-item"
@@ -396,7 +388,7 @@ export function Sidebar({
           (shown.length === 0 ? (
             <p className="sproj-empty">{all.length === 0 ? 'No chats yet' : 'Chats are pinned above'}</p>
           ) : grouped ? (
-            groupByDate(shown).map((g) => section(g.label, g.chats, undefined, `${key}:`))
+            groupByDate(shown).map((g) => section(g.label, g.chats, `${key}:`))
           ) : (
             <div className="sidebar-list">{shown.map(renderRow)}</div>
           ))}
@@ -415,19 +407,17 @@ export function Sidebar({
     if (persistent.length === 0) {
       return (
         <>
-          {sectionHead(hasProjects ? 'Scratch' : 'Chats', hasProjects ? undefined : groupButton)}
+          {sectionHead(hasProjects ? 'Scratch' : 'Chats')}
           {emptyChats}
         </>
       );
     }
     if (unpinned.length === 0) return null;
-    if (!grouped) return section(hasProjects ? 'Scratch' : 'Chats', unpinned, hasProjects ? undefined : groupButton);
+    if (!grouped) return section(hasProjects ? 'Scratch' : 'Chats', unpinned);
     return (
       <>
         {hasProjects && sectionHead('Scratch')}
-        {groupByDate(unpinned).map((g, i) =>
-          section(g.label, g.chats, i === 0 && !hasProjects ? groupButton : undefined, 'scratch:'),
-        )}
+        {groupByDate(unpinned).map((g) => section(g.label, g.chats, 'scratch:'))}
       </>
     );
   };
@@ -488,6 +478,7 @@ export function Sidebar({
           <span className="srow-title" title={s.title}>
             {s.title}
           </span>
+          {chatStatus[s.chatId] && <ChatStatusGlyph status={chatStatus[s.chatId]!} />}
         </Link>
       )}
 
@@ -518,6 +509,18 @@ export function Sidebar({
             >
               {s.pinned ? 'Unpin' : 'Pin'}
             </button>
+            {onSplit && (
+              <button
+                role="menuitem"
+                className="menu-item"
+                onClick={() => {
+                  closeRowMenu();
+                  onSplit(s.chatId);
+                }}
+              >
+                Split right
+              </button>
+            )}
             <button
               role="menuitem"
               className="menu-item"
@@ -573,127 +576,183 @@ export function Sidebar({
 
   return (
     <aside className="sidebar">
-      <header className={`sidebar-head${scrolled ? ' is-scrolled' : ''}`}>
-        <span className="brand">
-          <img className="brand-logo" src="/logo.svg" alt="" />
-          <span className="wordmark">Kiro Desk</span>
-        </span>
-      </header>
-
-      <div className="sidebar-scroll fade-scroll" onScroll={onListScroll}>
+      <div className="sidebar-rail">
         <nav className="sidebar-nav" aria-label="Kiro Desk">
-          <button className="snav-item" onClick={onNew}>
+          <Link
+            className={`snav-item rail-item${onChats ? ' is-active' : ''}`}
+            to={CHATS_PAGE}
+            aria-label="Chats"
+            title="Chats"
+            aria-current={onChats ? 'page' : undefined}
+            onClick={onViewAll}
+          >
             <span className="sb-icon">
-              <PlusIcon size={16} />
+              <ChatBubbleIcon size={16} />
             </span>
-            New
-          </button>
-          <button className="snav-item" onClick={() => setSearchOpen(true)}>
+          </Link>
+          <button
+            className="snav-item rail-item"
+            aria-label="Search"
+            title="Search"
+            onClick={() => setSearchOpen(true)}
+          >
             <span className="sb-icon">
               <SearchIcon size={16} />
             </span>
-            Search
           </button>
           <Link
-            className={`snav-item${onExternal ? ' is-active' : ''}`}
-            to={EXTERNAL_PAGE}
-            aria-current={onExternal ? 'page' : undefined}
-            onClick={onOpenExternal}
-          >
-            <span className="sb-icon">
-              <InboxIcon size={16} />
-            </span>
-            External sessions
-          </Link>
-          <Link
-            className={`snav-item${onActivity ? ' is-active' : ''}`}
+            className={`snav-item rail-item${onActivity ? ' is-active' : ''}`}
             to={ACTIVITY_PAGE}
+            aria-label="Activity"
+            title="Activity"
             aria-current={onActivity ? 'page' : undefined}
             onClick={onViewAll}
           >
             <span className="sb-icon">
               <ActivityIcon size={16} />
             </span>
-            Activity
           </Link>
-          {sharedOffice && (
-            <Link
-              className={`snav-item${onOffice ? ' is-active' : ''}`}
-              to={SHARED_OFFICE_PAGE}
-              aria-current={onOffice ? 'page' : undefined}
-              onClick={onViewAll}
-            >
-              <span className="sb-icon">
-                <OfficeIcon size={16} />
-              </span>
-              Office
-            </Link>
-          )}
           <Link
-            className={`snav-item${onAnalytics ? ' is-active' : ''}`}
+            className={`snav-item rail-item${onAnalytics ? ' is-active' : ''}`}
             to={ANALYTICS_PAGE}
+            aria-label="Analytics"
+            title="Analytics"
             aria-current={onAnalytics ? 'page' : undefined}
             onClick={onViewAll}
           >
             <span className="sb-icon">
               <ChartIcon size={16} />
             </span>
-            Analytics
+          </Link>
+          {sharedOffice && (
+            <Link
+              className={`snav-item rail-item${onOffice ? ' is-active' : ''}`}
+              to={SHARED_OFFICE_PAGE}
+              aria-label="Office"
+              title="Office"
+              aria-current={onOffice ? 'page' : undefined}
+              onClick={onViewAll}
+            >
+              <span className="sb-icon">
+                <OfficeIcon size={16} />
+              </span>
+            </Link>
+          )}
+          <Link
+            className={`snav-item rail-item${onExternal ? ' is-active' : ''}`}
+            to={EXTERNAL_PAGE}
+            aria-label="External sessions"
+            title="External sessions"
+            aria-current={onExternal ? 'page' : undefined}
+            onClick={onOpenExternal}
+          >
+            <span className="sb-icon">
+              <InboxIcon size={16} />
+            </span>
           </Link>
         </nav>
 
-        <ActivityStrip sessions={sessions} onOpen={onViewAll} />
-
-        {pinned.length > 0 && section('Pinned', pinned)}
-
-        <div className="sidebar-projects" role="group" aria-label="Projects">
-          <div className="sidebar-section-head">
-            <span className="sidebar-section-title">Projects</span>
-            {hasProjects && groupButton}
-            <button
-              className="iconbtn sidebar-section-btn"
-              aria-label="Add project"
-              title="Add project"
-              onClick={() => setAddingProject(true)}
-            >
-              <PlusIcon size={15} />
-            </button>
-          </div>
-          {projectError && (
-            <p className="sidebar-error" role="alert">
-              {projectError}
-            </p>
-          )}
-          {!hasProjects && <p className="sidebar-hint">Add a folder to keep its chats together.</p>}
+        <div className="sidebar-foot">
+          <button
+            className="snav-item rail-item"
+            aria-label="Settings"
+            title="Settings"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <span className="sb-icon">
+              <GearIcon size={16} />
+              {updateAvailable && (
+                <span
+                  className="settings-update-dot"
+                  role="img"
+                  aria-label="Update available"
+                  title={
+                    desktopUpdate?.latestVersion
+                      ? `Version ${desktopUpdate.latestVersion} is available`
+                      : 'Update available'
+                  }
+                />
+              )}
+            </span>
+          </button>
+          <ThemeToggleButton iconOnly />
         </div>
-        {projects.map(projectSection)}
-
-        {scratchSection()}
-        {archived.length > 0 && section('Archived', archived)}
-        {viewAll}
       </div>
 
-      {/* Outside .sidebar-scroll, so it stays put while the list scrolls. */}
-      <div className="sidebar-foot">
-        <button className="snav-item" onClick={() => setSettingsOpen(true)}>
-          <span className="sb-icon">
-            <GearIcon size={16} />
-            {updateAvailable && (
-              <span
-                className="settings-update-dot"
-                role="img"
-                aria-label="Update available"
-                title={
-                  desktopUpdate?.latestVersion
-                    ? `Version ${desktopUpdate.latestVersion} is available`
-                    : 'Update available'
-                }
-              />
-            )}
+      <div className="sidebar-col">
+        <header className={`sidebar-head${scrolled ? ' is-scrolled' : ''}`}>
+          <span className="brand">
+            <img className="brand-logo" src="/logo.svg" alt="" />
+            <span className="wordmark">Kiro Desk</span>
           </span>
-          Settings
-        </button>
-        <ThemeToggleButton />
+        </header>
+
+        <div className="sidebar-scroll fade-scroll" onScroll={onListScroll}>
+          <button className="sidebar-new" onClick={onNew}>
+            <span className="sb-icon">
+              <PlusIcon size={16} />
+            </span>
+            New chat
+          </button>
+
+          <ActivityStrip sessions={sessions} onOpen={onViewAll} />
+
+          {pinned.length > 0 && section('Pinned', pinned)}
+
+          <div className="sidebar-projects" role="group" aria-label="Projects">
+            <div className="sidebar-section-head">
+              <span className="sidebar-section-title">Projects</span>
+              <button
+                className="iconbtn sidebar-section-btn"
+                aria-label="Projects options"
+                title="Projects options"
+                aria-haspopup="menu"
+                aria-expanded={listMenuAnchor !== null}
+                onClick={(e) => setListMenuAnchor(listMenuAnchor ? null : e.currentTarget)}
+              >
+                <MoreIcon size={16} />
+              </button>
+            </div>
+            {listMenuAnchor && (
+              <PopoverMenu anchor={listMenuAnchor} onClose={closeListMenu}>
+                <button
+                  role="menuitem"
+                  className="menu-item"
+                  onClick={() => {
+                    closeListMenu();
+                    setAddingProject(true);
+                  }}
+                >
+                  Add project
+                </button>
+                <button
+                  role="menuitemcheckbox"
+                  aria-checked={grouped}
+                  className="menu-item rail-menu-item"
+                  onClick={() => {
+                    toggleGrouped();
+                    closeListMenu();
+                  }}
+                >
+                  <span className="rail-menu-check" aria-hidden>
+                    {grouped && <CheckIcon size={14} />}
+                  </span>
+                  <span>Group chats by date</span>
+                </button>
+              </PopoverMenu>
+            )}
+            {projectError && (
+              <p className="sidebar-error" role="alert">
+                {projectError}
+              </p>
+            )}
+            {!hasProjects && <p className="sidebar-hint">Add a folder to keep its chats together.</p>}
+          </div>
+          {projects.map(projectSection)}
+
+          {scratchSection()}
+          {archived.length > 0 && section('Archived', archived)}
+        </div>
       </div>
 
       {iconPickerChat && (

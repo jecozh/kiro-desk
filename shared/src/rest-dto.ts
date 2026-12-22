@@ -539,6 +539,7 @@ export interface RevertCheckpointRequest {
 
 export interface WorkspaceFileListResponse {
   files: string[];
+  directories: string[];
   truncated: boolean;
 }
 

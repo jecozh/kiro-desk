@@ -10,6 +10,7 @@ import { api } from '../../api/rest.js';
 import { sessionController } from '../../state/sessionController.js';
 import { useStore } from '../../state/store.js';
 import { ChevronIcon, RefreshIcon } from '../common/icons.js';
+import { EmptyState } from '../common/EmptyState.js';
 import { Collapse } from './Collapse.js';
 
 type GroupId = 'agents' | 'skills' | 'steering' | 'mcp';
@@ -64,7 +65,11 @@ function GroupSection({
       </button>
       <Collapse open={open}>
         <div className="cfg-group-body" id={`cfg-group-${id}`} role="region" aria-labelledby={`cfg-head-${id}`}>
-          {count === 0 ? <p className="cfg-empty">{empty}</p> : children}
+          {count === 0 ? (
+            <EmptyState compact className="cfg-empty" kind="config" title={empty} />
+          ) : (
+            children
+          )}
         </div>
       </Collapse>
     </section>

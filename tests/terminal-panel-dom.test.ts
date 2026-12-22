@@ -115,8 +115,9 @@ function makeFakeTerminal() {
     open(el: HTMLElement) {
       opened = el;
     },
-    write(data: string | Uint8Array) {
+    write(data: string | Uint8Array, callback?: () => void) {
       writes.push(data);
+      callback?.();
     },
     focus() {
       focused++;
@@ -285,13 +286,14 @@ describe('TerminalPanel', () => {
       jsonFrames(socket).some((f) => f.type === 'resize' && f.cols === 120 && f.rows === 40),
     );
 
-    // Server PTY output arrives as binary and is written to xterm.
+    // Server PTY output arrives as binary and is written to xterm on the next frame.
     await act(async () => {
       socket.emitMessage(new Uint8Array([104, 105]).buffer);
     });
-    const lastWrite = fake.state().writes.at(-1);
-    assert.ok(lastWrite instanceof Uint8Array);
-    assert.equal(new TextDecoder().decode(lastWrite), 'hi');
+    await waitFor('output written', () => {
+      const lastWrite = fake.state().writes.at(-1);
+      return lastWrite instanceof Uint8Array && new TextDecoder().decode(lastWrite) === 'hi';
+    });
 
     // Server error control frames update the status text.
     await act(async () => {

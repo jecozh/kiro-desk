@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { PushConfigResponse, SettingsResponse, ToolsResponse, UpdateDefaultsRequest } from '@kiro-desk/shared';
 import { api } from '../../api/rest.js';
@@ -19,11 +19,18 @@ import {
   type UpdateCheckResult,
 } from '../../util/desktop.js';
 import { Dropdown } from '../common/Dropdown.js';
-import { ChevronRightIcon, CloseIcon, LockIcon, PlusIcon, TrashIcon } from '../common/icons.js';
+import { ChevronRightIcon, CloseIcon, LockIcon, PlusIcon, SearchIcon, TrashIcon } from '../common/icons.js';
 import { AppearanceCard } from '../controls/AppearanceControls.js';
 import { effortName } from '../controls/Pickers.js';
 import { useModalFocus } from '../common/useModalFocus.js';
 import { DevicesPanel } from './DevicesPanel.js';
+import {
+  FilterCard,
+  Highlight,
+  SettingsSearchProvider,
+  useCardMatch,
+  useSettingsQuery,
+} from './settingsSearch.js';
 
 type Tab = 'general' | 'tools' | 'account' | 'about';
 
@@ -40,13 +47,28 @@ interface Props {
 }
 
 /** Kiro Desk's settings, one tab per area. Each tab holds everything for its area, so none
- *  opens another dialog. */
+ *  opens another dialog. The search runs across every tab at once. */
 export function SettingsModal({ onClose, onLock }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   useModalFocus(panelRef);
   const [tab, setTab] = useState<Tab>('general');
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [matchCount, setMatchCount] = useState(0);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  const matchedCards = useRef(new Set<string>());
+
+  const registerMatch = useCallback((id: string) => {
+    matchedCards.current.add(id);
+    setMatchCount(matchedCards.current.size);
+    return () => {
+      matchedCards.current.delete(id);
+      setMatchCount(matchedCards.current.size);
+    };
+  }, []);
 
   const refresh = () =>
     api.settings().then(
@@ -57,19 +79,49 @@ export function SettingsModal({ onClose, onLock }: Props) {
   useEffect(() => {
     void refresh();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      // An active search swallows the first Escape: clear it and stay in the field.
+      if (queryRef.current.trim() !== '') {
+        e.preventDefault();
+        setQuery('');
+        searchRef.current?.focus();
+        return;
+      }
+      onClose();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const trimmed = query.trim();
+  const searching = trimmed !== '';
+  const clearAndGo = (id: Tab) => {
+    setQuery('');
+    setTab(id);
+  };
+
   // Portalled for the same reason as the other dialogs: the sidebar is transformed.
   return createPortal(
     <div className="search-backdrop" onClick={onClose}>
       <div ref={panelRef} className="search-modal settings-modal" role="dialog" aria-modal="true" aria-label="Settings" onClick={(e) => e.stopPropagation()}>
-        <div className="devices-head">
+        <div className="devices-head settings-head">
           <span className="devices-title">Settings</span>
+          <div className="settings-search">
+            <SearchIcon size={15} className="settings-search-icon" />
+            <input
+              ref={searchRef}
+              className="settings-search-input"
+              type="search"
+              aria-label="Search settings"
+              placeholder="Search settings"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <kbd className={`search-esc settings-search-esc${searching ? '' : ' is-hidden'}`} aria-hidden="true">
+              esc
+            </kbd>
+          </div>
           <button className="iconbtn settings-close" aria-label="Close settings" onClick={onClose}>
             <CloseIcon size={16} />
           </button>
@@ -82,41 +134,70 @@ export function SettingsModal({ onClose, onLock }: Props) {
                 role="tab"
                 aria-selected={tab === t.id}
                 className={`settings-tab${tab === t.id ? ' is-active' : ''}`}
-                onClick={() => setTab(t.id)}
+                onClick={() => clearAndGo(t.id)}
               >
                 {t.label}
               </button>
             ))}
           </nav>
-          <div className={`settings-pane settings-pane-${tab}`} role="tabpanel">
+          <div
+            className={`settings-pane settings-pane-${tab}${searching ? ' is-searching' : ''}`}
+            role="tabpanel"
+          >
             {error && <p className="settings-error">{error}</p>}
-            {tab === 'general' && <GeneralPane settings={settings} onError={setError} onSaved={refresh} />}
-            {tab === 'tools' && <ToolsPane onError={setError} />}
-            {tab === 'account' && (
-              <div className="settings-stack">
-                <DevicesPanel onSelfRevoked={onLock} />
-                <section className="settings-card" aria-label="This browser">
-                  <header className="settings-card-head">
-                    <span className="settings-card-title">This browser</span>
-                  </header>
-                  <SettingRow
-                    icon={<LockIcon size={16} />}
-                    label="Lock this app"
-                    hint="Sign this browser out. Running chats keep going."
-                  >
-                    <button className="btn-sm" onClick={onLock}>
-                      Lock
-                    </button>
-                  </SettingRow>
-                </section>
-              </div>
+            {searching ? (
+              <SettingsSearchProvider query={trimmed} register={registerMatch}>
+                <div className="settings-search-results">
+                  <GeneralPane settings={settings} onError={setError} onSaved={refresh} />
+                  <ToolsPane onError={setError} />
+                  <AccountPane onLock={onLock} />
+                  <AboutPane settings={settings} />
+                </div>
+                {matchCount === 0 && (
+                  <p className="settings-empty settings-search-empty" role="status">
+                    No settings match
+                  </p>
+                )}
+              </SettingsSearchProvider>
+            ) : (
+              <>
+                {tab === 'general' && <GeneralPane settings={settings} onError={setError} onSaved={refresh} />}
+                {tab === 'tools' && <ToolsPane onError={setError} />}
+                {tab === 'account' && <AccountPane onLock={onLock} />}
+                {tab === 'about' && <AboutPane settings={settings} />}
+              </>
             )}
-            {tab === 'about' && <AboutPane settings={settings} />}
           </div>
         </div>
       </div>
     </div>,
     document.body,
+  );
+}
+
+function AccountPane({ onLock }: { onLock: () => void }) {
+  return (
+    <div className="settings-stack">
+      <DevicesPanel onSelfRevoked={onLock} />
+      <FilterCard text="This browser Lock this app Sign this browser out. Running chats keep going. Lock">
+        <section className="settings-card" aria-label="This browser">
+          <header className="settings-card-head">
+            <span className="settings-card-title">
+              <Highlight text="This browser" />
+            </span>
+          </header>
+          <SettingRow
+            icon={<LockIcon size={16} />}
+            label="Lock this app"
+            hint="Sign this browser out. Running chats keep going."
+          >
+            <button className="btn-sm" onClick={onLock}>
+              Lock
+            </button>
+          </SettingRow>
+        </section>
+      </FilterCard>
+    </div>
   );
 }
 
@@ -135,8 +216,14 @@ function SettingRow({
     <div className="settings-item">
       {icon && <span className="settings-item-icon">{icon}</span>}
       <span className="settings-item-text">
-        <span className="settings-item-name">{label}</span>
-        {hint && <span className="settings-item-desc">{hint}</span>}
+        <span className="settings-item-name">
+          <Highlight text={label} />
+        </span>
+        {hint && (
+          <span className="settings-item-desc">
+            <Highlight text={hint} />
+          </span>
+        )}
       </span>
       <span className="setting-control">{children}</span>
     </div>
@@ -173,41 +260,52 @@ function GeneralPane({
     <div className="settings-stack">
       <AppearanceCard />
       <AgentOfficeCard />
-      <section className="settings-card settings-card-menus" aria-label="Defaults for new chats">
-        <header className="settings-card-head">
-          <span className="settings-card-title">Defaults for new chats</span>
-        </header>
-        <SettingRow label="Model" hint="The model a new chat starts on.">
-          <Dropdown
-            ariaLabel="Default model"
-            value={model?.modelId}
-            onChange={(modelId) => void save({ modelId })}
-            options={models.map((m) => ({ value: m.modelId, label: m.modelName, hint: `${m.rateMultiplier}x` }))}
-          />
-        </SettingRow>
-        {/* Always shown, so changing the model never changes the card's height. */}
-        <SettingRow label="Effort" hint="How long the model thinks before it answers.">
-          {model && levels.length > 0 ? (
+      <FilterCard text="Defaults for new chats all devices Model The model a new chat starts on. Effort How long the model thinks before it answers. Agent The agent a new chat uses. These are kiro's own defaults, so the kiro CLI uses them too.">
+        <section className="settings-card settings-card-menus" aria-label="Defaults for new chats">
+          <header className="settings-card-head">
+            <span className="settings-card-heading">
+              <span className="settings-card-title">
+                <Highlight text="Defaults for new chats" />
+              </span>
+              <span className="settings-scope">
+                <Highlight text="all devices" />
+              </span>
+            </span>
+          </header>
+          <SettingRow label="Model" hint="The model a new chat starts on.">
             <Dropdown
-              ariaLabel="Default effort"
-              value={model.defaultEffort}
-              onChange={(level) => void save({ effort: { modelId: model.modelId, level } })}
-              options={levels.map((l) => ({ value: l, label: effortName(l) }))}
+              ariaLabel="Default model"
+              value={model?.modelId}
+              onChange={(modelId) => void save({ modelId })}
+              options={models.map((m) => ({ value: m.modelId, label: m.modelName, hint: `${m.rateMultiplier}x` }))}
             />
-          ) : (
-            <span className="setting-none">Not set for this model</span>
-          )}
-        </SettingRow>
-        <SettingRow label="Agent" hint="The agent a new chat uses.">
-          <Dropdown
-            ariaLabel="Default agent"
-            value={settings?.defaultAgentId}
-            onChange={(agentId) => void save({ agentId })}
-            options={agents.map((a) => ({ value: a.id, label: a.name }))}
-          />
-        </SettingRow>
-      </section>
-      <p className="settings-note">These are kiro&rsquo;s own defaults, so the kiro CLI uses them too.</p>
+          </SettingRow>
+          {/* Always shown, so changing the model never changes the card's height. */}
+          <SettingRow label="Effort" hint="How long the model thinks before it answers.">
+            {model && levels.length > 0 ? (
+              <Dropdown
+                ariaLabel="Default effort"
+                value={model.defaultEffort}
+                onChange={(level) => void save({ effort: { modelId: model.modelId, level } })}
+                options={levels.map((l) => ({ value: l, label: effortName(l) }))}
+              />
+            ) : (
+              <span className="setting-none">Not set for this model</span>
+            )}
+          </SettingRow>
+          <SettingRow label="Agent" hint="The agent a new chat uses.">
+            <Dropdown
+              ariaLabel="Default agent"
+              value={settings?.defaultAgentId}
+              onChange={(agentId) => void save({ agentId })}
+              options={agents.map((a) => ({ value: a.id, label: a.name }))}
+            />
+          </SettingRow>
+        </section>
+        <p className="settings-note">
+          <Highlight text="These are kiro’s own defaults, so the kiro CLI uses them too." />
+        </p>
+      </FilterCard>
       <NotificationsCard />
       {isDesktop() && <DesktopCard />}
     </div>
@@ -219,47 +317,59 @@ function AgentOfficeCard() {
   const sharedOffice = usePreferences((s) => s.features.sharedOffice);
   const setFeature = usePreferences((s) => s.setFeature);
   return (
-    <section className="settings-card" aria-label="Agent office">
-      <header className="settings-card-head">
-        <span className="settings-card-title">Agent office</span>
-      </header>
-      <SettingRow
-        label="Session office"
-        hint="A pixel office for the open chat, with one character per agent. Opens from the chat header."
-      >
-        <button
-          type="button"
-          role="switch"
-          className="desktop-switch"
-          aria-checked={sessionOffice}
-          aria-label="Session office"
-          onClick={() => setFeature('sessionOffice', !sessionOffice)}
+    <FilterCard text="Agent office this browser Session office A pixel office for the open chat, with one character per agent. Opens from the chat header. Shared office One office showing every live session. Opens from the sidebar.">
+      <section className="settings-card" aria-label="Agent office">
+        <header className="settings-card-head">
+          <span className="settings-card-heading">
+            <span className="settings-card-title">
+              <Highlight text="Agent office" />
+            </span>
+            <span className="settings-scope">
+              <Highlight text="this browser" />
+            </span>
+          </span>
+        </header>
+        <SettingRow
+          label="Session office"
+          hint="A pixel office for the open chat, with one character per agent. Opens from the chat header."
         >
-          <span className="desktop-switch-thumb" aria-hidden="true" />
-        </button>
-      </SettingRow>
-      <SettingRow
-        label="Shared office"
-        hint="One office showing every live session. Opens from the sidebar."
-      >
-        <button
-          type="button"
-          role="switch"
-          className="desktop-switch"
-          aria-checked={sharedOffice}
-          aria-label="Shared office"
-          onClick={() => setFeature('sharedOffice', !sharedOffice)}
+          <button
+            type="button"
+            role="switch"
+            className="desktop-switch"
+            aria-checked={sessionOffice}
+            aria-label="Session office"
+            onClick={() => setFeature('sessionOffice', !sessionOffice)}
+          >
+            <span className="desktop-switch-thumb" aria-hidden="true" />
+          </button>
+        </SettingRow>
+        <SettingRow
+          label="Shared office"
+          hint="One office showing every live session. Opens from the sidebar."
         >
-          <span className="desktop-switch-thumb" aria-hidden="true" />
-        </button>
-      </SettingRow>
-      <p className="settings-note office-card-note">Saved in this browser.</p>
-    </section>
+          <button
+            type="button"
+            role="switch"
+            className="desktop-switch"
+            aria-checked={sharedOffice}
+            aria-label="Shared office"
+            onClick={() => setFeature('sharedOffice', !sharedOffice)}
+          >
+            <span className="desktop-switch-thumb" aria-hidden="true" />
+          </button>
+        </SettingRow>
+      </section>
+    </FilterCard>
   );
 }
 
+const DESKTOP_SEARCH_TEXT =
+  'Desktop this device Launch at login Start Kiro Desk automatically when you sign in. Confirm before quitting Ask before quitting when no task is running. A running task always asks. Close to tray Closing the window keeps Kiro Desk running in the tray. Allow LAN access Let phones and tablets on the same Wi-Fi connect using the access token. App updates Copy URL Copy access token No local network IPv4 address detected. Check for updates Install & restart Download update';
+
 function DesktopCard() {
   const storeUpdate = useStore((s) => s.desktopUpdate);
+  const show = useCardMatch(DESKTOP_SEARCH_TEXT);
   const [desktop, setDesktop] = useState<DesktopSettingsSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -457,10 +567,19 @@ function DesktopCard() {
     }
   };
 
+  if (!show) return null;
+
   return (
     <section className="settings-card" aria-label="Desktop">
       <header className="settings-card-head">
-        <span className="settings-card-title">Desktop</span>
+        <span className="settings-card-heading">
+          <span className="settings-card-title">
+            <Highlight text="Desktop" />
+          </span>
+          <span className="settings-scope">
+            <Highlight text="this device" />
+          </span>
+        </span>
       </header>
       {loading ? (
         <p className="settings-empty">Loading desktop settings…</p>
@@ -752,11 +871,22 @@ function NotificationsCard() {
     : config && !config.supported
       ? 'Not configured on this server.'
       : 'Alerts when a turn finishes, fails, or needs approval.';
+  const show = useCardMatch(
+    `Notifications this browser Push notifications ${hint} Send test Enable Disable Unavailable`,
+  );
+  if (!show) return null;
 
   return (
     <section className="settings-card" aria-label="Notifications">
       <header className="settings-card-head">
-        <span className="settings-card-title">Notifications</span>
+        <span className="settings-card-heading">
+          <span className="settings-card-title">
+            <Highlight text="Notifications" />
+          </span>
+          <span className="settings-scope">
+            <Highlight text="this browser" />
+          </span>
+        </span>
       </header>
       <SettingRow label="Push notifications" hint={hint}>
         {canToggle ? (
@@ -792,7 +922,8 @@ function NotificationsCard() {
 }
 
 function AboutPane({ settings }: { settings: SettingsResponse | null }) {
-  if (!settings) return <p className="settings-note">Loading…</p>;
+  const searching = useSettingsQuery() !== '';
+  if (!settings) return searching ? null : <p className="settings-note">Loading…</p>;
   const s = settings.server;
   const cards: { title: string; rows: [string, string][] }[] = [
     {
@@ -824,21 +955,34 @@ function AboutPane({ settings }: { settings: SettingsResponse | null }) {
   ];
   return (
     <div className="settings-stack">
-      <p className="settings-note">These come from the config file and the environment, and change on a restart.</p>
+      {!searching && (
+        <p className="settings-note">These come from the config file and the environment, and change on a restart.</p>
+      )}
       {cards.map((c) => (
-        <section key={c.title} className="settings-card" aria-label={c.title}>
-          <header className="settings-card-head">
-            <span className="settings-card-title">{c.title}</span>
-          </header>
-          <dl className="settings-about">
-            {c.rows.map(([k, v]) => (
-              <div key={k} className="settings-about-row">
-                <dt>{k}</dt>
-                <dd>{v}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
+        <FilterCard
+          key={c.title}
+          text={[c.title, ...c.rows.flatMap(([k, v]) => [k, v])].join(' ')}
+        >
+          <section className="settings-card" aria-label={c.title}>
+            <header className="settings-card-head">
+              <span className="settings-card-title">
+                <Highlight text={c.title} />
+              </span>
+            </header>
+            <dl className="settings-about">
+              {c.rows.map(([k, v]) => (
+                <div key={k} className="settings-about-row">
+                  <dt>
+                    <Highlight text={k} />
+                  </dt>
+                  <dd>
+                    <Highlight text={v} />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        </FilterCard>
       ))}
     </div>
   );
@@ -914,147 +1058,206 @@ function ToolsPane({ onError }: { onError: (message: string | null) => void }) {
     }
   };
 
-  if (!tools) return <p className="settings-note">Loading…</p>;
+  const searching = useSettingsQuery() !== '';
+  const mcpText = tools
+    ? [
+        'MCP servers',
+        'all devices',
+        'Add server',
+        'Name',
+        'Command or URL',
+        'Arguments',
+        'Environment',
+        'No servers in ~/.kiro/settings/mcp.json.',
+        ...tools.mcpServers.flatMap((m) => [
+          m.name,
+          m.url ?? [m.command, ...m.args].join(' '),
+          m.envKeys.join(' '),
+          m.disabled ? 'Off' : '',
+        ]),
+      ].join(' ')
+    : 'MCP servers all devices Add server';
+  const skillsText = tools
+    ? [
+        'Skills',
+        'all devices',
+        '~/.kiro/skills',
+        'No skills in ~/.kiro/skills.',
+        ...tools.skills.flatMap((sk) => [sk.name, sk.description]),
+      ].join(' ')
+    : 'Skills all devices ~/.kiro/skills';
+  const showMcp = useCardMatch(mcpText, tools !== null);
+  const showSkills = useCardMatch(skillsText, tools !== null);
+
+  if (!tools) return searching ? null : <p className="settings-note">Loading…</p>;
   return (
     <div className="settings-stack">
-      <p className="settings-note">kiro reads these when a session starts: a new chat, or an open one after Reload.</p>
+      {!searching && (
+        <p className="settings-note">kiro reads these when a session starts: a new chat, or an open one after Reload.</p>
+      )}
 
-      <section className="settings-card" aria-label="MCP servers">
-        <header className="settings-card-head">
-          <span className="settings-card-title">
-            MCP servers <span className="settings-count">{tools.mcpServers.length}</span>
-          </span>
-          {!adding && (
-            <button className="btn-sm tools-add" onClick={() => setAdding(true)}>
-              <PlusIcon size={13} />
-              Add server
-            </button>
-          )}
-        </header>
-
-        {adding && (
-          <div className="mcp-form">
-            <label className="mcp-field">
-              <span>Name</span>
-              <input
-                className="settings-input"
-                aria-label="Server name"
-                placeholder="figma"
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-              />
-            </label>
-            <label className="mcp-field">
-              <span>Command or URL</span>
-              <input
-                className="settings-input"
-                aria-label="Command or URL"
-                placeholder="npx, or https://…"
-                value={form.target}
-                onChange={(e) => setForm({ ...form, target: e.target.value })}
-              />
-            </label>
-            {!isUrl && (
-              <label className="mcp-field mcp-field-wide">
-                <span>Arguments</span>
-                <input
-                  className="settings-input"
-                  aria-label="Arguments"
-                  placeholder="-y figma-developer-mcp --stdio"
-                  value={form.args}
-                  onChange={(e) => setForm({ ...form, args: e.target.value })}
-                />
-              </label>
-            )}
-            <label className="mcp-field mcp-field-wide">
-              <span>Environment</span>
-              <textarea
-                className="settings-input settings-mono-input"
-                aria-label="Environment variables"
-                placeholder={'API_KEY=…  (one per line)'}
-                rows={2}
-                value={form.env}
-                onChange={(e) => setForm({ ...form, env: e.target.value })}
-              />
-            </label>
-            <div className="mcp-form-actions mcp-field-wide">
-              <button className="btn-sm btn-ghost" onClick={() => setAdding(false)}>
-                Cancel
-              </button>
-              <button
-                className="btn-sm btn-primary"
-                disabled={busy || !form.name.trim() || !target}
-                onClick={() => void addServer()}
-              >
+      {showMcp && (
+        <section className="settings-card" aria-label="MCP servers">
+          <header className="settings-card-head">
+            <span className="settings-card-heading">
+              <span className="settings-card-title">
+                <Highlight text="MCP servers" /> <span className="settings-count">{tools.mcpServers.length}</span>
+              </span>
+              <span className="settings-scope">
+                <Highlight text="all devices" />
+              </span>
+            </span>
+            {!adding && (
+              <button className="btn-sm tools-add" onClick={() => setAdding(true)}>
+                <PlusIcon size={13} />
                 Add server
               </button>
-            </div>
-          </div>
-        )}
+            )}
+          </header>
 
-        {tools.mcpServers.length === 0 ? (
-          <p className="settings-empty">No servers in ~/.kiro/settings/mcp.json.</p>
-        ) : (
-          tools.mcpServers.map((m) => (
-            <div className={`settings-item${m.disabled ? ' is-off' : ''}`} key={m.name}>
-              <span className="settings-item-text">
-                <span className="settings-item-name">
-                  {m.name}
-                  <span className="tools-tag">{m.url ? 'HTTP' : 'stdio'}</span>
-                  {m.disabled && <span className="tools-tag is-off">Off</span>}
-                </span>
-                <code className="settings-item-detail">{m.url ?? [m.command, ...m.args].join(' ')}</code>
-                {m.envKeys.length > 0 && <span className="settings-item-env">env: {m.envKeys.join(', ')}</span>}
-              </span>
-              <span className="settings-item-actions">
-                <label className="switch" title={m.disabled ? 'Turn on' : 'Turn off'}>
+          {adding && (
+            <div className="mcp-form">
+              <label className="mcp-field">
+                <span>Name</span>
+                <input
+                  className="settings-input"
+                  aria-label="Server name"
+                  placeholder="figma"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                />
+              </label>
+              <label className="mcp-field">
+                <span>Command or URL</span>
+                <input
+                  className="settings-input"
+                  aria-label="Command or URL"
+                  placeholder="npx, or https://…"
+                  value={form.target}
+                  onChange={(e) => setForm({ ...form, target: e.target.value })}
+                />
+              </label>
+              {!isUrl && (
+                <label className="mcp-field mcp-field-wide">
+                  <span>Arguments</span>
                   <input
-                    type="checkbox"
-                    aria-label={`Use ${m.name}`}
-                    checked={!m.disabled}
-                    disabled={busy}
-                    onChange={(e) => void act(() => api.setMcpServerDisabled(m.name, !e.target.checked))}
+                    className="settings-input"
+                    aria-label="Arguments"
+                    placeholder="-y figma-developer-mcp --stdio"
+                    value={form.args}
+                    onChange={(e) => setForm({ ...form, args: e.target.value })}
                   />
-                  <span className="switch-track" aria-hidden />
                 </label>
-                <button
-                  className="iconbtn tools-remove"
-                  aria-label={`Remove ${m.name}`}
-                  title="Remove"
-                  disabled={busy}
-                  onClick={() => {
-                    if (window.confirm(`Remove ${m.name} from kiro's MCP servers?`)) void act(() => api.removeMcpServer(m.name));
-                  }}
-                >
-                  <TrashIcon size={15} />
+              )}
+              <label className="mcp-field mcp-field-wide">
+                <span>Environment</span>
+                <textarea
+                  className="settings-input settings-mono-input"
+                  aria-label="Environment variables"
+                  placeholder={'API_KEY=…  (one per line)'}
+                  rows={2}
+                  value={form.env}
+                  onChange={(e) => setForm({ ...form, env: e.target.value })}
+                />
+              </label>
+              <div className="mcp-form-actions mcp-field-wide">
+                <button className="btn-sm btn-ghost" onClick={() => setAdding(false)}>
+                  Cancel
                 </button>
-              </span>
+                <button
+                  className="btn-sm btn-primary"
+                  disabled={busy || !form.name.trim() || !target}
+                  onClick={() => void addServer()}
+                >
+                  Add server
+                </button>
+              </div>
             </div>
-          ))
-        )}
-      </section>
+          )}
 
-      <section className="settings-card" aria-label="Skills">
-        <header className="settings-card-head">
-          <span className="settings-card-title">
-            Skills <span className="settings-count">{tools.skills.length}</span>
-          </span>
-          <span className="settings-card-where">~/.kiro/skills</span>
-        </header>
-        {tools.skills.length === 0 ? (
-          <p className="settings-empty">No skills in ~/.kiro/skills.</p>
-        ) : (
-          tools.skills.map((sk) => (
-            <a className="settings-item settings-item-link" key={sk.path} href={api.previewUrl('', sk.path)} target="_blank" rel="noopener noreferrer">
-              <span className="settings-item-text">
-                <span className="settings-item-name">{sk.name}</span>
-                {sk.description && <span className="settings-item-desc">{sk.description}</span>}
+          {tools.mcpServers.length === 0 ? (
+            <p className="settings-empty">No servers in ~/.kiro/settings/mcp.json.</p>
+          ) : (
+            tools.mcpServers.map((m) => (
+              <div className={`settings-item${m.disabled ? ' is-off' : ''}`} key={m.name}>
+                <span className="settings-item-text">
+                  <span className="settings-item-name">
+                    <Highlight text={m.name} />
+                    <span className="tools-tag">{m.url ? 'HTTP' : 'stdio'}</span>
+                    {m.disabled && <span className="tools-tag is-off">Off</span>}
+                  </span>
+                  <code className="settings-item-detail">
+                    <Highlight text={m.url ?? [m.command, ...m.args].join(' ')} />
+                  </code>
+                  {m.envKeys.length > 0 && (
+                    <span className="settings-item-env">
+                      env: <Highlight text={m.envKeys.join(', ')} />
+                    </span>
+                  )}
+                </span>
+                <span className="settings-item-actions">
+                  <label className="switch" title={m.disabled ? 'Turn on' : 'Turn off'}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Use ${m.name}`}
+                      checked={!m.disabled}
+                      disabled={busy}
+                      onChange={(e) => void act(() => api.setMcpServerDisabled(m.name, !e.target.checked))}
+                    />
+                    <span className="switch-track" aria-hidden />
+                  </label>
+                  <button
+                    className="iconbtn tools-remove"
+                    aria-label={`Remove ${m.name}`}
+                    title="Remove"
+                    disabled={busy}
+                    onClick={() => {
+                      if (window.confirm(`Remove ${m.name} from kiro's MCP servers?`)) void act(() => api.removeMcpServer(m.name));
+                    }}
+                  >
+                    <TrashIcon size={15} />
+                  </button>
+                </span>
+              </div>
+            ))
+          )}
+        </section>
+      )}
+
+      {showSkills && (
+        <section className="settings-card" aria-label="Skills">
+          <header className="settings-card-head">
+            <span className="settings-card-heading">
+              <span className="settings-card-title">
+                <Highlight text="Skills" /> <span className="settings-count">{tools.skills.length}</span>
               </span>
-              <ChevronRightIcon size={14} className="settings-item-chevron" />
-            </a>
-          ))
-        )}
-      </section>
+              <span className="settings-scope">
+                <Highlight text="all devices" />
+              </span>
+            </span>
+            <span className="settings-card-where">~/.kiro/skills</span>
+          </header>
+          {tools.skills.length === 0 ? (
+            <p className="settings-empty">No skills in ~/.kiro/skills.</p>
+          ) : (
+            tools.skills.map((sk) => (
+              <a className="settings-item settings-item-link" key={sk.path} href={api.previewUrl('', sk.path)} target="_blank" rel="noopener noreferrer">
+                <span className="settings-item-text">
+                  <span className="settings-item-name">
+                    <Highlight text={sk.name} />
+                  </span>
+                  {sk.description && (
+                    <span className="settings-item-desc">
+                      <Highlight text={sk.description} />
+                    </span>
+                  )}
+                </span>
+                <ChevronRightIcon size={14} className="settings-item-chevron" />
+              </a>
+            ))
+          )}
+        </section>
+      )}
     </div>
   );
 }

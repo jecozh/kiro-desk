@@ -192,7 +192,11 @@ describe('project groups in the sidebar', () => {
     assert.equal(rowsIn('Chats').length, 5);
     assert.ok(!sectionNames().includes('Scratch'), 'Scratch only exists next to projects');
     assert.match(host.querySelector('.sidebar-hint')?.textContent ?? '', /Add a folder/);
-    assert.ok(byLabel(host, 'Add project'), 'adding one is still offered');
+    click(byLabel(host, 'Projects options'));
+    assert.ok(menuItem('Add project'), 'adding one is still offered');
+    act(() => {
+      w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));
+    });
   });
 
   it('folding a project hides its chats and unfolding brings them back', () => {
@@ -217,7 +221,8 @@ describe('project groups in the sidebar', () => {
 
   it('groups by date inside each project when asked', () => {
     mount();
-    click(byLabel(host, 'Group chats by date'));
+    click(byLabel(host, 'Projects options'));
+    click(menuItem('Group chats by date'));
     assert.deepEqual(rowsIn('Today').length > 0, true);
     assert.ok(projectSection('Alpha'), 'the project section is still there');
     const alpha = [...projectSection('Alpha').querySelectorAll('.srow-title')].map((t) => t.textContent);
@@ -226,15 +231,28 @@ describe('project groups in the sidebar', () => {
 });
 
 describe('project controls', () => {
-  it('the plus starts a draft in that project only', () => {
+  it('puts New chat in this project in the project ⋮ menu and keeps the plus off the header', () => {
     mount();
-    click(byLabel(host, 'New chat in Beta'));
-    assert.deepEqual(calls, ['new-in:p2']);
-    click(byLabel(host, 'New chat in Alpha'));
-    assert.deepEqual(calls, ['new-in:p2', 'new-in:p1']);
+    const actions = [...projectSection('Alpha').querySelectorAll('.sproj-actions button')];
+    assert.deepEqual(
+      actions.map((b) => b.getAttribute('aria-label')),
+      ['Project actions'],
+      'the project header carries the ⋮ button alone',
+    );
+    assert.equal(
+      projectSection('Alpha').querySelector('.sproj-head [aria-label^="New chat in"]'),
+      null,
+      'no inline plus',
+    );
+    click(byLabel(projectSection('Alpha'), 'Project actions'));
+    click(menuItem('New chat in this project'));
+    assert.deepEqual(calls, ['new-in:p1']);
+    click(byLabel(projectSection('Beta'), 'Project actions'));
+    click(menuItem('New chat in this project'));
+    assert.deepEqual(calls, ['new-in:p1', 'new-in:p2']);
   });
 
-  it('the menu offers Project overview, Rename and Delete project, and marks its header while open', () => {
+  it('the menu offers New chat in this project, Project overview, Rename and Delete project, and marks its header while open', () => {
     mount();
     const section = projectSection('Alpha');
     const button = byLabel(section, 'Project actions');
@@ -242,7 +260,7 @@ describe('project controls', () => {
     click(button);
     assert.deepEqual(
       [...floatingMenu()!.querySelectorAll('.menu-item')].map((b) => b.textContent),
-      ['Project overview', 'Rename', 'Delete project'],
+      ['New chat in this project', 'Project overview', 'Rename', 'Delete project'],
     );
     assert.equal(button.getAttribute('aria-expanded'), 'true');
     assert.ok(section.querySelector('.sproj-head')!.classList.contains('is-menu-open'));

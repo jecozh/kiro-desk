@@ -32,6 +32,32 @@ export const ZONE_H = WORLD_H / ZONE_ROWS;
 /** How long a subagent pauses at the lead desk to hand off its result. */
 export const DELIVER_MS = 450;
 
+/** Integer device-pixel canvas geometry for a CSS box width and devicePixelRatio. */
+export interface CanvasMetrics {
+  /** Integer device pixels per logical world pixel. */
+  scale: number;
+  /** Backing-store size in device pixels (always an exact multiple of the world size). */
+  width: number;
+  height: number;
+  /** CSS display size that maps every backing pixel to an integer device pixel. */
+  cssWidth: number;
+  cssHeight: number;
+}
+
+/**
+ * Crisp pixel-art canvas metrics. The backing store is always WORLD_W*scale by
+ * WORLD_H*scale for an integer scale, and the CSS box is sized so backing pixels land on
+ * exact device pixels (scale per world pixel is integer, never fractional).
+ */
+export function crispCanvasMetrics(cssWidth: number, dpr = 1): CanvasMetrics {
+  const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  const safeCss = Number.isFinite(cssWidth) && cssWidth > 0 ? cssWidth : WORLD_W;
+  const scale = Math.max(1, Math.floor((safeCss * safeDpr) / WORLD_W + 1e-9));
+  const width = WORLD_W * scale;
+  const height = WORLD_H * scale;
+  return { scale, width, height, cssWidth: width / safeDpr, cssHeight: height / safeDpr };
+}
+
 export type OfficeSceneMode = 'session' | 'shared';
 
 export interface Point {

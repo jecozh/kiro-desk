@@ -3,6 +3,7 @@ import type { DeviceInfo } from '@kiro-desk/shared';
 import { api } from '../../api/rest.js';
 import { relTime } from '../../util/relTime.js';
 import { MonitorIcon, PhoneIcon } from '../common/icons.js';
+import { FilterCard, Highlight } from './settingsSearch.js';
 
 interface Props {
   /** Called when the current device's own login is signed out (locks the app). */
@@ -74,41 +75,57 @@ export function DevicesPanel({ onSelfRevoked }: Props) {
     }
   };
 
+  const described = devices
+    ? devices
+        .map((d) => `${deviceName(d.userAgent)} ${d.current ? 'This device ' : ''}Active ${relTime(d.lastSeenAt, true)}`)
+        .join(' ')
+    : '';
   return (
-    <section className="settings-card" aria-label="Logged-in devices">
-      <header className="settings-card-head">
-        <span className="settings-card-title">
-          Logged-in devices {devices && <span className="settings-count">{devices.length}</span>}
-        </span>
-        {devices && devices.length > 1 && (
-          <button className="btn-sm btn-ghost device-revoke" disabled={busy} onClick={() => void revokeAll()}>
-            Sign out all
-          </button>
-        )}
-      </header>
-      {devices === null ? (
-        <p className="settings-empty">Loading…</p>
-      ) : devices.length === 0 ? (
-        <p className="settings-empty">No active devices.</p>
-      ) : (
-        devices.map((d) => (
-          <div key={d.id} className="settings-item">
-            <span className="settings-item-icon">
-              {isMobile(d.userAgent) ? <PhoneIcon size={16} /> : <MonitorIcon size={16} />}
+    <FilterCard
+      text={`Logged-in devices all devices Sign out all Sign out No active devices. Loading ${described}`}
+    >
+      <section className="settings-card" aria-label="Logged-in devices">
+        <header className="settings-card-head">
+          <span className="settings-card-heading">
+            <span className="settings-card-title">
+              <Highlight text="Logged-in devices" /> {devices && <span className="settings-count">{devices.length}</span>}
             </span>
-            <span className="settings-item-text">
-              <span className="settings-item-name">
-                {deviceName(d.userAgent)}
-                {d.current && <span className="device-badge">This device</span>}
-              </span>
-              <span className="settings-item-desc">Active {relTime(d.lastSeenAt, true)}</span>
+            <span className="settings-scope">
+              <Highlight text="all devices" />
             </span>
-            <button className="btn-sm btn-ghost device-revoke" disabled={busy} onClick={() => void revoke(d)}>
-              Sign out
+          </span>
+          {devices && devices.length > 1 && (
+            <button className="btn-sm btn-ghost device-revoke" disabled={busy} onClick={() => void revokeAll()}>
+              Sign out all
             </button>
-          </div>
-        ))
-      )}
-    </section>
+          )}
+        </header>
+        {devices === null ? (
+          <p className="settings-empty">Loading…</p>
+        ) : devices.length === 0 ? (
+          <p className="settings-empty">No active devices.</p>
+        ) : (
+          devices.map((d) => (
+            <div key={d.id} className="settings-item">
+              <span className="settings-item-icon">
+                {isMobile(d.userAgent) ? <PhoneIcon size={16} /> : <MonitorIcon size={16} />}
+              </span>
+              <span className="settings-item-text">
+                <span className="settings-item-name">
+                  <Highlight text={deviceName(d.userAgent)} />
+                  {d.current && <span className="device-badge">This device</span>}
+                </span>
+                <span className="settings-item-desc">
+                  Active <Highlight text={relTime(d.lastSeenAt, true)} />
+                </span>
+              </span>
+              <button className="btn-sm btn-ghost device-revoke" disabled={busy} onClick={() => void revoke(d)}>
+                Sign out
+              </button>
+            </div>
+          ))
+        )}
+      </section>
+    </FilterCard>
   );
 }

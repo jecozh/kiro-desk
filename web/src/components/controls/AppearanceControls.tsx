@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePreferences, type ThemePref, type WidthPref } from '../../state/preferences.js';
 import { isDesktop, isMaximized, toggleMaximize } from '../../util/desktop.js';
+import { FilterCard, Highlight } from '../sessions/settingsSearch.js';
 import {
   CompressWidthIcon,
   ExpandWidthIcon,
@@ -14,20 +15,27 @@ import {
 // Controls for the two display preferences in state/preferences.ts. They only read and write
 // that store, so none of them waits on the server.
 
+interface ThemeToggleProps {
+  /** Icon-only rail button: no visible label, named by aria-label and title. */
+  iconOnly?: boolean;
+}
+
 /** Sidebar item: flips between an explicit light and dark theme from what is showing now. */
-export function ThemeToggleButton() {
+export function ThemeToggleButton({ iconOnly = false }: ThemeToggleProps = {}) {
   const resolved = usePreferences((s) => s.resolved);
   const setTheme = usePreferences((s) => s.setTheme);
   const next = resolved === 'dark' ? 'light' : 'dark';
+  const label = next === 'light' ? 'Light mode' : 'Dark mode';
   return (
     <button
       type="button"
-      className="snav-item theme-toggle"
+      className={`snav-item theme-toggle${iconOnly ? ' rail-item' : ''}`}
       onClick={() => setTheme(next)}
       title={`Switch to ${next} theme`}
+      aria-label={iconOnly ? label : undefined}
     >
       <span className="sb-icon">{next === 'light' ? <SunIcon size={16} /> : <MoonIcon size={16} />}</span>
-      {next === 'light' ? 'Light mode' : 'Dark mode'}
+      {!iconOnly && label}
     </button>
   );
 }
@@ -214,8 +222,12 @@ function Row({ label, hint, children }: { label: string; hint: string; children:
   return (
     <div className="settings-item">
       <span className="settings-item-text">
-        <span className="settings-item-name">{label}</span>
-        <span className="settings-item-desc">{hint}</span>
+        <span className="settings-item-name">
+          <Highlight text={label} />
+        </span>
+        <span className="settings-item-desc">
+          <Highlight text={hint} />
+        </span>
       </span>
       <span className="setting-control">{children}</span>
     </div>
@@ -229,16 +241,27 @@ export function AppearanceCard() {
   const setTheme = usePreferences((s) => s.setTheme);
   const setWidth = usePreferences((s) => s.setWidth);
   return (
-    <section className="settings-card settings-card-menus" aria-label="Appearance">
-      <header className="settings-card-head">
-        <span className="settings-card-title">Appearance</span>
-      </header>
-      <Row label="Theme" hint="System follows your device.">
-        <Segmented label="Theme" value={theme} options={THEME_OPTIONS} onChange={setTheme} />
-      </Row>
-      <Row label="Chat width" hint="Wide gives code, tables and diffs more room.">
-        <Segmented label="Chat width" value={width} options={WIDTH_OPTIONS} onChange={setWidth} />
-      </Row>
-    </section>
+    <FilterCard
+      text="Appearance this browser Theme System follows your device. Light Dark System Chat width Wide gives code, tables and diffs more room. Standard Wide"
+    >
+      <section className="settings-card settings-card-menus" aria-label="Appearance">
+        <header className="settings-card-head">
+          <span className="settings-card-heading">
+            <span className="settings-card-title">
+              <Highlight text="Appearance" />
+            </span>
+            <span className="settings-scope">
+              <Highlight text="this browser" />
+            </span>
+          </span>
+        </header>
+        <Row label="Theme" hint="System follows your device.">
+          <Segmented label="Theme" value={theme} options={THEME_OPTIONS} onChange={setTheme} />
+        </Row>
+        <Row label="Chat width" hint="Wide gives code, tables and diffs more room.">
+          <Segmented label="Chat width" value={width} options={WIDTH_OPTIONS} onChange={setWidth} />
+        </Row>
+      </section>
+    </FilterCard>
   );
 }

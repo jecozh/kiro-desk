@@ -3,6 +3,49 @@ interface IconProps {
   className?: string;
 }
 
+/** Two panes side by side - splits the chat into a second pane. */
+export function SplitIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <line x1="12" y1="4" x2="12" y2="20" />
+    </svg>
+  );
+}
+
+/** An arrow leaving a window - pops the preview out into its own window. */
+export function PopOutIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M14 4h6v6" />
+      <path d="M20 4l-9 9" />
+      <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </svg>
+  );
+}
+
 /** Chevron pointing down - used on dropdown triggers. */
 export function ChevronIcon({ size = 14, className }: IconProps) {
   return (
@@ -160,6 +203,27 @@ export function CopyIcon({ size = 16, className }: IconProps) {
     >
       <rect x="9" y="9" width="11" height="11" rx="2" />
       <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+    </svg>
+  );
+}
+
+/** Quotation marks - quotes a selection into the composer. */
+export function QuoteIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M10 11H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v4c0 2.2-1 3.8-3 4.5" />
+      <path d="M20 11h-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v4c0 2.2-1 3.8-3 4.5" />
     </svg>
   );
 }
@@ -1255,6 +1319,67 @@ export function WorkflowIcon({ size = 16, className }: IconProps) {
       <rect x="9" y="14" width="6" height="6" rx="1.5" />
       <path d="M9 7h6" />
       <path d="M12 7v7" />
+    </svg>
+  );
+}
+
+/** Filled dot - marks a running chat. */
+export function RunningDotIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      stroke="none"
+      aria-hidden
+    >
+      <circle cx="12" cy="12" r="7" />
+    </svg>
+  );
+}
+
+/** Question mark - a chat waiting for the user's answer. */
+export function QuestionIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M9.2 9a3 3 0 1 1 4.8 2.5c-1 .7-2 1.3-2 2.5" />
+      <circle cx="12" cy="17.4" r="1.1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** Key - a chat waiting for a permission decision. */
+export function KeyIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <circle cx="7.5" cy="15.5" r="3.5" />
+      <path d="m10 13 8.4-8.4" />
+      <path d="m16 7.6 2.6 2.6" />
+      <path d="m13.4 10.2 2.2 2.2" />
     </svg>
   );
 }

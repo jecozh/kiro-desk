@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ITerminalOptions, ITheme, Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
+import type { WebglAddon } from '@xterm/addon-webgl';
 import { CloseIcon, TerminalIcon } from '../common/icons.js';
+import { TerminalWriter } from '../../util/terminalWriter.js';
 
 export interface TerminalBundle {
   terminal: Terminal;
   fitAddon: FitAddon;
+  /** Default factory only: activates the WebGL renderer after `terminal.open()`. */
+  attachWebgl?: (terminal: Terminal) => WebglAddon | null;
 }
 
 export interface TerminalFactoryOptions {
@@ -89,6 +93,7 @@ const LIGHT_THEME: ITheme = {
 
 type TerminalCtor = new (options?: ITerminalOptions) => Terminal;
 type FitAddonCtor = new () => FitAddon;
+type WebglAddonCtor = new () => WebglAddon;
 
 /** `ws(s)://<host>/ws/chats/<id>/terminal`, authenticated by the same-origin session cookie. */
 export function buildTerminalSocketUrl(chatId: string): string {
@@ -137,9 +142,10 @@ function monoFontFamily(): string {
 }
 
 const createDefaultTerminal: TerminalFactory = async (options) => {
-  const [xtermModule, fitModule] = await Promise.all([
+  const [xtermModule, fitModule, webglModule] = await Promise.all([
     import('@xterm/xterm'),
     import('@xterm/addon-fit'),
+    import('@xterm/addon-webgl').catch(() => null),
   ]);
   const xterm = xtermModule as unknown as {
     Terminal?: TerminalCtor;
@@ -149,9 +155,14 @@ const createDefaultTerminal: TerminalFactory = async (options) => {
     FitAddon?: FitAddonCtor;
     default?: { FitAddon?: FitAddonCtor };
   };
+  const webgl = webglModule as unknown as {
+    WebglAddon?: WebglAddonCtor;
+    default?: { WebglAddon?: WebglAddonCtor };
+  } | null;
   const TerminalCtor = xterm.Terminal ?? xterm.default?.Terminal;
   const FitAddonCtor = fit.FitAddon ?? fit.default?.FitAddon;
   if (!TerminalCtor || !FitAddonCtor) throw new Error('xterm failed to load');
+  const WebglAddonCtor = webgl?.WebglAddon ?? webgl?.default?.WebglAddon;
 
   const terminal = new TerminalCtor({
     cursorBlink: true,
@@ -163,7 +174,23 @@ const createDefaultTerminal: TerminalFactory = async (options) => {
   });
   const fitAddon = new FitAddonCtor();
   terminal.loadAddon(fitAddon);
-  return { terminal, fitAddon };
+  const attachWebgl = WebglAddonCtor
+    ? (term: Terminal): WebglAddon | null => {
+        const addon = new WebglAddonCtor();
+        try {
+          term.loadAddon(addon);
+        } catch (error) {
+          try {
+            addon.dispose();
+          } catch {
+            /* ignore */
+          }
+          throw error;
+        }
+        return addon;
+      }
+    : undefined;
+  return { terminal, fitAddon, attachWebgl };
 };
 
 /** Lazy-loaded xterm.js drawer connected to `/ws/chats/{id}/terminal`. */
@@ -183,6 +210,8 @@ export function TerminalPanel({
     let disposed = false;
     let terminal: Terminal | null = null;
     let fitAddon: FitAddon | null = null;
+    let webglAddon: WebglAddon | null = null;
+    let writer: TerminalWriter | null = null;
     let socket: WebSocket | null = null;
     let resizeObserver: ResizeObserver | null = null;
     let themeObserver: MutationObserver | null = null;
@@ -257,10 +286,10 @@ export function TerminalPanel({
           return;
         }
         if (data instanceof ArrayBuffer) {
-          term.write(new Uint8Array(data));
+          writer?.push(new Uint8Array(data));
         } else if (ArrayBuffer.isView(data)) {
           const view = data as ArrayBufferView;
-          term.write(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+          writer?.push(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
         }
       };
       ws.onclose = (event: CloseEvent) => {
@@ -298,6 +327,14 @@ export function TerminalPanel({
         fitAddon = bundle.fitAddon;
         const term = terminal;
         term.open(mount);
+        if (bundle.attachWebgl) {
+          try {
+            webglAddon = bundle.attachWebgl(term);
+          } catch {
+            webglAddon = null;
+          }
+        }
+        writer = new TerminalWriter(term);
         startThemeObserver();
         dataDisposable = term.onData((data) => {
           if (socket && socket.readyState === WS_OPEN) {
@@ -321,6 +358,7 @@ export function TerminalPanel({
     return () => {
       disposed = true;
       if (frame !== null) window.cancelAnimationFrame(frame);
+      writer?.dispose();
       resizeObserver?.disconnect();
       themeObserver?.disconnect();
       resizeDisposable?.dispose();
@@ -336,6 +374,11 @@ export function TerminalPanel({
           /* ignore */
         }
         socket = null;
+      }
+      try {
+        webglAddon?.dispose();
+      } catch {
+        /* ignore */
       }
       try {
         fitAddon?.dispose();

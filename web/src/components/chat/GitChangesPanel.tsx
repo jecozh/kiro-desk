@@ -6,6 +6,7 @@ import { parseUnifiedDiff } from '../../util/diff.js';
 import { langFromPath } from '../../util/fileKind.js';
 import { ChevronIcon, RefreshIcon } from '../common/icons.js';
 import { ConfirmDialog } from '../common/ConfirmDialog.js';
+import { EmptyState } from '../common/EmptyState.js';
 import { DiffViewer } from './DiffViewer.js';
 
 const badgeOf = (f: GitFileStatus, isStaged: boolean): string =>
@@ -105,7 +106,7 @@ function FileRow({
               <DiffViewer rows={rows} lang={langFromPath(file.path)} />
             </div>
           ) : (
-            <div className="ftree-empty">No textual changes</div>
+            <EmptyState compact className="ftree-empty" kind="changes" title="No textual changes" />
           )}
         </div>
       )}
@@ -125,7 +126,9 @@ export function GitChangesPanel({ chatId }: { chatId: string }) {
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      setStatus(await api.gitStatus(chatId));
+      const next = await api.gitStatus(chatId);
+      setStatus(next);
+      useStore.getState().setGitBranch(next.isRepo && next.branch ? next.branch : null, true);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -201,8 +204,12 @@ export function GitChangesPanel({ chatId }: { chatId: string }) {
       <div className="git-body">
         {error && <div className="ftree-error">{error}</div>}
         {!error && loading && !status && <div className="ftree-loading">Loading…</div>}
-        {status && !status.isRepo && <div className="ftree-empty">Not a git repository</div>}
-        {status?.isRepo && files.length === 0 && <div className="ftree-empty">No changes</div>}
+        {status && !status.isRepo && (
+          <EmptyState className="ftree-empty" kind="changes" title="Not a git repository" />
+        )}
+        {status?.isRepo && files.length === 0 && (
+          <EmptyState className="ftree-empty" kind="changes" title="No changes" />
+        )}
         {staged.length > 0 && (
           <section>
             <h3 className="git-section">Staged ({staged.length})</h3>

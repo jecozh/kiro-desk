@@ -267,7 +267,7 @@ describe('Sidebar update badge', () => {
     });
     await renderSidebar();
     const settingsButton = [...host.querySelectorAll('.sidebar-foot button')].find(
-      (b) => b.textContent?.trim() === 'Settings',
+      (b) => b.getAttribute('aria-label') === 'Settings',
     ) as HTMLButtonElement;
     assert.ok(settingsButton);
     const dot = settingsButton.querySelector('.settings-update-dot');
@@ -275,7 +275,8 @@ describe('Sidebar update badge', () => {
     assert.equal(dot!.getAttribute('aria-label'), 'Update available');
     assert.match(dot!.getAttribute('title') ?? '', /1\.3\.0/);
     assert.equal(dot!.textContent, '');
-    assert.equal(settingsButton.textContent?.trim(), 'Settings');
+    assert.equal(settingsButton.getAttribute('aria-label'), 'Settings');
+    assert.equal(settingsButton.textContent?.trim(), '', 'the rail button is icon-only');
 
     useStore.setState({
       desktopUpdate: {

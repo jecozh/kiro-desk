@@ -18,6 +18,7 @@ const GLOBAL_SHORTCUTS: ShortcutEntry[] = [
   { keys: ['⌘ / Ctrl', 'Shift', 'O'], label: 'New chat' },
   { keys: ['⌘ / Ctrl', 'B'], label: 'Toggle sidebar' },
   { keys: ['⌘ / Ctrl', 'Shift', 'F'], label: 'Toggle workspace panel' },
+  { keys: ['⌘ / Ctrl', '\\'], label: 'Toggle split view' },
   { keys: ['Ctrl', '`'], label: 'Toggle terminal' },
   { keys: ['?'], label: 'Show keyboard shortcuts' },
 ];

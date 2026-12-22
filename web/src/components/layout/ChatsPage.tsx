@@ -7,6 +7,8 @@ import { pathForChat } from '../../util/route.js';
 import { EXTERNAL_BADGE, externalDeleteWording } from '../../util/continueSession.js';
 import { lastActive } from '../../util/relTime.js';
 import { ConfirmDialog } from '../common/ConfirmDialog.js';
+import { ChatStatusGlyph } from '../common/ChatStatusGlyph.js';
+import { EmptyState } from '../common/EmptyState.js';
 import { PopoverMenu } from '../common/PopoverMenu.js';
 import { useFadingScrollbar } from '../common/useFadingScrollbar.js';
 import { CheckIcon, CloseIcon, FilterIcon, FolderIcon, InboxIcon, MenuIcon, SearchIcon } from '../common/icons.js';
@@ -47,6 +49,7 @@ export function ChatsPage({ chats, navOpen, onToggleNav, onNew }: Props) {
   const [projectAnchor, setProjectAnchor] = useState<HTMLElement | null>(null);
   const [scope, setScope] = useState<'active' | 'archived'>('active');
   const projects = useStore((s) => s.projects);
+  const chatStatus = useStore((s) => s.chatStatus);
   const { scrolled, onScroll } = useFadingScrollbar();
 
   const projectNames = useMemo(() => new Map(projects.map((p) => [p.projectId, p.name])), [projects]);
@@ -250,6 +253,7 @@ export function ChatsPage({ chats, navOpen, onToggleNav, onNew }: Props) {
                     {projectNames.get(c.projectId)}
                   </span>
                 )}
+                {chatStatus[c.chatId] && <ChatStatusGlyph status={chatStatus[c.chatId]!} />}
                 {c.running && <span className="chats-running">Running</span>}
                 <span className="chats-time">{lastActive(c.updatedAt)}</span>
               </>
@@ -270,13 +274,17 @@ export function ChatsPage({ chats, navOpen, onToggleNav, onNew }: Props) {
           })}
         </ul>
         {shown.length === 0 && (
-          <p className="chats-empty">
-            {scope === 'archived'
-              ? 'No archived chats.'
-              : chats.length === 0
-                ? 'No chats yet.'
-                : 'No chats match.'}
-          </p>
+          <EmptyState
+            className="chats-empty"
+            kind="chats"
+            title={
+              scope === 'archived'
+                ? 'No archived chats.'
+                : chats.length === 0
+                  ? 'No chats yet.'
+                  : 'No chats match.'
+            }
+          />
         )}
         </div>
       </div>

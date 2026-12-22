@@ -4,6 +4,7 @@ import { useStore } from './state/store.js';
 import { usePreferences } from './state/preferences.js';
 import { api, logout } from './api/rest.js';
 import { sessionController } from './state/sessionController.js';
+import { subscribeOfficeFeed } from './state/officeFeed.js';
 import { useDraftProjectSync } from './state/useDraftProjectSync.js';
 import { useShellRoute } from './state/useShellRoute.js';
 import { Sidebar } from './components/layout/Sidebar.js';
@@ -18,7 +19,8 @@ import { ExternalSessionsPage } from './components/layout/ExternalSessionsPage.j
 import { ExternalSessionView } from './components/layout/ExternalSessionView.js';
 import { SessionOfficePage } from './components/office/SessionOfficePage.js';
 import { SharedOfficePage } from './components/office/SharedOfficePage.js';
-import { ChatPane } from './components/layout/ChatPane.js';
+import { SplitView } from './components/layout/SplitView.js';
+import { PreviewWindowPage } from './components/chat/PreviewWindowPage.js';
 import { TokenGate } from './components/common/TokenGate.js';
 import { ShortcutsModal } from './components/common/ShortcutsModal.js';
 import { ResizeHandle } from './components/common/ResizeHandle.js';
@@ -30,6 +32,8 @@ import {
   MIN_SIDEBAR_WIDTH,
   saveSidebarWidth,
 } from './state/panelSizes.js';
+import { isSplitAvailable, pickSplitChat } from './state/splitView.js';
+import { useSplitAvailable } from './state/useSplitAvailable.js';
 import {
   ACTIVITY_PAGE,
   ANALYTICS_PAGE,
@@ -39,6 +43,7 @@ import {
   EXTERNAL_PAGE,
   EXTERNAL_ROUTE,
   OFFICE_ROUTE,
+  PREVIEW_ROUTE,
   PROJECT_DRAFT_ROUTE,
   PROJECT_HOME_ROUTE,
   SHARED_OFFICE_PAGE,
@@ -80,6 +85,13 @@ function AppRoutes() {
   const [auth, setAuth] = useState<AuthState>('checking');
 
   useEffect(() => {
+    if (auth !== 'ready') return;
+    return subscribeOfficeFeed({
+      onSnapshot: (sessions) => useStore.getState().setOfficeSessions(sessions),
+    });
+  }, [auth]);
+
+  useEffect(() => {
     if (auth !== 'checking') return;
     api
       .listChats()
@@ -110,6 +122,8 @@ function AppRoutes() {
           <Route path={SHARED_OFFICE_PAGE} element={null} />
           <Route path={CHAT_ROUTE} element={null} />
         </Route>
+        {/* Standalone viewer for a popped-out file preview; no shell, no chat socket. */}
+        <Route path={PREVIEW_ROUTE} element={<PreviewWindowPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
@@ -130,6 +144,7 @@ export function Shell({ onLock }: { onLock: () => void }) {
   const projects = useStore((s) => s.projects);
   const sessionOffice = usePreferences((s) => s.features.sessionOffice);
   const sharedOffice = usePreferences((s) => s.features.sharedOffice);
+  const splitSupported = useSplitAvailable();
   const navigate = useNavigate();
   const {
     matchedId,
@@ -259,6 +274,13 @@ export function Shell({ onLock }: { onLock: () => void }) {
         }
         return;
       }
+      if (mod && !e.altKey && !e.shiftKey && (e.key === '\\' || e.code === 'Backslash')) {
+        if (!isSplitAvailable()) return;
+        e.preventDefault();
+        const s = useStore.getState();
+        s.toggleSplit(pickSplitChat(s.chats, s.activeId));
+        return;
+      }
       if (
         e.ctrlKey &&
         !e.metaKey &&
@@ -314,6 +336,7 @@ export function Shell({ onLock }: { onLock: () => void }) {
         onArchive={(id, archived) => void sessionController.archiveChat(id, archived)}
         onSetIcon={(id, icon) => void sessionController.setChatIcon(id, icon)}
         onLock={lock}
+        onSplit={splitSupported ? (id) => useStore.getState().openSplit(id) : undefined}
         projects={projects}
         onNewInProject={(id) => {
           sessionController.startDraft(id);
@@ -392,10 +415,12 @@ export function Shell({ onLock }: { onLock: () => void }) {
           onNew={() => sessionController.startDraft()}
         />
       ) : (
-        <ChatPane
+        <SplitView
           navOpen={navOpen}
           onToggleNav={() => setNavOpen((o) => !o)}
           isDraft={isDraft}
+          sidebarWidth={navOpen ? sidebarWidth : 0}
+          supported={splitSupported}
         />
       )}
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />

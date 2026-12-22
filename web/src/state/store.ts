@@ -15,6 +15,7 @@ import {
   type ChatDetail,
   type ChatSummary,
   type OfficeAgent,
+  type OfficeSessionView,
   type ProjectSummary,
   type SubagentSummary,
   type TranscriptItem,
@@ -23,6 +24,7 @@ import {
 
 import { bumpChatToTop, clearProject, upsertChat } from './chats.js';
 import { removeProject, sortProjects, upsertProject } from './projects.js';
+import { loadSplitView, saveSplitView, type SplitPaneId } from './splitView.js';
 import { classifyTurnFailure } from '../util/turnFailure.js';
 import { uuid } from '../util/uuid.js';
 import type { ConnStatus } from '../api/SessionSocket.js';
@@ -31,6 +33,8 @@ import type { UpdateCheckResult } from '../util/desktop.js';
 export type ToolCallView = TranscriptToolCall;
 
 export type WorkspaceTab = 'files' | 'changes' | 'artifacts' | 'workflow' | 'config';
+
+export type PreviewMode = 'dock' | 'modal' | 'window';
 
 interface PendingMessage {
   id: string;
@@ -53,6 +57,28 @@ export interface ChatNotice {
 export interface QueuedPrompt {
   id: string;
   text: string;
+}
+
+/** Live state of one chat, derived from the shared office feed. */
+export interface ChatStatus {
+  running: boolean;
+  waitingFor?: 'choice' | 'permission';
+  /** Its main agent failed or stopped. */
+  stopped: boolean;
+}
+
+/** Replaces the status map from a full office snapshot, so chats that left the feed go idle. */
+function deriveChatStatus(sessions: OfficeSessionView[]): Record<string, ChatStatus> {
+  const statuses: Record<string, ChatStatus> = {};
+  for (const session of sessions) {
+    const main = session.agents.find((agent) => agent.role === 'main');
+    statuses[session.chatId] = {
+      running: session.running,
+      ...(session.waitingFor ? { waitingFor: session.waitingFor } : {}),
+      stopped: main?.status === 'failed' || main?.status === 'stopped',
+    };
+  }
+  return statuses;
 }
 
 export interface KiroDeskState {
@@ -89,6 +115,8 @@ export interface KiroDeskState {
   /** The open chat's office projection, from its snapshot and `office_changed` events. */
   officeAgents: OfficeAgent[];
   officeLive: boolean;
+  /** Every chat's live state from the shared office feed, keyed by chatId. */
+  chatStatus: Record<string, ChatStatus>;
   /** Bumps whenever a chat detail lands (including a resync), so office pages refetch. */
   officeRefreshKey: number;
   fsVersion: Record<string, number>;
@@ -103,20 +131,33 @@ export interface KiroDeskState {
   previewPath: string | null;
   /** Optional 1-based line the preview should scroll to and highlight. */
   previewLine: number | null;
+  /** Where the preview is hosted: the docked pane, a modal, or a popped-out window. */
+  previewMode: PreviewMode;
   /** Set by "Reveal in file tree": FileTree expands ancestors and selects this path. */
   revealTarget: { path: string; nonce: number } | null;
-  /** Text queued for the composer (e.g. from "Ask Kiro"); the composer clears it once inserted. */
-  composerInsert: { id: number; text: string } | null;
+  /** Text queued for the composer (e.g. from "Ask Kiro"); the composer clears it once inserted.
+   *  `replace` swaps the whole value instead of appending, for prefill actions. */
+  composerInsert: { id: number; text: string; replace?: boolean } | null;
   workspacePanelOpen: boolean;
   workspacePanelTab: WorkspaceTab;
   /** Whether the integrated terminal drawer is open (wired by the terminal task). */
   terminalOpen: boolean;
+  /** Branch of the active chat's cwd (or the draft project), filled by the existing git fetches. */
+  gitBranch: string | null;
+  /** True once a branch lookup for the active chat or draft has resolved. */
+  gitBranchLoaded: boolean;
   /** Bumps when a command asks the Changes tab to refetch git status. */
   gitRefreshKey: number;
   /** Latest background desktop update check, for the sidebar badge and Settings card. */
   desktopUpdate: UpdateCheckResult | null;
   /** Follow-up prompts queued while a turn runs, dispatched FIFO once turns finish. */
   promptQueue: QueuedPrompt[];
+  /** Whether the second (read-only) pane renders beside the chat on desktop. */
+  splitOpen: boolean;
+  /** The chat shown in the second pane; remembered while the split is closed. */
+  splitChatId: string | null;
+  /** The pane that owns the workspace panel and status rail focus. */
+  splitFocused: SplitPaneId;
 
   bumpFsPath: (path: string) => void;
   setWatchedPaths: (paths: string[]) => void;
@@ -143,11 +184,13 @@ export interface KiroDeskState {
   setConnStatus: (status: ConnStatus) => void;
   setCreateError: (message: string | null) => void;
   setReloadingId: (id: string | null) => void;
-  openFilePreview: (path: string, line?: number | null) => void;
+  openFilePreview: (path: string, line?: number | null, mode?: PreviewMode) => void;
   insertIntoComposer: (text: string) => void;
+  prefillComposer: (text: string) => void;
   clearComposerInsert: () => void;
   setWorkspacePanelOpen: (open: boolean) => void;
   setWorkspacePanelTab: (tab: WorkspaceTab) => void;
+  setGitBranch: (branch: string | null, loaded?: boolean) => void;
   setTerminalOpen: (open: boolean) => void;
   toggleTerminal: () => void;
   refreshGit: () => void;
@@ -163,6 +206,7 @@ export interface KiroDeskState {
   closeFilePreview: () => void;
   setSubagents: (subagents: SubagentSummary[]) => void;
   setOfficeSnapshot: (snapshot: { live: boolean; agents: OfficeAgent[] }) => void;
+  setOfficeSessions: (sessions: OfficeSessionView[]) => void;
   markCancelling: () => void;
   setCurrentModel: (modelId: string) => void;
   setCurrentEffort: (effortLevel: string | undefined) => void;
@@ -174,7 +218,14 @@ export interface KiroDeskState {
   setChatArchived: (id: string, archived: boolean) => void;
   setChatIconRow: (id: string, icon: string | null) => void;
   setChatPermissionMode: (chatId: string, mode: PermissionMode) => void;
+  openSplit: (chatId: string) => void;
+  toggleSplit: (fallbackChatId?: string | null) => void;
+  closeSplit: () => void;
+  setSplitChat: (chatId: string) => void;
+  focusSplitPane: (pane: SplitPaneId) => void;
 }
+
+const initialSplit = loadSplitView();
 
 export const useStore = create<KiroDeskState>((set, get) => ({
   chats: [],
@@ -196,6 +247,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   subagents: [],
   officeAgents: [],
   officeLive: false,
+  chatStatus: {},
   officeRefreshKey: 0,
   fsVersion: {},
   watchedPaths: [],
@@ -208,26 +260,39 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   reloadingId: null,
   previewPath: null,
   previewLine: null,
+  previewMode: 'dock',
   revealTarget: null,
   composerInsert: null,
   workspacePanelOpen: false,
   workspacePanelTab: 'files',
   terminalOpen: false,
+  gitBranch: null,
+  gitBranchLoaded: false,
   gitRefreshKey: 0,
   desktopUpdate: null,
   promptQueue: [],
+  splitOpen: initialSplit.open,
+  splitChatId: initialSplit.chatId,
+  splitFocused: 'primary',
 
   setConnStatus: (connStatus) => set({ connStatus }),
   setCreateError: (createError) => set({ createError }),
   setReloadingId: (reloadingId) => set({ reloadingId }),
 
-  openFilePreview: (previewPath, previewLine = null) =>
-    set({ previewPath, previewLine: previewPath ? previewLine : null }),
-  closeFilePreview: () => set({ previewPath: null, previewLine: null }),
+  openFilePreview: (previewPath, previewLine = null, previewMode = 'dock') =>
+    set({
+      previewPath,
+      previewLine: previewPath ? previewLine : null,
+      previewMode: previewPath ? previewMode : 'dock',
+    }),
+  closeFilePreview: () => set({ previewPath: null, previewLine: null, previewMode: 'dock' }),
   insertIntoComposer: (text) => set((s) => ({ composerInsert: { id: (s.composerInsert?.id ?? 0) + 1, text } })),
+  prefillComposer: (text) =>
+    set((s) => ({ composerInsert: { id: (s.composerInsert?.id ?? 0) + 1, text, replace: true } })),
   clearComposerInsert: () => set({ composerInsert: null }),
   setWorkspacePanelOpen: (workspacePanelOpen) => set({ workspacePanelOpen }),
   setWorkspacePanelTab: (workspacePanelTab) => set({ workspacePanelTab }),
+  setGitBranch: (gitBranch, loaded = true) => set({ gitBranch, gitBranchLoaded: loaded }),
   setTerminalOpen: (terminalOpen) => set({ terminalOpen }),
   toggleTerminal: () => set((s) => ({ terminalOpen: !s.terminalOpen })),
   refreshGit: () => set((s) => ({ gitRefreshKey: s.gitRefreshKey + 1 })),
@@ -265,6 +330,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   clearPromptQueue: () => set({ promptQueue: [] }),
   setSubagents: (subagents) => set({ subagents }),
   setOfficeSnapshot: ({ live, agents }) => set({ officeAgents: agents, officeLive: live }),
+  setOfficeSessions: (sessions) => set({ chatStatus: deriveChatStatus(sessions) }),
 
   markCancelling: () =>
     set((s) =>
@@ -333,6 +399,41 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       ),
     })),
 
+  openSplit: (chatId) => {
+    if (!chatId) return;
+    set({ splitOpen: true, splitChatId: chatId });
+    saveSplitView({ open: true, chatId });
+  },
+
+  toggleSplit: (fallbackChatId = null) => {
+    const s = get();
+    if (s.splitOpen) {
+      set({ splitOpen: false, splitFocused: 'primary' });
+      saveSplitView({ open: false, chatId: s.splitChatId });
+      return;
+    }
+    const chatId = s.splitChatId ?? fallbackChatId ?? null;
+    if (!chatId) return;
+    set({ splitOpen: true, splitChatId: chatId, splitFocused: 'primary' });
+    saveSplitView({ open: true, chatId });
+  },
+
+  closeSplit: () => {
+    const s = get();
+    set({ splitOpen: false, splitFocused: 'primary' });
+    saveSplitView({ open: false, chatId: s.splitChatId });
+  },
+
+  setSplitChat: (chatId) => {
+    if (!chatId) return;
+    const s = get();
+    set({ splitChatId: chatId });
+    saveSplitView({ open: s.splitOpen, chatId });
+  },
+
+  focusSplitPane: (splitFocused) =>
+    set((s) => (s.splitFocused === splitFocused ? {} : { splitFocused })),
+
   bumpFsPath: (path) =>
     set((s) => ({ fsVersion: { ...s.fsVersion, [path]: (s.fsVersion[path] ?? 0) + 1 } })),
   setWatchedPaths: (watchedPaths) => set({ watchedPaths }),
@@ -376,6 +477,8 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       officeAgents: [],
       officeLive: false,
       officeRefreshKey: s.officeRefreshKey + 1,
+      gitBranch: d.summary.gitBranch ?? null,
+      gitBranchLoaded: d.summary.gitBranch !== undefined,
     })),
 
   prependItems: (older) =>
@@ -410,8 +513,11 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       currentEffort: undefined,
       previewPath: null,
       previewLine: null,
+      previewMode: 'dock',
       revealTarget: null,
       workspacePanelTab: 'files',
+      gitBranch: null,
+      gitBranchLoaded: false,
       subagents: [],
       officeAgents: [],
       officeLive: false,

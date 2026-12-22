@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MessageAttachment, TranscriptItem, TranscriptMessage } from '@kiro-desk/shared';
 import { useStore } from '../../state/store.js';
 import { promptsAccepted, sessionController } from '../../state/sessionController.js';
@@ -41,6 +41,7 @@ export const TranscriptEntries = memo(function TranscriptEntries({
   chatId,
   onOpenFile,
   readOnly = false,
+  showTurnHeaders = true,
 }: {
   entries: GroupedEntry[];
   /** The conversation is still running, so its last line shimmers. */
@@ -51,6 +52,8 @@ export const TranscriptEntries = memo(function TranscriptEntries({
   onOpenFile: (path: string) => void;
   /** A subagent's conversation: nothing in it can be retried. */
   readOnly?: boolean;
+  /** Off for a subagent's rows, which keep their own compact shape. */
+  showTurnHeaders?: boolean;
 }) {
   const rowsByRun = useMemo(() => {
     const map = new Map<GroupedEntry, RunRowInput[]>();
@@ -91,6 +94,8 @@ export const TranscriptEntries = memo(function TranscriptEntries({
     return { assistantOwnerIds: ownerIds, lastAssistantIdx: lastAssistant, showModelBadge: show };
   }, [entries]);
 
+  const turnHeaders = useMemo(() => computeTurnHeaders(entries), [entries]);
+
   return (
     <>
       {entries.map((entry, i) => {
@@ -100,105 +105,206 @@ export const TranscriptEntries = memo(function TranscriptEntries({
           isLast && streamingThought && lastEntryJoinsStreamingThought(entry)
             ? streamingThought
             : undefined;
+        const headerInfo = showTurnHeaders ? turnHeaders[i] : undefined;
+        const header = headerInfo ? <TurnHeader header={headerInfo} /> : null;
+        let key: string;
+        let row: ReactNode;
 
         if (entry.type === 'run') {
           // Keyed by the first member, so a row joining the run keeps it mounted.
           const first = entry.members[0]!;
-          const key = first.type === 'tool' ? first.tool.id : first.item.message.id;
+          const id = first.type === 'tool' ? first.tool.id : first.item.message.id;
+          key = `run-${id}`;
           const arriving = entry.members.some(
             (m) => m.type === 'tool' && arrivedLive(m.tool.id),
           );
-          return (
+          row = (
             <ToolCallGroupCard
-              key={key}
               rows={rowsByRun.get(entry)!}
               liveThought={joiningThought}
               arriving={arriving}
               active={active}
             />
           );
-        }
-        if (entry.type === 'tool') {
+        } else if (entry.type === 'tool') {
+          key = entry.tool.id;
           if (joiningThought !== undefined) {
-            return (
+            row = (
               <ToolCallGroupCard
-                key={entry.tool.id}
                 rows={[runRowOf(entry)]}
                 liveThought={joiningThought}
                 arriving={arrivedLive(entry.tool.id)}
                 active={active}
               />
             );
+          } else {
+            row = (
+              <ToolCallCard
+                tool={entry.tool}
+                arriving={arrivedLive(entry.tool.id)}
+                active={active}
+              />
+            );
           }
-          return (
-            <ToolCallCard
-              key={entry.tool.id}
-              tool={entry.tool}
-              arriving={arrivedLive(entry.tool.id)}
-              active={active}
-            />
-          );
-        }
-        if (entry.type === 'subagents') {
+        } else if (entry.type === 'subagents') {
           // Keyed by the first call, so a call joining the fold keeps it mounted.
-          return <SubagentToolCall key={entry.tools[0]!.id} tools={entry.tools} />;
-        }
-        if (entry.type === 'thought') {
+          key = entry.tools[0]!.id;
+          row = <SubagentToolCall tools={entry.tools} />;
+        } else if (entry.type === 'thought') {
+          key = entry.item.message.id;
           if (joiningThought !== undefined) {
-            return (
+            row = (
               <ToolCallGroupCard
-                key={entry.item.message.id}
                 rows={[runRowOf(entry)]}
                 liveThought={joiningThought}
               />
             );
+          } else {
+            row = <ThoughtLineCard text={entry.text} live={active} />;
           }
-          return <ThoughtLineCard key={entry.item.message.id} text={entry.text} live={active} />;
+        } else {
+          const item = entry.item;
+          if (item.type === 'message') {
+            key = item.message.id;
+            if (item.message.role === 'thinking') {
+              row = <ThoughtLineCard text={item.message.text} live={isLast && lastActive} />;
+            } else if (item.message.role === 'assistant') {
+              row = (
+                <AssistantMessage
+                  message={item.message}
+                  chatId={chatId}
+                  branchMessageId={assistantOwnerIds.get(i)}
+                  isLatest={i === lastAssistantIdx}
+                  showModel={showModelBadge.has(i)}
+                  readOnly={readOnly}
+                />
+              );
+            } else {
+              row = (
+                <UserMessage
+                  message={item.message}
+                  chatId={chatId}
+                  onOpenFile={onOpenFile}
+                  readOnly={readOnly}
+                />
+              );
+            }
+          } else if (item.type === 'tool_call') {
+            key = item.tool.id;
+            row = <ToolCallCard tool={item.tool} arriving={arrivedLive(item.tool.id)} />;
+          } else if (item.type === 'turn_error') {
+            key = item.id;
+            row = (
+              <TurnEndCard
+                id={item.id}
+                message={item.message}
+                timestamp={item.timestamp}
+                readOnly={readOnly}
+                shake={arrivedLive(item.id)}
+              />
+            );
+          } else if (item.type === 'turn_interrupted') {
+            key = item.id;
+            row = <TurnEndCard id={item.id} timestamp={item.timestamp} readOnly={readOnly} />;
+          } else if (item.type === 'turn_stats') {
+            key = item.id;
+            row = <TurnStatsLine elapsedMs={item.elapsedMs} credits={item.credits} />;
+          } else {
+            key = item.id;
+            row = <CompactionBlock summary={item.summary} timestamp={item.timestamp} />;
+          }
         }
-        const item = entry.item;
-        return item.type === 'message' ? (
-          item.message.role === 'thinking' ? (
-            <ThoughtLineCard key={item.message.id} text={item.message.text} live={isLast && lastActive} />
-          ) : item.message.role === 'assistant' ? (
-            <AssistantMessage
-              key={item.message.id}
-              message={item.message}
-              chatId={chatId}
-              branchMessageId={assistantOwnerIds.get(i)}
-              isLatest={i === lastAssistantIdx}
-              showModel={showModelBadge.has(i)}
-              readOnly={readOnly}
-            />
-          ) : (
-            <UserMessage
-              key={item.message.id}
-              message={item.message}
-              chatId={chatId}
-              onOpenFile={onOpenFile}
-              readOnly={readOnly}
-            />
-          )
-        ) : item.type === 'tool_call' ? (
-          <ToolCallCard key={item.tool.id} tool={item.tool} arriving={arrivedLive(item.tool.id)} />
-        ) : item.type === 'turn_error' ? (
-          <TurnEndCard
-            key={item.id}
-            id={item.id}
-            message={item.message}
-            readOnly={readOnly}
-            shake={arrivedLive(item.id)}
-          />
-        ) : item.type === 'turn_interrupted' ? (
-          <TurnEndCard key={item.id} id={item.id} readOnly={readOnly} />
-        ) : item.type === 'turn_stats' ? (
-          <TurnStatsLine key={item.id} elapsedMs={item.elapsedMs} credits={item.credits} />
-        ) : (
-          <CompactionBlock key={item.id} summary={item.summary} />
+
+        return (
+          <Fragment key={key}>
+            {header}
+            {row}
+          </Fragment>
         );
       })}
     </>
   );
 });
+
+interface TurnHeaderInfo {
+  who: 'you' | 'kiro';
+  modelId?: string;
+  timestamp?: number;
+}
+
+function messageOf(entry: GroupedEntry): TranscriptMessage | undefined {
+  return entry.type === 'other' && entry.item.type === 'message' ? entry.item.message : undefined;
+}
+
+function isPrompt(entry: GroupedEntry): TranscriptMessage | undefined {
+  const message = messageOf(entry);
+  return message && message.role === 'user' && !message.steer ? message : undefined;
+}
+
+function isCompaction(entry: GroupedEntry): boolean {
+  return entry.type === 'other' && entry.item.type === 'compaction';
+}
+
+function isAssistantSide(entry: GroupedEntry): boolean {
+  if (entry.type === 'run' || entry.type === 'tool' || entry.type === 'thought' || entry.type === 'subagents') {
+    return true;
+  }
+  const item = entry.item;
+  if (item.type === 'compaction') return false;
+  return !(item.type === 'message' && item.message.role === 'user');
+}
+
+function firstAssistantMessage(entries: GroupedEntry[], from: number): TranscriptMessage | undefined {
+  for (let i = from; i < entries.length; i++) {
+    const entry = entries[i]!;
+    if (isPrompt(entry) || isCompaction(entry)) return undefined;
+    const message = messageOf(entry);
+    if (message?.role === 'assistant') return message;
+  }
+  return undefined;
+}
+
+function computeTurnHeaders(entries: GroupedEntry[]): Array<TurnHeaderInfo | undefined> {
+  const headers: Array<TurnHeaderInfo | undefined> = new Array(entries.length);
+  let phase: 'start' | 'awaiting-assistant' | 'assistant' = 'start';
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    const prompt = isPrompt(entry);
+    if (prompt) {
+      headers[i] = { who: 'you', timestamp: prompt.timestamp };
+      phase = 'awaiting-assistant';
+      continue;
+    }
+    if (isCompaction(entry) || !isAssistantSide(entry)) continue;
+    if (phase === 'assistant') continue;
+    const reply = firstAssistantMessage(entries, i);
+    headers[i] = { who: 'kiro', modelId: reply?.modelId, timestamp: reply?.timestamp };
+    phase = 'assistant';
+  }
+  return headers;
+}
+
+function formatClockTime(timestamp?: number): string | undefined {
+  if (timestamp === undefined) return undefined;
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return undefined;
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+function TurnHeader({ header }: { header: TurnHeaderInfo }) {
+  const parts: string[] = [header.who];
+  if (header.who === 'kiro' && header.modelId) parts.push(header.modelId);
+  const time = formatClockTime(header.timestamp);
+  if (time) parts.push(time);
+  const label = parts.join(' · ');
+  return (
+    <div className="turn-header" role="heading" aria-level={3}>
+      <span className="turn-header-label" title={label}>
+        {label}
+      </span>
+    </div>
+  );
+}
 
 function useCopyFeedback() {
   const [copied, setCopied] = useState(false);
@@ -554,17 +660,20 @@ function settledAfter(items: TranscriptItem[], pending: number, id: string): boo
 function TurnEndCard({
   id,
   message,
+  timestamp,
   readOnly = false,
   shake = false,
 }: {
   id: string;
   /** Present for a failed turn, absent for an interrupted one. */
   message?: string;
+  timestamp?: number;
   readOnly?: boolean;
   /** The failure arrived live, so shake it once on mount. */
   shake?: boolean;
 }) {
   const failed = message !== undefined;
+  const time = formatClockTime(timestamp);
   const [shaking, setShaking] = useState(failed && shake);
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -603,6 +712,7 @@ function TurnEndCard({
       }}
     >
       <div className="turn-end-row">
+        {time && <span className="log-time turn-end-time">{time}</span>}
         <span className="turn-end-icon">
           {failed ? <WarningIcon size={16} /> : <InterruptedIcon size={16} />}
         </span>
@@ -649,11 +759,13 @@ export function TurnStatsLine({ elapsedMs, credits }: { elapsedMs?: number; cred
   return <div className="turn-stats">{parts.join(' · ')}</div>;
 }
 
-function CompactionBlock({ summary }: { summary: string }) {
+function CompactionBlock({ summary, timestamp }: { summary: string; timestamp?: number }) {
   const [open, setOpen] = useState(false);
+  const time = formatClockTime(timestamp);
   return (
     <div className="compaction">
       <div className="compaction-rule">
+        {time && <span className="log-time compaction-time">{time}</span>}
         <button
           className="compaction-head"
           onClick={() => setOpen((o) => !o)}

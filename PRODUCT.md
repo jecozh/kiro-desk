@@ -30,15 +30,16 @@ Turns keep running on the user's own machine while the browser is only a viewer;
 ## Capabilities and Constraints
 
 - Capabilities: chats you can search, rename, pin, branch and rewind; projects (one folder, many chats) plus a Scratch workspace; model, effort and agent pickers; tool-call grouping; subagent transcripts; sandboxed inline widgets (`show_widget`); `show_choice` questions that wait for an answer; a workspace file tree and preview; settings, MCP servers and devices.
-- Stack: React 18, zustand 5, react-router 7, Vite 6, plain CSS in `web/src/styles/`; no new dependency without a reason.
+- Stack: React 19, zustand 5, react-router 7, Vite 8, plain CSS in `web/src/styles/`; no new dependency without a reason.
 - Interface rules that must be preserved: widgets and animations may move but never change height (layout shift is the unforgivable bug); icons are SVG; one global `prefers-reduced-motion` rule, no per-selector overrides.
 - Code that takes its colors from CSS variables or from a theme and therefore must follow any theme change: sandboxed widgets, code highlighting, Mermaid diagrams, SVG components.
-- Explicitly undecided: whether the existing dark palette survives as a theme or is fully replaced (the user chose full replacement as the default, to be confirmed on review).
 
 ## Brand Commitments
 
 - Name Kiro Desk; mark at `web/public/logo.svg`; README banner `assets/banner.svg`.
-- Binding requests from the user for this redesign: look and feel close to ChatGPT; the chat body's width is selectable (standard and wide) instead of fixed; a light mode and a dark mode.
+- Identity direction: the **Operator's Console** (see DESIGN.md). The calm readability of a ChatGPT-style chat is the baseline, but identity comes from information design, not colour: the transcript is a work log, the workspace is the frame, and mono is the voice of the machine. No new colours; the neutral palette and the One Accent Rule stay.
+- The product owner confirmed that the Operator's Console supersedes the earlier binding request to look and feel close to ChatGPT.
+- Binding requests from the user for this redesign: the Operator's Console direction; the chat body's width is selectable (standard and wide) instead of fixed; a light mode and a dark mode.
 
 ## Evidence on Hand
 

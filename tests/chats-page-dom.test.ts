@@ -98,14 +98,17 @@ describe('the sidebar list', () => {
     );
   const rowTitles = () => [...host.querySelectorAll('.srow-title')].map((t) => t.textContent);
 
-  it('shows the 30 most recent chats, every pinned one, and a link to all of them', () => {
+  it('shows the 30 most recent chats, every pinned one, and the Chats link in the rail', () => {
     const chats = [chat(0, { pinned: true }), ...Array.from({ length: 40 }, (_, i) => chat(i + 1))];
     sidebar(chats);
     assert.equal(rowTitles().length, 1 + SIDEBAR_CHATS);
     assert.equal(SIDEBAR_CHATS, 30);
-    const link = host.querySelector('a.sidebar-viewall');
-    assert.equal(link?.textContent, 'View all');
-    assert.equal(link?.getAttribute('href'), '/chats');
+    const link = host.querySelector('nav.sidebar-nav a[aria-label="Chats"]') as HTMLAnchorElement;
+    assert.equal(link.getAttribute('aria-label'), 'Chats');
+    assert.equal(link.getAttribute('title'), 'Chats');
+    assert.equal(link.getAttribute('href'), '/chats');
+    assert.ok(link.querySelector('svg'), 'an SVG icon');
+    assert.equal(host.querySelector('a.sidebar-viewall'), null, 'the lower View all link moved to the rail');
   });
 
   it('keeps the open chat listed when it is older than the ones shown', () => {

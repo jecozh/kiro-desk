@@ -27,7 +27,6 @@ import {
 } from '../common/icons.js';
 import { Dropdown } from '../common/Dropdown.js';
 import { AgentPicker, ModelPicker } from '../controls/Pickers.js';
-import { ContextRing } from '../observability/ContextRing.js';
 import { ChoicePanel } from './ChoicePanel.js';
 import {
   BUILT_IN_COMMANDS,
@@ -130,6 +129,7 @@ export function Composer({
   const removeQueuedPrompt = useStore((s) => s.removeQueuedPrompt);
   const mountedRef = useRef(true);
   const filesCacheRef = useRef<Map<string, string[]>>(new Map());
+  const dirsCacheRef = useRef<Map<string, string[]>>(new Map());
   const filesFetchingRef = useRef<Set<string>>(new Set());
   const skillsLoadedRef = useRef(false);
   const skillsFetchingRef = useRef(false);
@@ -157,17 +157,23 @@ export function Composer({
     if (draft) {
       if (!draftProjectId) {
         setGitBranch(null);
+        useStore.getState().setGitBranch(null, true);
         return;
       }
       setGitBranch(null);
+      useStore.getState().setGitBranch(null, false);
       void api
         .projectGit(draftProjectId)
         .then((res) => {
           if (cancelled) return;
-          setGitBranch(res.isRepo && res.branch ? res.branch : null);
+          const branch = res.isRepo && res.branch ? res.branch : null;
+          setGitBranch(branch);
+          useStore.getState().setGitBranch(branch, true);
         })
         .catch(() => {
-          if (!cancelled) setGitBranch(null);
+          if (cancelled) return;
+          setGitBranch(null);
+          useStore.getState().setGitBranch(null, true);
         });
       return () => {
         cancelled = true;
@@ -176,18 +182,23 @@ export function Composer({
 
     if (!chatId) {
       setGitBranch(null);
+      useStore.getState().setGitBranch(null, true);
       return;
     }
 
     setGitBranch(summaryGitBranch);
+    useStore.getState().setGitBranch(summaryGitBranch, summaryGitBranch !== null);
     void api
       .gitStatus(chatId)
       .then((res) => {
         if (cancelled) return;
-        setGitBranch(res.isRepo && res.branch ? res.branch : null);
+        const branch = res.isRepo && res.branch ? res.branch : null;
+        setGitBranch(branch);
+        useStore.getState().setGitBranch(branch, true);
       })
       .catch(() => {
         /* Keep summary branch quietly on transient or unstubbed git errors. */
+        if (!cancelled && summaryGitBranch) useStore.getState().setGitBranch(summaryGitBranch, true);
       });
 
     return () => {
@@ -212,10 +223,12 @@ export function Composer({
       .workspaceFiles(chatId, '', 500)
       .then((res) => {
         filesCacheRef.current.set(chatId, res.files ?? []);
+        dirsCacheRef.current.set(chatId, res.directories ?? []);
         if (mountedRef.current) setFilesVersion((v) => v + 1);
       })
       .catch(() => {
         filesCacheRef.current.set(chatId, []);
+        dirsCacheRef.current.set(chatId, []);
         if (mountedRef.current) setFilesVersion((v) => v + 1);
       })
       .finally(() => {
@@ -285,16 +298,21 @@ export function Composer({
     if (!popoverOpen || !trigger) return [];
     if (trigger.kind === 'file') {
       const files = (chatId ? filesCacheRef.current.get(chatId) : undefined) ?? [];
-      return files
-        .map((filePath) => ({ path: filePath, score: fuzzyScore(trigger.query, filePath) }))
+      const directories = (chatId ? dirsCacheRef.current.get(chatId) : undefined) ?? [];
+      const entries = [
+        ...files.map((path) => ({ path, kind: 'file' as const })),
+        ...directories.map((path) => ({ path, kind: 'directory' as const })),
+      ];
+      return entries
+        .map((entry) => ({ ...entry, score: fuzzyScore(trigger.query, entry.path) }))
         .filter((entry) => entry.score >= 0)
         .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
         .slice(0, 12)
-        .map(({ path }) => {
+        .map(({ path, kind }) => {
           const slashIdx = path.lastIndexOf('/');
           return {
-            id: `file:${path}`,
-            kind: 'file' as const,
+            id: `${kind}:${path}`,
+            kind,
             label: slashIdx >= 0 ? path.slice(slashIdx + 1) : path,
             description: slashIdx >= 0 ? path.slice(0, slashIdx) : undefined,
             value: path,
@@ -385,10 +403,11 @@ export function Composer({
   useEffect(() => {
     if (!composerInsert) return;
     const add = composerInsert.text;
+    const replace = composerInsert.replace === true;
     clearComposerInsert();
     setHistoryIndex(null);
     setText((prev) => {
-      const next = prev && !prev.endsWith('\n') ? `${prev}\n\n${add}` : `${prev}${add}`;
+      const next = replace ? add : prev && !prev.endsWith('\n') ? `${prev}\n\n${add}` : `${prev}${add}`;
       setCursor(next.length);
       return next;
     });
@@ -410,6 +429,27 @@ export function Composer({
   const clampedActiveIndex =
     popoverItems.length > 0 ? Math.min(activeIndex, popoverItems.length - 1) : 0;
 
+  const addContextPills = useCallback(
+    (incoming: WorkspacePathDragPayload[]) => {
+      if (incoming.length === 0) return;
+      setContextPills((prev) => {
+        const next = [...prev];
+        for (const item of incoming) {
+          const path = item.path.replace(/[\\/]+$/, '') || item.path;
+          if (next.some((p) => p.path === path && p.kind === item.kind)) continue;
+          next.push({
+            id: `ctx-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            path,
+            name: item.name || basenameOf(path),
+            kind: item.kind,
+          });
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
   const selectPopoverItem = useCallback(
     (item: ComposerPopoverItem) => {
       if (item.kind === 'command' && item.run) {
@@ -428,6 +468,26 @@ export function Composer({
       }
 
       if (!trigger) return;
+
+      if (item.kind === 'directory') {
+        const nextText = text.slice(0, trigger.start) + text.slice(trigger.end);
+        setText(nextText);
+        setCursor(trigger.start);
+        addContextPills([
+          { path: item.value, name: basenameOf(item.value), kind: 'directory' },
+        ]);
+        setDismissedKey(null);
+        setHistoryIndex(null);
+        requestAnimationFrame(() => {
+          const el = textareaRef.current;
+          if (el) {
+            el.focus();
+            el.setSelectionRange(trigger.start, trigger.start);
+          }
+        });
+        return;
+      }
+
       const inserted = item.kind === 'file' ? `@${item.value} ` : `${item.value} `;
       const nextText = text.slice(0, trigger.start) + inserted + text.slice(trigger.end);
       const nextCursor = trigger.start + inserted.length;
@@ -443,7 +503,7 @@ export function Composer({
         }
       });
     },
-    [text, trigger],
+    [text, trigger, addContextPills],
   );
 
   const readFileAsBase64 = (file: File): Promise<string> =>
@@ -477,27 +537,6 @@ export function Composer({
     });
     setAttachments((prev) => [...prev, ...next]);
   }, []);
-
-  const addContextPills = useCallback(
-    (incoming: WorkspacePathDragPayload[]) => {
-      if (incoming.length === 0) return;
-      setContextPills((prev) => {
-        const next = [...prev];
-        for (const item of incoming) {
-          const path = item.path.replace(/[\\/]+$/, '') || item.path;
-          if (next.some((p) => p.path === path && p.kind === item.kind)) continue;
-          next.push({
-            id: `ctx-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-            path,
-            name: item.name || basenameOf(path),
-            kind: item.kind,
-          });
-        }
-        return next;
-      });
-    },
-    [],
-  );
 
   const addNativeDropPaths = useCallback(
     (rawPaths: string[]) => {
@@ -1011,7 +1050,9 @@ export function Composer({
           }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
-          placeholder={choiceWaiting ? 'Or reply directly…' : 'Write a message…'}
+          placeholder={
+            choiceWaiting ? 'Or reply directly…' : 'Write a message… type @ for files and folders'
+          }
           rows={1}
         />
         <div className="composer-actions">
@@ -1046,7 +1087,6 @@ export function Composer({
             )}
           </div>
           <div className="composer-actions-right">
-            <ContextRing />
             {!draft && chatId && (
               <Dropdown
                 ariaLabel="Tool permissions"
