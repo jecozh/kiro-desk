@@ -5,6 +5,18 @@ All notable changes to Kiro Desk will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1] - 2026-12-22
+
+### Added
+- **Unified Desktop Titlebar & Window Controls**: Custom unified titlebar with update badge, quit/close-to-tray settings, Open in Editor/Terminal IPC, and crash recovery (`SQLite PRAGMA quick_check`, `0600` backups, `ErrorBoundary`).
+- **Server APIs**: Chat archive and icon migrations/routes, confined filesystem create/rename/delete, git `--numstat` stats, and `GET /api/chats/{id}/kiro-config`.
+- **Workspace Upgrades**: Shiki inline/side-by-side `DiffViewer`, line numbers and jump-to-file, and FileTree git badges, CRUD, context menu, hidden toggle, collapse/expand, and drag payloads.
+- **Command Palette & Chat UX**: `Cmd+K` command palette with frecency, `/close` thread archiving, `ThreadIconPicker`, `KiroConfigPanel` Config tab, `PlanHandoffBanner` at >=30% context, drag-and-drop context pills, and error shake animation.
+- **Integrated PTY Terminal**: `/ws/chats/{id}/terminal` with a lazy-loaded `@xterm/xterm` panel toggled by `` Ctrl+` ``.
+
+### Fixed
+- Removed the duplicate maximize button from page headers; macOS maximize now fills the active monitor work area and restores exact prior bounds.
+
 ## [1.4.0] - 2026-12-21
 
 ### Added
