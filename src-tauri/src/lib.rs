@@ -347,6 +347,15 @@ impl DesktopRuntime {
         guard.server.as_ref().map(|s| s.base_url.clone())
     }
 
+    /// A one-time bootstrap URL that authenticates a child window and redirects to `next_path`.
+    pub async fn preview_window_url(&self, next_path: &str) -> Result<String, String> {
+        let guard = self.inner.lock().await;
+        let Some(srv) = guard.server.as_ref() else {
+            return Err("Embedded server is not running".to_string());
+        };
+        Ok(issue_bootstrap_url(srv, Some(next_path)))
+    }
+
     pub async fn settings_snapshot(&self) -> DesktopSettingsSnapshot {
         let guard = self.inner.lock().await;
         Self::snapshot_from(&guard, &self.app_version)
@@ -689,6 +698,14 @@ pub fn build_initialization_script() -> String {
       openInEditor: function (targetPath, editorId) {{
         return invoke('open_in_editor', {{ targetPath: String(targetPath), editorId: String(editorId) }});
       }},
+      openPreviewWindow: function (chatId, path, line) {{
+        return invoke('open_preview_window', {{
+          chatId: String(chatId),
+          path: String(path),
+          line: line == null ? null : Number(line),
+        }});
+      }},
+      closeWindow: function () {{ return invoke('close_window'); }},
       startDragging: function () {{ return invoke('plugin:window|start_dragging'); }},
       toggleMaximize: function () {{
         return invoke('toggle_maximize').then(function (max) {{
@@ -1404,6 +1421,8 @@ pub fn run() {
             commands::open_in_editor,
             commands::toggle_maximize,
             commands::is_maximized,
+            commands::open_preview_window,
+            commands::close_window,
         ])
         .setup(move |app| {
             let handle = app.handle();
@@ -1539,6 +1558,8 @@ mod tests {
             "toggle_maximize",
             "is_maximized",
             "start_dragging",
+            "open_preview_window",
+            "close_window",
         ] {
             assert!(
                 script.contains(cmd),
@@ -1552,6 +1573,8 @@ mod tests {
         assert!(script.contains("sendTestNotification"));
         assert!(script.contains("detectEditors"));
         assert!(script.contains("openInEditor"));
+        assert!(script.contains("openPreviewWindow"));
+        assert!(script.contains("closeWindow"));
         assert!(script.contains("toggleMaximize"));
         assert!(script.contains("isMaximized"));
         assert!(script.contains("mouseup"));
@@ -1584,6 +1607,8 @@ mod tests {
         "open_in_editor",
         "toggle_maximize",
         "is_maximized",
+        "open_preview_window",
+        "close_window",
     ];
 
     fn kebab(command: &str) -> String {

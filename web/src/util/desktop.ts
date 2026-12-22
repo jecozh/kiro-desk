@@ -74,6 +74,8 @@ export interface KiroDesktopBridge {
   installUpdate?(): Promise<InstallUpdateResult>;
   detectEditors?(): Promise<EditorInfo[]>;
   openInEditor?(targetPath: string, editorId: string): Promise<boolean>;
+  openPreviewWindow?(chatId: string, path: string, line?: number | null): Promise<void>;
+  closeWindow?(): Promise<void>;
   startDragging?(): Promise<void>;
   toggleMaximize?(): Promise<boolean>;
   isMaximized?(): Promise<boolean>;
@@ -134,6 +136,13 @@ function createTauriFallbackBridge(internals: TauriInternals): KiroDesktopBridge
     detectEditors: () => invoke<EditorInfo[]>('detect_editors'),
     openInEditor: (targetPath: string, editorId: string) =>
       invoke<boolean>('open_in_editor', { targetPath, editorId }),
+    openPreviewWindow: (chatId: string, path: string, line?: number | null) =>
+      invoke<void>('open_preview_window', {
+        chatId,
+        path,
+        line: line == null ? null : Number(line),
+      }),
+    closeWindow: () => invoke<void>('close_window'),
     startDragging: () => invoke<void>('plugin:window|start_dragging'),
     toggleMaximize: () => invoke<boolean>('toggle_maximize'),
     isMaximized: () => invoke<boolean>('is_maximized'),
@@ -287,6 +296,28 @@ export async function openInEditor(targetPath: string, editorId: string): Promis
   const bridge = getBridge();
   if (!bridge || typeof bridge.openInEditor !== 'function') return false;
   return bridge.openInEditor(targetPath, editorId);
+}
+
+export async function openPreviewWindow(
+  chatId: string,
+  path: string,
+  line?: number | null,
+): Promise<void> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.openPreviewWindow !== 'function') return;
+  await bridge.openPreviewWindow(chatId, path, line ?? null);
+}
+
+/** Whether the desktop bridge can open a native preview window. */
+export function canOpenPreviewWindow(): boolean {
+  const bridge = getBridge();
+  return Boolean(bridge && typeof bridge.openPreviewWindow === 'function');
+}
+
+export async function closeWindow(): Promise<void> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.closeWindow !== 'function') return;
+  await bridge.closeWindow();
 }
 
 export async function startWindowDrag(): Promise<void> {

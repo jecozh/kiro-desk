@@ -29,11 +29,14 @@ struct PendingNonce {
     redirect_to: String,
 }
 
-/// Single-use cryptographic nonce store for WebView cookie bootstrap.
+/// Single-use cryptographic nonce store for WebView cookie bootstrap. Several windows may
+/// bootstrap at once (main plus preview pop-outs), so a few pending nonces are kept.
 #[derive(Debug, Default)]
 pub struct BootstrapNonce {
-    pending: Mutex<Option<PendingNonce>>,
+    pending: Mutex<Vec<PendingNonce>>,
 }
+
+const MAX_PENDING_NONCES: usize = 8;
 
 impl BootstrapNonce {
     pub fn new() -> Self {
@@ -47,24 +50,25 @@ impl BootstrapNonce {
         let secret = hex::encode(bytes);
         let redirect_to = sanitize_next_path(next_path);
         let mut guard = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-        *guard = Some(PendingNonce {
+        guard.push(PendingNonce {
             secret: secret.clone(),
             redirect_to,
         });
+        if guard.len() > MAX_PENDING_NONCES {
+            let overflow = guard.len() - MAX_PENDING_NONCES;
+            guard.drain(..overflow);
+        }
         secret
     }
 
     /// Validates `candidate` in constant time and consumes it if it matches.
     pub fn consume(&self, candidate: &str) -> Option<String> {
         let mut guard = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-        let expected = guard.as_ref()?;
-        let matches = candidate.len() == expected.secret.len()
-            && bool::from(candidate.as_bytes().ct_eq(expected.secret.as_bytes()));
-        if matches {
-            guard.take().map(|entry| entry.redirect_to)
-        } else {
-            None
-        }
+        let index = guard.iter().position(|entry| {
+            candidate.len() == entry.secret.len()
+                && bool::from(candidate.as_bytes().ct_eq(entry.secret.as_bytes()))
+        })?;
+        Some(guard.remove(index).redirect_to)
     }
 }
 
@@ -302,6 +306,24 @@ mod tests {
         assert_eq!(sanitize_next_path(Some("/\\evil.com")), "/");
         assert_eq!(sanitize_next_path(Some("https://evil.com")), "/");
         assert_eq!(sanitize_next_path(Some("/ok\r\nSet-Cookie: bad")), "/");
+    }
+
+    #[test]
+    fn multiple_pending_nonces_are_each_single_use() {
+        let store = BootstrapNonce::new();
+        let first = store.issue(Some("/preview/c1?path=a.ts"));
+        let second = store.issue(Some("/preview/c1?path=b.ts"));
+        assert_ne!(first, second);
+        assert_eq!(
+            store.consume(&first).as_deref(),
+            Some("/preview/c1?path=a.ts")
+        );
+        assert_eq!(store.consume(&first), None);
+        assert_eq!(
+            store.consume(&second).as_deref(),
+            Some("/preview/c1?path=b.ts")
+        );
+        assert_eq!(store.consume(&second), None);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 import { useParams, useSearchParams } from 'react-router';
 import { FilePreviewView, usePreviewFile } from './FilePreview.js';
 import { Spinner } from '../common/icons.js';
+import { closeWindow, isDesktop } from '../../util/desktop.js';
 
 /**
  * A popped-out file preview in its own window. It is self-contained: the URL names
@@ -38,7 +39,13 @@ export function PreviewWindowPage() {
         highlightLine={highlightLine}
         showPath
         appActions={false}
-        onClose={() => window.close()}
+        onClose={() => {
+          if (isDesktop()) {
+            void closeWindow().catch(() => {});
+          } else {
+            window.close();
+          }
+        }}
       />
     </div>
   );

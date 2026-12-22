@@ -17,6 +17,8 @@ const APP_COMMANDS: &[&str] = &[
     "open_in_editor",
     "toggle_maximize",
     "is_maximized",
+    "open_preview_window",
+    "close_window",
 ];
 
 fn main() {

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use kiro_desk_core::confined_file::real_confine_to_root;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
@@ -561,9 +561,129 @@ pub async fn is_maximized(
     Ok(runtime.is_window_maximized(&win))
 }
 
+/// Builds the in-app `/preview/<chat>?path=…&line=…` path matching `pathForPreview` in
+/// `web/src/util/route.ts`.
+pub fn build_preview_next_path(
+    chat_id: &str,
+    path: &str,
+    line: Option<u32>,
+) -> Result<String, String> {
+    if [chat_id, path]
+        .iter()
+        .any(|v| v.contains(['\r', '\n', '\0']))
+    {
+        return Err("Invalid preview target".to_string());
+    }
+    let chat = chat_id.trim();
+    if chat.is_empty() || path.trim().is_empty() {
+        return Err("Preview requires a chat and a file path".to_string());
+    }
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query.append_pair("path", path);
+    if let Some(line) = line.filter(|n| *n > 0) {
+        query.append_pair("line", &line.to_string());
+    }
+    let chat_segment: String = url::form_urlencoded::byte_serialize(chat.as_bytes()).collect();
+    Ok(format!("/preview/{chat_segment}?{}", query.finish()))
+}
+
+fn preview_window_title(path: &str) -> String {
+    let name = Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .unwrap_or(path);
+    format!("Preview — {name}")
+}
+
+fn next_preview_label(app: &AppHandle) -> String {
+    let mut index = 1;
+    loop {
+        let label = format!("preview-{index}");
+        if app.get_webview_window(&label).is_none() {
+            return label;
+        }
+        index += 1;
+    }
+}
+
+#[tauri::command]
+pub async fn open_preview_window(
+    app: AppHandle,
+    runtime: State<'_, Arc<DesktopRuntime>>,
+    chat_id: String,
+    path: String,
+    line: Option<u32>,
+) -> Result<(), String> {
+    let next_path = build_preview_next_path(&chat_id, &path, line)?;
+    let bootstrap_url = runtime.preview_window_url(&next_path).await?;
+    let parsed_url = Url::parse(&bootstrap_url).map_err(|e| format!("Invalid preview URL: {e}"))?;
+    let label = next_preview_label(&app);
+    let title = preview_window_title(&path);
+
+    let rt_nav = runtime.inner().clone();
+    let app_nav = app.clone();
+    let app_popup = app.clone();
+    let win = WebviewWindowBuilder::new(&app, label, WebviewUrl::External(parsed_url))
+        .title(title)
+        .inner_size(960.0, 720.0)
+        .min_inner_size(480.0, 360.0)
+        .initialization_script(crate::build_initialization_script())
+        .on_navigation(move |url| {
+            if matches!(url.as_str(), "about:blank" | "about:srcdoc") || rt_nav.is_same_origin(url)
+            {
+                return true;
+            }
+            if is_allowed_external_url(url.as_str()) {
+                let _ = app_nav.opener().open_url(url.as_str(), None::<&str>);
+            }
+            false
+        })
+        .on_new_window(move |url, _features| {
+            if is_allowed_external_url(url.as_str()) {
+                let _ = app_popup.opener().open_url(url.as_str(), None::<&str>);
+            }
+            tauri::webview::NewWindowResponse::Deny
+        })
+        .build()
+        .map_err(|e| format!("Could not open preview window: {e}"))?;
+    let _ = win.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn close_window(window: WebviewWindow) -> Result<(), String> {
+    window.close().map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_next_path_matches_web_route_shape() {
+        assert_eq!(
+            build_preview_next_path("c1", "src/app.ts", Some(12)).unwrap(),
+            "/preview/c1?path=src%2Fapp.ts&line=12"
+        );
+        assert_eq!(
+            build_preview_next_path("c1", "docs/a b.md", None).unwrap(),
+            "/preview/c1?path=docs%2Fa+b.md"
+        );
+        assert_eq!(
+            build_preview_next_path("c1", "a.ts", Some(0)).unwrap(),
+            "/preview/c1?path=a.ts"
+        );
+        assert!(build_preview_next_path("", "a.ts", None).is_err());
+        assert!(build_preview_next_path("c1", "  ", None).is_err());
+        assert!(build_preview_next_path("c1", "a.ts\r\n", None).is_err());
+    }
+
+    #[test]
+    fn preview_window_title_uses_file_name() {
+        assert_eq!(preview_window_title("src/app.ts"), "Preview — app.ts");
+        assert_eq!(preview_window_title("notes"), "Preview — notes");
+    }
 
     #[test]
     fn external_url_validation_allows_only_http_and_https() {

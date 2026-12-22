@@ -37,6 +37,8 @@
     "allow-detect-editors",
     "allow-open-in-editor",
     "allow-toggle-maximize",
-    "allow-is-maximized"
+    "allow-is-maximized",
+    "allow-open-preview-window",
+    "allow-close-window"
   ]
 }

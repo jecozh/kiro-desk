@@ -98,6 +98,7 @@ const previewFixture = (overrides: Record<string, Any> = {}) => ({
 let savedApi: Record<string, Any>;
 let savedFetch: typeof globalThis.fetch;
 let savedOpen: Any;
+let savedDesktop: Any;
 
 before(async () => {
   ({ window: w, host, react: { createElement, act } } = await installDomGlobals([
@@ -126,6 +127,7 @@ beforeEach(() => {
   savedApi = { tree: api.tree, gitStatus: api.gitStatus };
   savedFetch = globalThis.fetch;
   savedOpen = w.open;
+  savedDesktop = w.kiroDesktop;
   api.tree = async () => ({ cwd: '/repo', relativeTo: '', entries: [] });
   api.gitStatus = async () => ({ isRepo: false, files: [] });
   w.localStorage.clear();
@@ -150,6 +152,8 @@ afterEach(() => {
   Object.assign(api, savedApi);
   globalThis.fetch = savedFetch;
   w.open = savedOpen;
+  if (savedDesktop === undefined) delete w.kiroDesktop;
+  else w.kiroDesktop = savedDesktop;
   act(() => root?.unmount());
   root = undefined;
   w.document.body.querySelectorAll('.fpreview-backdrop, .test-opener').forEach((el: Element) => el.remove());
@@ -232,7 +236,7 @@ describe('docked FilePreview', () => {
     assert.equal(w.document.activeElement, opener, 'focus returns to the opener');
   });
 
-  it('pop out calls window.open with the preview route and params, then closes the dock', async () => {
+  it('pop out opens a sized popup window with the preview route, then closes the dock', async () => {
     const opened: [string, string, string | undefined][] = [];
     w.open = (url: string, target: string, features?: string) => {
       opened.push([url, target, features]);
@@ -247,8 +251,39 @@ describe('docked FilePreview', () => {
     assert.equal(opened.length, 1);
     assert.equal(opened[0]![0], '/preview/c1?path=src%2Fapp.ts&line=12');
     assert.equal(opened[0]![0], route.pathForPreview('c1', 'src/app.ts', 12));
-    assert.equal(opened[0]![1], '_blank');
-    assert.equal(opened[0]![2], 'noopener,noreferrer');
+    assert.equal(opened[0]![1], 'kiro-preview');
+    assert.match(opened[0]![2] ?? '', /popup=yes/);
+    assert.match(opened[0]![2] ?? '', /width=1000/);
+    assert.match(opened[0]![2] ?? '', /height=760/);
+    assert.equal(useStore.getState().previewPath, null);
+    await waitUntil('dock closed after pop out', () => host.querySelector('.fpreview-dock') === null);
+  });
+
+  it('pop out uses the desktop bridge for a native preview window when available', async () => {
+    const opened: [string, string, string | undefined][] = [];
+    w.open = (url: string, target: string, features?: string) => {
+      opened.push([url, target, features]);
+      return null;
+    };
+    const calls: [string, string, number | null][] = [];
+    w.kiroDesktop = {
+      isDesktop: true,
+      platform: 'darwin',
+      pickDirectory: async () => null,
+      openExternal: async () => true,
+      getServerInfo: async () => ({ url: 'http://127.0.0.1:4319' }),
+      openPreviewWindow: async (chatId: string, path: string, line?: number | null) => {
+        calls.push([chatId, path, line ?? null]);
+      },
+    };
+
+    mount(createElement(FilePreview, {}));
+    act(() => useStore.getState().openFilePreview('src/app.ts', 12));
+    await waitUntil('dock rendered', () => host.querySelector('.fpreview-dock') !== null);
+
+    click(host.querySelector('button[aria-label="Pop out"]'));
+    assert.deepEqual(calls, [['c1', 'src/app.ts', 12]]);
+    assert.equal(opened.length, 0, 'no browser popup on desktop');
     assert.equal(useStore.getState().previewPath, null);
     await waitUntil('dock closed after pop out', () => host.querySelector('.fpreview-dock') === null);
   });
@@ -447,6 +482,30 @@ describe('popped-out preview window route', () => {
     renderWindow(route.pathForPreview('c1', 'src/app.ts', 2));
     await waitUntil('refetched after remount', () => calls.length === 2);
     assert.equal(calls[1], '/api/chats/c1/preview?path=src%2Fapp.ts');
+  });
+
+  it('closes through the desktop bridge when the Close button is clicked', async () => {
+    let closed = 0;
+    w.kiroDesktop = {
+      isDesktop: true,
+      platform: 'darwin',
+      pickDirectory: async () => null,
+      openExternal: async () => true,
+      getServerInfo: async () => ({ url: 'http://127.0.0.1:4319' }),
+      closeWindow: async () => {
+        closed += 1;
+      },
+    };
+    mockFetchText('first\nsecond\n');
+    renderWindow(route.pathForPreview('c1', 'src/app.ts'));
+    await waitUntil(
+      'pop-out rendered',
+      () =>
+        host.querySelector('.fpreview-code') !== null ||
+        host.querySelector('.fpreview-highlighted') !== null,
+    );
+    click(host.querySelector('button[aria-label="Close preview"]'));
+    assert.equal(closed, 1);
   });
 
   it('renders image, markdown, pdf and html kinds through the same body', async () => {

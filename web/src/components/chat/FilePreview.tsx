@@ -16,7 +16,13 @@ import {
 } from '../../state/panelSizes.js';
 import { highlightLinesToHtml } from '../../util/highlighter.js';
 import { langFromFilename, previewKind, type PreviewKind } from '../../util/fileKind.js';
-import { detectEditors, isDesktop, openInEditor } from '../../util/desktop.js';
+import {
+  canOpenPreviewWindow,
+  detectEditors,
+  isDesktop,
+  openInEditor,
+  openPreviewWindow,
+} from '../../util/desktop.js';
 import { workspaceAbsolute } from '../../util/workspacePath.js';
 import { pathForPreview } from '../../util/route.js';
 import {
@@ -572,7 +578,15 @@ function PreviewDock({
   }, [occupiedWidth]);
 
   const popOut = () => {
-    window.open(pathForPreview(chatId, preview.path, highlightLine), '_blank', 'noopener,noreferrer');
+    if (isDesktop() && canOpenPreviewWindow()) {
+      void openPreviewWindow(chatId, preview.path, highlightLine).catch(() => {});
+    } else {
+      window.open(
+        pathForPreview(chatId, preview.path, highlightLine),
+        'kiro-preview',
+        'popup=yes,width=1000,height=760,noopener',
+      );
+    }
     onClose();
   };
 
