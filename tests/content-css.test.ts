@@ -62,14 +62,14 @@ describe('transcript content rules', () => {
     assert.equal(decl('.transcript > .msg-user-wrap:not(:first-child)', 'margin-top'), '8px');
   });
 
-  it('sets the user log entry at 80% of the column, left-aligned with a small radius', () => {
+  it('sets the user bubble at 80% of the column, right-aligned with the bubble radius', () => {
     assert.equal(decl('.msg-user', 'max-width'), '80%');
-    assert.equal(decl('.msg-user', 'align-self'), 'flex-start');
-    assert.equal(decl('.msg-user', 'border-radius'), 'var(--r-sm)');
-    assert.equal(decl('.msg-user', 'padding'), '8px 12px');
+    assert.equal(decl('.msg-user', 'align-self'), 'flex-end');
+    assert.equal(decl('.msg-user', 'border-radius'), 'var(--r-bubble)');
+    assert.equal(decl('.msg-user', 'padding'), '10px 16px');
     assert.equal(decl('.msg-user-wrap', 'max-width'), '80%');
-    assert.equal(decl('.msg-user-wrap', 'align-self'), 'flex-start');
-    assert.equal(decl('.msg-user-wrap', 'align-items'), 'flex-start');
+    assert.equal(decl('.msg-user-wrap', 'align-self'), 'flex-end');
+    assert.equal(decl('.msg-user-wrap', 'align-items'), 'flex-end');
   });
 
   it('reserves a fixed-height mono turn header with a hairline rule under it', () => {
@@ -84,8 +84,9 @@ describe('transcript content rules', () => {
 
   it('keeps the hover actions out of flow with a pointer and reserved on touch', () => {
     assert.equal(decl('.msg-user-actions', 'position'), 'absolute');
-    assert.equal(decl('.msg-user-actions', 'left'), '100%');
-    assert.equal(decl('.msg-user-actions', 'right'), undefined);
+    assert.equal(decl('.msg-user-actions', 'right'), '100%');
+    assert.equal(decl('.msg-user-actions', 'left'), undefined);
+    assert.equal(decl('.msg-user-actions', 'padding-right'), '6px');
     assert.equal(decl('.msg-user-actions', 'opacity'), '0');
     assert.equal(decl('.msg-user-actions', 'height'), '24px');
     const touch = [...APP.matchAll(/@media \(hover: none\)\s*\{([\s\S]*?)\n\}/g)].map((m) => m[1]!).find((x) => x.includes('.msg-user-actions')) ?? '';
