@@ -27,7 +27,6 @@ import {
 } from '../common/icons.js';
 import { Dropdown } from '../common/Dropdown.js';
 import { AgentPicker, ModelPicker } from '../controls/Pickers.js';
-import { ContextRing } from '../observability/ContextRing.js';
 import { ChoicePanel } from './ChoicePanel.js';
 import {
   BUILT_IN_COMMANDS,
@@ -157,17 +156,23 @@ export function Composer({
     if (draft) {
       if (!draftProjectId) {
         setGitBranch(null);
+        useStore.getState().setGitBranch(null, true);
         return;
       }
       setGitBranch(null);
+      useStore.getState().setGitBranch(null, false);
       void api
         .projectGit(draftProjectId)
         .then((res) => {
           if (cancelled) return;
-          setGitBranch(res.isRepo && res.branch ? res.branch : null);
+          const branch = res.isRepo && res.branch ? res.branch : null;
+          setGitBranch(branch);
+          useStore.getState().setGitBranch(branch, true);
         })
         .catch(() => {
-          if (!cancelled) setGitBranch(null);
+          if (cancelled) return;
+          setGitBranch(null);
+          useStore.getState().setGitBranch(null, true);
         });
       return () => {
         cancelled = true;
@@ -176,18 +181,23 @@ export function Composer({
 
     if (!chatId) {
       setGitBranch(null);
+      useStore.getState().setGitBranch(null, true);
       return;
     }
 
     setGitBranch(summaryGitBranch);
+    useStore.getState().setGitBranch(summaryGitBranch, summaryGitBranch !== null);
     void api
       .gitStatus(chatId)
       .then((res) => {
         if (cancelled) return;
-        setGitBranch(res.isRepo && res.branch ? res.branch : null);
+        const branch = res.isRepo && res.branch ? res.branch : null;
+        setGitBranch(branch);
+        useStore.getState().setGitBranch(branch, true);
       })
       .catch(() => {
         /* Keep summary branch quietly on transient or unstubbed git errors. */
+        if (!cancelled && summaryGitBranch) useStore.getState().setGitBranch(summaryGitBranch, true);
       });
 
     return () => {
@@ -1046,7 +1056,6 @@ export function Composer({
             )}
           </div>
           <div className="composer-actions-right">
-            <ContextRing />
             {!draft && chatId && (
               <Dropdown
                 ariaLabel="Tool permissions"

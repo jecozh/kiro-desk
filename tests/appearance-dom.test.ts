@@ -389,7 +389,7 @@ describe('where the controls render', () => {
     pane(true);
     assert.equal(host.querySelectorAll('button.width-toggle').length, 1);
     const head = [...host.querySelectorAll('.chat-head > *')].map((e) => e.className);
-    assert.deepEqual(head, ['navbtn', 'chat-head-btn width-toggle']);
+    assert.deepEqual(head, ['navbtn', 'chat-rail', 'chat-head-btn width-toggle']);
   });
 
   it('the sidebar footer holds the theme item once, after Settings', () => {

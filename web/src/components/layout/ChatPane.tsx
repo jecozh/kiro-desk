@@ -50,6 +50,7 @@ import {
   CloseIcon,
 } from '../common/icons.js';
 import { ThreadIconPicker, renderThreadIcon } from '../chat/ThreadIconPicker.js';
+import { WorkspaceRail } from './WorkspaceRail.js';
 
 const TerminalPanel = lazy(() =>
   import('../chat/TerminalPanel.js').then((mod) => ({ default: mod.TerminalPanel })),
@@ -469,6 +470,7 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
             </span>
           )}
           {!isDraft && !archived && <ConnDot status={connStatus} />}
+          <WorkspaceRail isDraft={isDraft} />
           <WidthToggleButton />
           {!isDraft && !archived && (
             <button

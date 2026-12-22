@@ -125,7 +125,9 @@ export function GitChangesPanel({ chatId }: { chatId: string }) {
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      setStatus(await api.gitStatus(chatId));
+      const next = await api.gitStatus(chatId);
+      setStatus(next);
+      useStore.getState().setGitBranch(next.isRepo && next.branch ? next.branch : null, true);
       setError(null);
     } catch (e) {
       setError((e as Error).message);

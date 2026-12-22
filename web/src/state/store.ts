@@ -111,6 +111,10 @@ export interface KiroDeskState {
   workspacePanelTab: WorkspaceTab;
   /** Whether the integrated terminal drawer is open (wired by the terminal task). */
   terminalOpen: boolean;
+  /** Branch of the active chat's cwd (or the draft project), filled by the existing git fetches. */
+  gitBranch: string | null;
+  /** True once a branch lookup for the active chat or draft has resolved. */
+  gitBranchLoaded: boolean;
   /** Bumps when a command asks the Changes tab to refetch git status. */
   gitRefreshKey: number;
   /** Latest background desktop update check, for the sidebar badge and Settings card. */
@@ -148,6 +152,7 @@ export interface KiroDeskState {
   clearComposerInsert: () => void;
   setWorkspacePanelOpen: (open: boolean) => void;
   setWorkspacePanelTab: (tab: WorkspaceTab) => void;
+  setGitBranch: (branch: string | null, loaded?: boolean) => void;
   setTerminalOpen: (open: boolean) => void;
   toggleTerminal: () => void;
   refreshGit: () => void;
@@ -213,6 +218,8 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   workspacePanelOpen: false,
   workspacePanelTab: 'files',
   terminalOpen: false,
+  gitBranch: null,
+  gitBranchLoaded: false,
   gitRefreshKey: 0,
   desktopUpdate: null,
   promptQueue: [],
@@ -228,6 +235,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   clearComposerInsert: () => set({ composerInsert: null }),
   setWorkspacePanelOpen: (workspacePanelOpen) => set({ workspacePanelOpen }),
   setWorkspacePanelTab: (workspacePanelTab) => set({ workspacePanelTab }),
+  setGitBranch: (gitBranch, loaded = true) => set({ gitBranch, gitBranchLoaded: loaded }),
   setTerminalOpen: (terminalOpen) => set({ terminalOpen }),
   toggleTerminal: () => set((s) => ({ terminalOpen: !s.terminalOpen })),
   refreshGit: () => set((s) => ({ gitRefreshKey: s.gitRefreshKey + 1 })),
@@ -376,6 +384,8 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       officeAgents: [],
       officeLive: false,
       officeRefreshKey: s.officeRefreshKey + 1,
+      gitBranch: d.summary.gitBranch ?? null,
+      gitBranchLoaded: d.summary.gitBranch !== undefined,
     })),
 
   prependItems: (older) =>
@@ -412,6 +422,8 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       previewLine: null,
       revealTarget: null,
       workspacePanelTab: 'files',
+      gitBranch: null,
+      gitBranchLoaded: false,
       subagents: [],
       officeAgents: [],
       officeLive: false,
