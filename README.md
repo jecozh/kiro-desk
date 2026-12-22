@@ -11,7 +11,7 @@
 <a href="https://github.com/luandnh/kiro-desk/blob/main/README.vi.md">Đọc bằng tiếng Việt</a>
 </p>
 
-A web workspace for [`kiro-cli`](https://kiro.dev) over its Agent Client Protocol (ACP). Start a long Kiro task and it keeps running server-side; on reconnect, the client replays exactly what it missed.
+A native desktop workspace for [`kiro-cli`](https://kiro.dev) over its Agent Client Protocol (ACP), with a web/PWA companion. Start a long Kiro task and it keeps running server-side; on reconnect, the client replays exactly what it missed.
 
 <p align="center">
 <img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/demo.gif" alt="Kiro Desk demo" width="100%"/>
@@ -19,8 +19,9 @@ A web workspace for [`kiro-cli`](https://kiro.dev) over its Agent Client Protoco
 
 ## Why Kiro Desk
 
-- **Never lose a long task.** Close the tab, lose Wi-Fi, switch devices. The task keeps running on the server and the client replays what it missed.
-- **Use Kiro from anywhere.** Phone, tablet, or another laptop, installed as a PWA.
+- **Desktop app first.** The native Tauri v2 app for macOS, Linux, and Windows is the primary build: the Rust backend runs in-process (no Node.js runtime), a tray keeps tasks alive when the window closes, and notifications, preview windows, folder picking, and updates are native.
+- **Never lose a long task.** Close the window or tab, lose Wi-Fi, switch devices. The task keeps running on the server and the client replays what it missed.
+- **Use Kiro from anywhere.** The same server and web/PWA client are the companion for a phone, tablet, or another laptop over your network.
 - **See what the agent is doing.** Tool calls, subagents, diagrams, and files render live.
 
 ## Feature tour
@@ -59,13 +60,15 @@ Pick them per chat and watch live context usage and credits.
 <p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/model-picker.gif" alt="Model, effort and agent picker" width="85%"/></p>
 
 ### Settings, themes, and PWA
-Manage kiro defaults, MCP servers, skills, and signed-in devices. Light, dark, or system theme, standard or wide column. Installable on desktop and home screen.
+Manage kiro defaults, MCP servers, skills, and signed-in devices (web; hidden in the desktop app, which is single-user). Light, dark, or system theme, standard or wide column, and a Font preference: **System** uses the macOS San Francisco system font by default, with **Rounded**, **Serif**, and **Mono** local stacks; no fonts are downloaded. Installable on desktop and home screen.
 
 <p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/settings.gif" alt="Settings and themes" width="85%"/></p>
 
 ## Quick start
 
-**Desktop App (recommended — no Node.js required):** download the native Tauri v2 installer for macOS (`.dmg`), Linux (`.AppImage` / `.deb`), or Windows (`.msi` / `.exe`) from [GitHub Releases](https://github.com/luandnh/kiro-desk/releases/latest).
+**Desktop app (recommended — the primary build, no Node.js required):** download the native Tauri v2 installer for macOS (`.dmg`), Linux (`.AppImage` / `.deb`), or Windows (`.msi` / `.exe`) from [GitHub Releases](https://github.com/luandnh/kiro-desk/releases/latest).
+
+The standalone CLI and the web/PWA client below are companions: the CLI can run the same server in the foreground or as a user service, and any browser on your network can connect to it.
 
 **Homebrew (macOS / Linux):**
 
@@ -116,7 +119,7 @@ kiro-cli mcp add --name kiro-desk --agent <agent> --command kiro-desk --args mcp
 
 ## Desktop App
 
-Download a standalone native Tauri v2 installer for macOS (`.dmg`), Linux (`.AppImage` / `.deb`), or Windows (`.msi` / `.exe`) from [GitHub Releases](https://github.com/luandnh/kiro-desk/releases/latest). The desktop app embeds the Rust backend in-process (no Node.js runtime required), auto-signs in locally, keeps tasks running in the system tray when the window is closed, checks for updates from GitHub Releases (**Settings → Desktop → App updates** or **Tray → Check for Updates…**), and provides native notifications and folder picking.
+Download a standalone native Tauri v2 installer for macOS (`.dmg`), Linux (`.AppImage` / `.deb`), or Windows (`.msi` / `.exe`) from [GitHub Releases](https://github.com/luandnh/kiro-desk/releases/latest). The desktop app is the complete shell: it embeds the Rust backend in-process (no Node.js runtime required), auto-signs in locally, keeps tasks running in the system tray when the window is closed, sends native notifications (toggle them and **Send test** in **Settings → Desktop**; the browser push card is hidden on desktop), opens a popped-out file preview in a native child window (the web client falls back to a browser popup), picks folders natively, can allow LAN access so phones and tablets on the same Wi-Fi connect with the access token, hides the signed-in devices list since it is a single-user local app, and checks for updates from GitHub Releases (**Settings → Desktop → App updates** or **Tray → Check for Updates…**).
 
 On macOS, unsigned builds downloaded manually may be quarantined by Gatekeeper (`install.sh --app` clears this automatically). Clear the quarantine flag once after copying to `/Applications`:
 
@@ -132,9 +135,11 @@ To run or build the native Tauri v2 desktop app from source (requires Rust >= 1.
 
 ```bash
 cargo install tauri-cli --version "^2"
-npm run dev:tauri         # build web UI and launch the Tauri v2 desktop app
-npm run build:tauri       # build native installers into target/release/bundle/
+npm run dev:tauri         # cargo tauri dev: build web UI and launch the Tauri v2 desktop app
+npm run build:tauri       # cargo tauri build: build native installers into target/release/bundle/
 ```
+
+Tauri v2 app commands are declared in the app manifest and capability permissions (`src-tauri/build.rs` and `src-tauri/capabilities/`); this is build plumbing, so no action is needed by users.
 
 On Linux, install the WebKitGTK / Tauri v2 system libraries first:
 
@@ -186,8 +191,8 @@ npm run test:rust                         # alias for `cargo test --workspace`
 cargo test --workspace                    # run Rust unit and integration tests
 cargo build --release --bin kiro-desk     # build standalone native Rust CLI/server binary
 npx tsx --test tests/rust-parity.test.ts  # run HTTP/WS contract parity suite against Rust binary
-npm run dev:tauri                         # launch Tauri v2 desktop app in dev mode
-npm run build:tauri                       # package Tauri v2 desktop installers
+npm run dev:tauri                         # cargo tauri dev: launch Tauri v2 desktop app in dev mode
+npm run build:tauri                       # cargo tauri build: package Tauri v2 desktop installers
 ```
 
 Workspaces:
