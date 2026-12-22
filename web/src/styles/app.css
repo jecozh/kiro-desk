@@ -860,6 +860,7 @@ html.is-resizing .pane-resizer:hover::after {
   white-space: nowrap;
 }
 .search-result-time {
+  font-family: var(--font-mono);
   font-size: 13px;
   color: var(--n4);
   flex-shrink: 0;
@@ -1342,6 +1343,7 @@ html.is-resizing .pane-resizer:hover::after {
   color: var(--n5);
 }
 .composer-actions-right .dd-value {
+  font-family: var(--font-mono);
   font-weight: 400;
   color: inherit;
 }
@@ -1461,6 +1463,7 @@ html.is-resizing .pane-resizer:hover::after {
 /* The model picker. Its panel does not scroll, so the effort panel can sit beside it;
    the model list inside it scrolls. */
 .mp-trigger-effort {
+  font-family: var(--font-mono);
   color: var(--n4);
   font-size: 12px;
   white-space: nowrap;
@@ -1837,6 +1840,7 @@ html.is-resizing .pane-resizer:hover::after {
   margin-left: 4px;
   border-radius: var(--r-pill);
   border: 1px solid var(--n2);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 500;
   line-height: 1;
@@ -1953,6 +1957,7 @@ html.is-resizing .pane-resizer:hover::after {
 
 .turn-stats {
   margin-top: -8px;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--n4);
@@ -2636,6 +2641,7 @@ html.is-resizing .pane-resizer:hover::after {
   max-width: calc(100% + 8px);
   min-height: 28px;
   border-radius: var(--r-sm);
+  font-family: var(--font-mono);
   font-size: 14px;
   color: var(--n4);
   text-align: left;
@@ -2754,6 +2760,7 @@ button.toolline:hover {
   width: 100%;
   min-height: 28px;
   padding: 0;
+  font-family: var(--font-mono);
   font-size: 14px;
   text-align: left;
 }
@@ -3173,6 +3180,7 @@ a.websearch-row:hover {
   margin-bottom: 4px;
 }
 .composer-queue-count {
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
   color: var(--n4);
@@ -3198,6 +3206,7 @@ a.websearch-row:hover {
 }
 .composer-queue-idx {
   flex-shrink: 0;
+  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--n4);
   font-variant-numeric: tabular-nums;
@@ -3808,6 +3817,7 @@ button.composer-branch:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-family: var(--font-mono);
 }
 .terminal-panel[data-status='connected'] .terminal-status {
   color: var(--aurora-green);
@@ -3866,6 +3876,7 @@ button.composer-branch:hover {
   padding: 0 10px;
   border-radius: var(--r-pill);
   border: 1px solid var(--n2);
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 500;
   color: var(--n4);
@@ -4157,6 +4168,7 @@ button.composer-branch:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+  font-family: var(--font-mono);
 }
 .ftree-size {
   font-family: var(--font-mono);
@@ -4222,6 +4234,10 @@ button.composer-branch:hover {
 /* Git changes tab. */
 .git-panel {
   min-height: 0;
+}
+/* The branch name is metadata; the other workspace panel titles stay sans. */
+.git-panel .ftree-title {
+  font-family: var(--font-mono);
 }
 .git-body {
   flex: 1;
@@ -5619,6 +5635,7 @@ a.btn-sm {
   padding: 1px 5px;
   border-radius: var(--r-pill);
   background: var(--n2);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
   color: var(--n5);
@@ -6080,6 +6097,7 @@ a.btn-sm {
 }
 .chats-count {
   margin-right: 4px;
+  font-family: var(--font-mono);
   font-size: 14px;
   white-space: nowrap;
   color: var(--n4);
@@ -6132,6 +6150,7 @@ a.btn-sm {
 }
 .chats-running {
   flex: none;
+  font-family: var(--font-mono);
   font-size: 13px;
   color: var(--aurora-green);
 }
@@ -6150,6 +6169,7 @@ a.btn-sm {
   flex: none;
   min-width: 84px;
   text-align: right;
+  font-family: var(--font-mono);
   font-size: 13px;
   color: var(--n4);
 }
@@ -6260,6 +6280,7 @@ a.btn-sm {
 }
 .ext-chip-count {
   min-width: 4ch;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   text-align: left;
@@ -6294,6 +6315,7 @@ a.btn-sm {
 .ext-total {
   height: 20px;
   margin: 12px 0 4px;
+  font-family: var(--font-mono);
   font-size: 13px;
   line-height: 20px;
   color: var(--n4);
@@ -6376,6 +6398,7 @@ a.ext-row:hover {
 .ext-cwd {
   flex-shrink: 8;
   min-width: 24px;
+  font-family: var(--font-mono);
 }
 .ext-note.is-live {
   color: var(--frost-deep);
@@ -6391,6 +6414,7 @@ a.ext-row:hover {
   flex: none;
   min-width: 84px;
   text-align: right;
+  font-family: var(--font-mono);
   font-size: 13px;
   color: var(--n4);
 }
@@ -6672,6 +6696,7 @@ a.btn-secondary {
 }
 .sproj-count {
   flex: none;
+  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--n4);
 }
@@ -7082,6 +7107,7 @@ a.btn-secondary {
   background: var(--aurora-orange);
 }
 .activity-strip-text {
+  font-family: var(--font-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -7107,6 +7133,7 @@ a.btn-secondary {
   color: var(--n4);
 }
 .activity-section-count {
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
   color: var(--n5);
@@ -7117,6 +7144,7 @@ a.btn-secondary {
 }
 .activity-pill {
   flex-shrink: 0;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
   border-radius: var(--r-pill);
