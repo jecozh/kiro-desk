@@ -108,6 +108,11 @@ typography:
     fontSize: "13px"
     fontWeight: 400
     lineHeight: 1.55
+  meta:
+    fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace"
+    fontSize: "12px"
+    fontWeight: 500
+    lineHeight: 1.4
 rounded:
   sm: "6px"
   md: "10px"
@@ -228,7 +233,13 @@ components:
 
 Kiro Desk is the place where a long agent task is read, answered and left running. The agent's output is the content: prose at 16px, code, tables, diffs, tool rows. Everything else recedes into neutral grey and a few hairlines. There is no brand colour in the chrome. The one saturated hue, a restrained blue, appears only where it carries meaning: a link, a focus ring, a running state.
 
-The look is close to ChatGPT on purpose (the user asked for it): a flat sidebar without a hard edge, a floating rounded composer, 36px rows, round inverse send button, calm modals. It uses the system font stack, so on macOS it is San Francisco, and it follows the operating system between light and dark. Neither theme is the "real" one; both are specified token by token, and a role name means the same thing in each.
+The identity is the **Operator's Console**. Calm, ChatGPT-like readability stays as the baseline: a flat sidebar without a hard edge, a floating rounded composer, 36px rows, round inverse send button, calm modals. Identity comes from information design, not colour, through three pillars:
+
+1. **The transcript is a work log.** Mono turn headers (`you · 14:02`, `kiro · <model> · 14:03`), user entries left-aligned as log entries, hairline rules between them.
+2. **The workspace is the frame.** A status rail in the 52px chat header states where the agent works — cwd, branch, agent, model, context usage — and each segment opens the matching workspace tab.
+3. **Mono is the voice of the machine.** Mono for machine metadata (timestamps, durations, paths, branch names, model ids, tool rows, status words); sans for prose, labels, buttons and headings. No new colours: the neutral palette and the One Accent Rule stay untouched.
+
+It uses the system font stack, so on macOS it is San Francisco, and it follows the operating system between light and dark. Neither theme is the "real" one; both are specified token by token, and a role name means the same thing in each.
 
 The product is used at a desk beside an editor and on a phone over a flaky connection, often for hours. That sets the rules: nothing moves unless the user moved it, nothing changes height, and the contrast of text holds in both themes.
 
@@ -238,6 +249,7 @@ The product is used at a desk beside an editor and on a phone over a flaky conne
 - Rounded forms that grow with importance: 6px rows of a menu, 14px cards, 24px dialogs, 28px composer, pill buttons.
 - Depth comes from a one-step change of surface and a hairline, with a shadow only on things that float.
 - Fixed sizes everywhere a value can change: no layout shift.
+- Mono for machine metadata, sans for prose and controls.
 
 ## Colors
 
@@ -268,7 +280,7 @@ A grey scale of eight steps per theme, one blue, and four status hues that are r
 
 ## Typography
 
-**Font:** the system UI stack for everything (`-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif`), and `ui-monospace, 'SF Mono', Menlo, Consolas, monospace` for code, paths and keys. Nothing is downloaded.
+**Font:** the system UI stack (`-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif`) for prose and controls, and `ui-monospace, 'SF Mono', Menlo, Consolas, monospace` for code and machine metadata. Nothing is downloaded.
 
 ### Hierarchy
 - **Display** (600, 28px, -0.01em): the token gate title, the draft heading.
@@ -277,10 +289,29 @@ A grey scale of eight steps per theme, one blue, and four status hues that are r
 - **Title** (600, 16px): dialog titles, confirm title, h4.
 - **Lead** (500, 15px): chat titles in lists, the page's base size, search results, the gate's sub line.
 - **Body** (400, 16px, line-height 1.65): the agent's prose and the user's message, capped by the column width (768px or 1120px).
-- **UI** (400, 14px, 1.55): sidebar rows, menu items, buttons (600), tables, tool rows.
-- **Label** (500, 13px): chips, metadata, helper text.
-- **Caption** (12px) and **Micro** (600, 11px): status words, counts, key hints and tags. Nothing is smaller.
+- **UI** (400, 14px, 1.55): sidebar rows, menu items, buttons (600), tables.
+- **Label** (500, 13px): chips, helper text.
+- **Caption** (12px) and **Micro** (600, 11px): key hints and tags; status words and counts use the mono Meta step. Nothing is smaller.
+- **Meta** (500, 12px, 1.4, mono): machine metadata; see the contract below.
 - **Code** (400, 13px, 1.55, mono): code cards, inline code, paths in the directory picker.
+
+### Mono typography contract
+
+Mono is the voice of the machine; sans is the voice of prose and controls. The choice is a role, never decoration.
+
+**Mono** — `ui-monospace, 'SF Mono', Menlo, Consolas, monospace` — for machine metadata:
+- turn headers: `you · 14:02`, `kiro · <model> · 14:03` (Meta, 12px, 500);
+- timestamps and durations, context-usage figures, counts in a status rail;
+- paths, file names, branch names, agent ids and model ids;
+- tool rows and tool-call metadata (13px, matching Code, height unchanged at 28px);
+- status words: `running`, `stopped`, `failed`, `queued`.
+
+**Sans** — the system UI stack — for everything a person reads as language or operates:
+- agent replies and user messages, descriptions and helper text (Body, UI, Label);
+- headings and dialog titles;
+- buttons, chips, tabs, menu items and status-rail labels' text (the label is sans; its value is mono).
+
+The meta step is 12px, line-height 1.4, weight 500 for turn headers and status words and 400 for plain values; content that is itself code uses the Code step. Nothing is set in mono to look technical, and metadata never falls back to sans.
 
 ## Layout
 
@@ -332,7 +363,7 @@ A floating box (`--n1`, 28px radius, 1px `--composer-border`, `--composer-shadow
 1px `--n2` border, 10px radius, scrolls sideways inside its own box, 14px text, header weight 600.
 
 ### Tool row
-A 28px line of 14px muted text with a chevron and an icon; the live one pulses its opacity (never its size). Expanded, it is a card with the same border and radius as a code card.
+A 28px line of 13px mono muted text with a chevron and an icon; the live one pulses its opacity (never its size). Expanded, it is a card with the same border and radius as a code card.
 
 ### Modal, sheet and menu
 Dialogs are `--n-abyss`, 1px `--modal-edge`, `--shadow-modal`, 24px radius, in a `--scrim`. The search palette is 680px wide and 560px tall whatever it shows; its keyboard-selected row is `--row-selected` with an enter icon, hover is `--row-hover`. The confirm dialog is 400px with a 16px title, a 14px muted message and right-aligned buttons. Settings is 860 by 620 with 36px tabs. Sheets hang from a fixed top edge on a desktop and rise from the bottom on a phone. Menus and dropdowns are `--pop-bg` (surface in dark, canvas in light), 14px radius, 36px rows with a 6px radius; the chosen one carries a check icon; the destructive one is `--aurora-red` on a `--danger-tint` hover. A dialog takes focus when it opens, traps Tab, closes on Escape and gives focus back to the control that opened it.
@@ -356,6 +387,7 @@ One ring everywhere: 2px solid `--frost`, 2px offset, on `:focus-visible`. A tex
 - **Do** keep dialogs at a fixed width with scrolling inside, anchored to a fixed top edge, and return focus to the opener on close.
 - **Do** mark a selected menu or list item with a check icon as well as colour.
 - **Do** use SVG icons, one global `prefers-reduced-motion` rule, and a 44px hit area on coarse pointers.
+- **Do** keep metadata mono and prose sans: timestamps, durations, paths, branch names, model ids, tool rows and status words in mono; prose, buttons, headings and label text in sans.
 
 ### Don't:
 - **Don't** let a widget, animation or hover state change height. Layout shift is the unforgivable bug.
@@ -365,3 +397,4 @@ One ring everywhere: 2px solid `--frost`, 2px offset, on `:focus-visible`. A tex
 - **Don't** hard-code a hex, `rgba()` or font name in a component rule; theme.css owns them.
 - **Don't** override `prefers-reduced-motion` on a single selector, or remove an outline without a border or shadow in its place.
 - **Don't** add a dependency or a web font for a visual effect.
+- **Don't** set prose in mono or machine metadata in sans.
