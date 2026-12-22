@@ -164,6 +164,27 @@ export function CopyIcon({ size = 16, className }: IconProps) {
   );
 }
 
+/** Quotation marks - quotes a selection into the composer. */
+export function QuoteIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M10 11H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v4c0 2.2-1 3.8-3 4.5" />
+      <path d="M20 11h-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v4c0 2.2-1 3.8-3 4.5" />
+    </svg>
+  );
+}
+
 /** Warning triangle - the session notice banner. */
 export function WarningIcon({ size = 16, className }: IconProps) {
   return (
