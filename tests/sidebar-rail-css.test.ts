@@ -59,6 +59,23 @@ describe('sidebar rail', () => {
     assert.equal(decl('.srow-open', 'height'), '36px');
   });
 
+  it('keeps the 48px rail visible when the desktop sidebar collapses', () => {
+    const desktop = APP.slice(0, APP.indexOf('@media (max-width: 768px) {\n  .pane-resizer'));
+    const desktopRules = rulesOf(desktop);
+    const bodyFor = (selector: string) =>
+      desktopRules
+        .filter((r) => r.selectors.includes(selector))
+        .map((r) => r.body)
+        .join(';');
+    const collapsed = bodyFor('.layout:not(.nav-open) .sidebar');
+    assert.match(collapsed, /width:\s*48px/);
+    assert.doesNotMatch(collapsed, /opacity\s*:\s*0/);
+    assert.doesNotMatch(collapsed, /visibility\s*:\s*hidden/);
+    assert.match(bodyFor('.layout:not(.nav-open) .sidebar-col'), /display:\s*none/);
+    assert.match(css('.sidebar-rail'), /display:\s*flex/);
+    assert.equal(decl('.sidebar-rail', 'width'), '48px');
+  });
+
   it('hides the rail below 768px and leaves the drawer rules in place', () => {
     const at = APP.indexOf('@media (max-width: 768px) {\n  .pane-resizer');
     assert.ok(at >= 0, 'the sidebar drawer breakpoint exists');
@@ -67,6 +84,7 @@ describe('sidebar rail', () => {
     assert.match(block, /\.sidebar\s*\{[^}]*width:\s*min\(86vw,\s*320px\)/);
     assert.match(block, /\.sidebar-rail\s*\{\s*display:\s*none;\s*\}/);
     assert.match(block, /\.layout:not\(\.nav-open\) \.sidebar\s*\{[^}]*transform:\s*translateX\(-100%\)/);
+    assert.match(block, /\.layout:not\(\.nav-open\) \.sidebar\s*\{[^}]*visibility:\s*hidden/);
     assert.match(block, /\.layout\.nav-open \.sidebar\s*\{\s*transform:\s*translateX\(0\);\s*\}/);
   });
 

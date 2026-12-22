@@ -149,8 +149,7 @@ html[data-desktop='mac'] .desktop-titlebar {
   flex-direction: row;
   background: var(--n0);
   overflow: hidden;
-  /* visibility must stay last: a step function, it must flip only at the end of close. */
-  transition: width 0.15s ease, opacity 0.15s ease, visibility 0.15s;
+  transition: width 0.15s ease;
 }
 .sidebar-rail {
   display: flex;
@@ -176,10 +175,12 @@ html[data-desktop='mac'] .desktop-titlebar {
   background: var(--n-abyss);
 }
 
+/* Collapsed on desktop: the 48px icon rail stays as a margin, only the list column goes. */
 .layout:not(.nav-open) .sidebar {
-  width: 0;
-  opacity: 0;
-  visibility: hidden;
+  width: 48px;
+}
+.layout:not(.nav-open) .sidebar-col {
+  display: none;
 }
 
 .nav-scrim {
@@ -262,6 +263,7 @@ html.is-resizing .pane-resizer:hover::after {
   .layout:not(.nav-open) .sidebar {
     width: min(86vw, 320px);
     opacity: 1;
+    visibility: hidden;
     transform: translateX(-100%);
   }
   .layout.nav-open .sidebar {

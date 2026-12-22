@@ -162,6 +162,16 @@ describe('panelSizes and ResizeHandle', () => {
     assert.equal(panelSizes.clampWorkspaceWidth(900), panelSizes.MAX_WORKSPACE_WIDTH);
     assert.equal(panelSizes.clampWorkspaceWidth(600, 1000, 260), 420);
 
+    assert.equal(panelSizes.SIDEBAR_RAIL_WIDTH, 48);
+    assert.equal(panelSizes.collapsedSidebarWidth(1400), 48);
+    assert.equal(panelSizes.collapsedSidebarWidth(768), 0);
+    assert.equal(panelSizes.collapsedSidebarWidth(375), 0);
+    assert.equal(
+      panelSizes.clampWorkspaceWidth(600, 900, panelSizes.collapsedSidebarWidth(1400)),
+      532,
+      'the collapsed desktop rail still counts against the workspace clamp',
+    );
+
     panelSizes.saveSidebarWidth(312);
     panelSizes.saveWorkspaceWidth(444);
     assert.equal(panelSizes.loadSidebarWidth(), 312);

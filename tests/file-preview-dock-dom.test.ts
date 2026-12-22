@@ -318,6 +318,17 @@ describe('dock and workspace panel cooperation', () => {
     assert.equal(host.querySelector('.ftree-aside.is-open'), null);
     assert.ok(host.querySelector('.fpreview-dock'));
   });
+
+  it('counts the collapsed desktop rail when deciding whether the workspace still fits', async () => {
+    // 840px without the rail leaves 520px (both panes fit); the 48px rail leaves 472px (not both).
+    setViewport(840);
+    mount(createElement(ChatPane, { isDraft: false, navOpen: false, onToggleNav: () => {} }));
+    act(() => useStore.getState().setWorkspacePanelOpen(true));
+    act(() => useStore.getState().openFilePreview('src/app.ts'));
+    await waitUntil('workspace closed', () => useStore.getState().workspacePanelOpen === false);
+    await waitUntil('dock remains', () => host.querySelector('.fpreview-dock') !== null);
+    assert.equal(host.querySelector('.ftree-aside.is-open'), null);
+  });
 });
 
 describe('shared preview body', () => {

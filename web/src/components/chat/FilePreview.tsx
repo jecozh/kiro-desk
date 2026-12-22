@@ -5,6 +5,7 @@ import { useStore } from '../../state/store.js';
 import { usePreferences } from '../../state/preferences.js';
 import {
   clampPreviewWidth,
+  collapsedSidebarWidth,
   DEFAULT_PREVIEW_WIDTH,
   loadPreviewWidth,
   loadSidebarWidth,
@@ -528,7 +529,9 @@ function PreviewDock({
   const setWorkspacePanelOpen = useStore((s) => s.setWorkspacePanelOpen);
   useDockFocus(panelRef);
 
-  const sidebarWidth = navOpen ? loadSidebarWidth() : 0;
+  const sidebarWidth = navOpen
+    ? loadSidebarWidth()
+    : collapsedSidebarWidth(window.innerWidth);
   const fit = workspaceOpen
     ? shareRightPaneWidths(workspaceWidth, width, window.innerWidth, sidebarWidth)
     : null;
