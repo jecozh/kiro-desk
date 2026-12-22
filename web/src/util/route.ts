@@ -61,3 +61,12 @@ export const ACTIVITY_PAGE = '/activity';
 
 /** Usage and credit analytics dashboard. */
 export const ANALYTICS_PAGE = '/analytics';
+
+/** A popped-out file preview, rendered standalone in its own window. */
+export const PREVIEW_ROUTE = '/preview/:chatId';
+
+export function pathForPreview(chatId: string, path: string, line?: number | null): string {
+  const qs = new URLSearchParams({ path });
+  if (line != null && Number.isFinite(line) && line > 0) qs.set('line', String(Math.floor(line)));
+  return `/preview/${encodeURIComponent(chatId)}?${qs.toString()}`;
+}

@@ -33,6 +33,8 @@ export type ToolCallView = TranscriptToolCall;
 
 export type WorkspaceTab = 'files' | 'changes' | 'artifacts' | 'workflow' | 'config';
 
+export type PreviewMode = 'dock' | 'modal' | 'window';
+
 interface PendingMessage {
   id: string;
   text: string;
@@ -128,6 +130,8 @@ export interface KiroDeskState {
   previewPath: string | null;
   /** Optional 1-based line the preview should scroll to and highlight. */
   previewLine: number | null;
+  /** Where the preview is hosted: the docked pane, a modal, or a popped-out window. */
+  previewMode: PreviewMode;
   /** Set by "Reveal in file tree": FileTree expands ancestors and selects this path. */
   revealTarget: { path: string; nonce: number } | null;
   /** Text queued for the composer (e.g. from "Ask Kiro"); the composer clears it once inserted.
@@ -173,7 +177,7 @@ export interface KiroDeskState {
   setConnStatus: (status: ConnStatus) => void;
   setCreateError: (message: string | null) => void;
   setReloadingId: (id: string | null) => void;
-  openFilePreview: (path: string, line?: number | null) => void;
+  openFilePreview: (path: string, line?: number | null, mode?: PreviewMode) => void;
   insertIntoComposer: (text: string) => void;
   prefillComposer: (text: string) => void;
   clearComposerInsert: () => void;
@@ -242,6 +246,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   reloadingId: null,
   previewPath: null,
   previewLine: null,
+  previewMode: 'dock',
   revealTarget: null,
   composerInsert: null,
   workspacePanelOpen: false,
@@ -257,9 +262,13 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   setCreateError: (createError) => set({ createError }),
   setReloadingId: (reloadingId) => set({ reloadingId }),
 
-  openFilePreview: (previewPath, previewLine = null) =>
-    set({ previewPath, previewLine: previewPath ? previewLine : null }),
-  closeFilePreview: () => set({ previewPath: null, previewLine: null }),
+  openFilePreview: (previewPath, previewLine = null, previewMode = 'dock') =>
+    set({
+      previewPath,
+      previewLine: previewPath ? previewLine : null,
+      previewMode: previewPath ? previewMode : 'dock',
+    }),
+  closeFilePreview: () => set({ previewPath: null, previewLine: null, previewMode: 'dock' }),
   insertIntoComposer: (text) => set((s) => ({ composerInsert: { id: (s.composerInsert?.id ?? 0) + 1, text } })),
   prefillComposer: (text) =>
     set((s) => ({ composerInsert: { id: (s.composerInsert?.id ?? 0) + 1, text, replace: true } })),
@@ -452,6 +461,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       currentEffort: undefined,
       previewPath: null,
       previewLine: null,
+      previewMode: 'dock',
       revealTarget: null,
       workspacePanelTab: 'files',
       gitBranch: null,

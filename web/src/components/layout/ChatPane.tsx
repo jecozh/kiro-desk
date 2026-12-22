@@ -11,6 +11,7 @@ import {
   DEFAULT_WORKSPACE_WIDTH,
   loadSidebarWidth,
   loadTerminalHeight,
+  loadPreviewWidth,
   loadWorkspaceWidth,
   MAX_TERMINAL_HEIGHT,
   MAX_WORKSPACE_WIDTH,
@@ -18,6 +19,7 @@ import {
   MIN_WORKSPACE_WIDTH,
   saveTerminalHeight,
   saveWorkspaceWidth,
+  shareRightPaneWidths,
 } from '../../state/panelSizes.js';
 import {
   downloadMarkdown,
@@ -86,6 +88,9 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
   const showTree = useStore((s) => s.workspacePanelOpen);
   const setShowTree = useStore((s) => s.setWorkspacePanelOpen);
   const toggleTree = useStore((s) => s.toggleWorkspacePanel);
+  const previewPath = useStore((s) => s.previewPath);
+  const previewMode = useStore((s) => s.previewMode);
+  const previewDockOpen = Boolean(previewPath && previewMode === 'dock');
   const terminalOpen = useStore((s) => s.terminalOpen);
   const setTerminalOpen = useStore((s) => s.setTerminalOpen);
   const sessionOffice = usePreferences((s) => s.features.sessionOffice);
@@ -115,11 +120,16 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
     saveTerminalHeight(clamped);
   }, []);
 
+  const rightOccupiedByDock = previewDockOpen ? loadPreviewWidth() : 0;
+  const sidebarForClamp = navOpen ? loadSidebarWidth() : 0;
+
   const handleWorkspaceResize = useCallback(
     (next: number) => {
-      setWorkspaceWidth(clampWorkspaceWidth(next, window.innerWidth, navOpen ? loadSidebarWidth() : 0));
+      setWorkspaceWidth(
+        clampWorkspaceWidth(next, window.innerWidth, sidebarForClamp + rightOccupiedByDock),
+      );
     },
-    [navOpen],
+    [sidebarForClamp, rightOccupiedByDock],
   );
 
   const handleWorkspaceCommit = useCallback(
@@ -127,23 +137,23 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
       const clamped = clampWorkspaceWidth(
         finalValue,
         window.innerWidth,
-        navOpen ? loadSidebarWidth() : 0,
+        sidebarForClamp + rightOccupiedByDock,
       );
       setWorkspaceWidth(clamped);
       saveWorkspaceWidth(clamped);
     },
-    [navOpen],
+    [sidebarForClamp, rightOccupiedByDock],
   );
 
   const handleWorkspaceReset = useCallback(() => {
     const clamped = clampWorkspaceWidth(
       DEFAULT_WORKSPACE_WIDTH,
       window.innerWidth,
-      navOpen ? loadSidebarWidth() : 0,
+      sidebarForClamp + rightOccupiedByDock,
     );
     setWorkspaceWidth(clamped);
     saveWorkspaceWidth(clamped);
-  }, [navOpen]);
+  }, [sidebarForClamp, rightOccupiedByDock]);
 
   const parentChat = useMemo(
     () => (activeSummary?.parentChatId ? chats.find((c) => c.chatId === activeSummary.parentChatId) : undefined),
@@ -366,10 +376,23 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
     </>
   );
 
+  const dockOpen = Boolean(activeId && previewDockOpen);
+  const rightShare =
+    showTree && dockOpen
+      ? shareRightPaneWidths(
+          workspaceWidth,
+          loadPreviewWidth(),
+          window.innerWidth,
+          sidebarForClamp,
+        )
+      : null;
+  const workspaceFits = !rightShare || rightShare.bothFit;
+  const layoutWorkspaceWidth = rightShare?.bothFit ? rightShare.workspace : workspaceWidth;
+
   return (
     <main
       className={`chatpane chatpane-split ${showTree ? 'has-tree' : ''}`}
-      style={{ ['--wsp-w' as string]: `${workspaceWidth}px` }}
+      style={{ ['--wsp-w' as string]: `${layoutWorkspaceWidth}px` }}
     >
       <div className="chat-col">
         <header className="chat-head">
@@ -584,11 +607,11 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
         )}
       </div>
 
-      {activeId && showTree && (
+      {activeId && showTree && workspaceFits && (
         <ResizeHandle
           side="right"
           label="Resize workspace panel"
-          value={workspaceWidth}
+          value={layoutWorkspaceWidth}
           min={MIN_WORKSPACE_WIDTH}
           max={MAX_WORKSPACE_WIDTH}
           defaultValue={DEFAULT_WORKSPACE_WIDTH}
@@ -598,10 +621,16 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
         />
       )}
       {activeId && (
-        <aside className={`ftree-aside ${showTree ? 'is-open' : ''}`}>
-          {showTree && <WorkspacePanel chatId={activeId} />}
-          <FilePreview />
+        <aside className={`ftree-aside ${showTree && workspaceFits ? 'is-open' : ''}`}>
+          {showTree && workspaceFits && <WorkspacePanel chatId={activeId} />}
         </aside>
+      )}
+      {activeId && (
+        <FilePreview
+          workspaceOpen={showTree}
+          workspaceWidth={layoutWorkspaceWidth}
+          navOpen={navOpen}
+        />
       )}
       {activeId && showTree && (
         <div

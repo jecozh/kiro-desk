@@ -1,5 +1,6 @@
 export const SIDEBAR_WIDTH_KEY = 'kiro-desk.sidebarWidth';
 export const WORKSPACE_WIDTH_KEY = 'kiro-desk.workspaceWidth';
+export const PREVIEW_WIDTH_KEY = 'kiro-desk.previewWidth';
 export const TERMINAL_HEIGHT_KEY = 'kiro-desk.terminalHeight';
 
 export const DEFAULT_SIDEBAR_WIDTH = 260;
@@ -9,6 +10,10 @@ export const MAX_SIDEBAR_WIDTH = 420;
 export const DEFAULT_WORKSPACE_WIDTH = 300;
 export const MIN_WORKSPACE_WIDTH = 240;
 export const MAX_WORKSPACE_WIDTH = 640;
+
+export const DEFAULT_PREVIEW_WIDTH = 380;
+export const MIN_PREVIEW_WIDTH = 260;
+export const MAX_PREVIEW_WIDTH = 720;
 
 export const DEFAULT_TERMINAL_HEIGHT = 240;
 export const MIN_TERMINAL_HEIGHT = 120;
@@ -44,6 +49,81 @@ export function clampWorkspaceWidth(
   }
   const base = Number.isFinite(width) ? width : DEFAULT_WORKSPACE_WIDTH;
   return Math.round(Math.min(upper, Math.max(MIN_WORKSPACE_WIDTH, base)));
+}
+
+export function clampPreviewWidth(
+  width: number,
+  viewportWidth?: number,
+  occupiedWidth = 0,
+): number {
+  let upper = MAX_PREVIEW_WIDTH;
+  if (typeof viewportWidth === 'number' && Number.isFinite(viewportWidth) && viewportWidth > 0) {
+    const safeOccupied =
+      Number.isFinite(occupiedWidth) && occupiedWidth > 0 ? occupiedWidth : 0;
+    const maxForViewport = viewportWidth - safeOccupied - MIN_CHAT_WIDTH;
+    upper = Math.max(MIN_PREVIEW_WIDTH, Math.min(upper, maxForViewport));
+  }
+  const base = Number.isFinite(width) ? width : DEFAULT_PREVIEW_WIDTH;
+  return Math.round(Math.min(upper, Math.max(MIN_PREVIEW_WIDTH, base)));
+}
+
+export interface RightPaneWidths {
+  workspace: number;
+  preview: number;
+  /** False when both panes cannot fit beside a minimum-width chat. */
+  bothFit: boolean;
+}
+
+/**
+ * Fits the workspace panel and the file preview dock into the space left by the
+ * sidebar and a minimum-width chat. They share the remaining width; if even their
+ * minimums do not fit, the dock wins and the workspace panel closes.
+ */
+export function shareRightPaneWidths(
+  workspaceDesired: number,
+  previewDesired: number,
+  viewportWidth?: number,
+  leftOpenWidth = 0,
+): RightPaneWidths {
+  const workspace = clampWorkspaceWidth(workspaceDesired);
+  const preview = clampPreviewWidth(previewDesired);
+  const hasViewport =
+    typeof viewportWidth === 'number' && Number.isFinite(viewportWidth) && viewportWidth > 0;
+  if (!hasViewport) return { workspace, preview, bothFit: true };
+
+  const safeLeft = Number.isFinite(leftOpenWidth) && leftOpenWidth > 0 ? leftOpenWidth : 0;
+  const available = Math.max(0, viewportWidth - safeLeft - MIN_CHAT_WIDTH);
+  if (available >= workspace + preview) return { workspace, preview, bothFit: true };
+  if (available < MIN_WORKSPACE_WIDTH + MIN_PREVIEW_WIDTH) {
+    return {
+      workspace: 0,
+      preview: clampPreviewWidth(previewDesired, viewportWidth, safeLeft),
+      bothFit: false,
+    };
+  }
+
+  const overflow = workspace + preview - available;
+  const roomW = workspace - MIN_WORKSPACE_WIDTH;
+  const roomP = preview - MIN_PREVIEW_WIDTH;
+  const room = roomW + roomP;
+  let cutW = room > 0 ? Math.min(roomW, Math.ceil((overflow * roomW) / room)) : 0;
+  let cutP = overflow - cutW;
+  if (cutP > roomP) {
+    cutP = roomP;
+    cutW = Math.min(roomW, overflow - cutP);
+  }
+  let fittedWorkspace = Math.max(MIN_WORKSPACE_WIDTH, workspace - cutW);
+  let fittedPreview = Math.max(MIN_PREVIEW_WIDTH, preview - cutP);
+  let over = fittedWorkspace + fittedPreview - available;
+  if (over > 0) {
+    const fromW = Math.min(over, fittedWorkspace - MIN_WORKSPACE_WIDTH);
+    fittedWorkspace -= fromW;
+    over -= fromW;
+    if (over > 0) {
+      fittedPreview = Math.max(MIN_PREVIEW_WIDTH, fittedPreview - over);
+    }
+  }
+  return { workspace: fittedWorkspace, preview: fittedPreview, bothFit: true };
 }
 
 export function clampTerminalHeight(height: number, viewportHeight?: number): number {
@@ -93,12 +173,20 @@ export function loadWorkspaceWidth(): number {
   return readStoredWidth(WORKSPACE_WIDTH_KEY, DEFAULT_WORKSPACE_WIDTH, clampWorkspaceWidth);
 }
 
+export function loadPreviewWidth(): number {
+  return readStoredWidth(PREVIEW_WIDTH_KEY, DEFAULT_PREVIEW_WIDTH, clampPreviewWidth);
+}
+
 export function saveSidebarWidth(width: number): void {
   writeStoredWidth(SIDEBAR_WIDTH_KEY, width, clampSidebarWidth);
 }
 
 export function saveWorkspaceWidth(width: number): void {
   writeStoredWidth(WORKSPACE_WIDTH_KEY, width, clampWorkspaceWidth);
+}
+
+export function savePreviewWidth(width: number): void {
+  writeStoredWidth(PREVIEW_WIDTH_KEY, width, clampPreviewWidth);
 }
 
 export function loadTerminalHeight(): number {

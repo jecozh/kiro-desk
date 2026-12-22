@@ -724,6 +724,7 @@ html.is-resizing .pane-resizer:hover::after {
 .ftree-iconbtn,
 .fpreview-dl,
 .fpreview-full-btn,
+.fpreview-popout,
 .fpreview-reveal,
 .fpreview-editor,
 .fpreview-close,
@@ -4982,8 +4983,16 @@ button.composer-branch:hover {
   white-space: nowrap;
   min-width: 0;
 }
+/* A dock or popped-out window names the workspace path, not just the basename. */
+.fpreview-name.is-path {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--n5);
+}
 .fpreview-dl,
 .fpreview-full-btn,
+.fpreview-popout,
 .fpreview-close {
   width: 32px;
   height: 32px;
@@ -5013,9 +5022,49 @@ button.composer-branch:hover {
 }
 .fpreview-dl:hover,
 .fpreview-full-btn:hover,
+.fpreview-popout:hover,
 .fpreview-close:hover {
   background: var(--row-hover);
   color: var(--n6);
+}
+/* The docked viewer beside the transcript; a flex sibling, never an overlay. */
+.fpreview-dock {
+  width: var(--fpreview-w, 380px);
+  flex-shrink: 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--n0);
+  box-shadow: inset 1px 0 0 var(--n2);
+}
+.fpreview-dock .fpreview-header {
+  height: 48px;
+  gap: 4px;
+  padding: 0 8px 0 12px;
+}
+.fpreview-dock .fpreview-body {
+  padding: 14px;
+}
+/* The standalone popped-out preview window route. */
+.preview-window {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--n-abyss);
+  color: var(--n5);
+}
+.preview-window .fpreview-header {
+  height: 48px;
+  gap: 6px;
+  padding: 0 10px 0 16px;
+}
+.preview-window-empty {
+  align-items: center;
+  justify-content: center;
+  color: var(--n4);
 }
 .fpreview-body {
   flex: 1;

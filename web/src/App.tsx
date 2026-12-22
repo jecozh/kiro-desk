@@ -20,6 +20,7 @@ import { ExternalSessionView } from './components/layout/ExternalSessionView.js'
 import { SessionOfficePage } from './components/office/SessionOfficePage.js';
 import { SharedOfficePage } from './components/office/SharedOfficePage.js';
 import { ChatPane } from './components/layout/ChatPane.js';
+import { PreviewWindowPage } from './components/chat/PreviewWindowPage.js';
 import { TokenGate } from './components/common/TokenGate.js';
 import { ShortcutsModal } from './components/common/ShortcutsModal.js';
 import { ResizeHandle } from './components/common/ResizeHandle.js';
@@ -40,6 +41,7 @@ import {
   EXTERNAL_PAGE,
   EXTERNAL_ROUTE,
   OFFICE_ROUTE,
+  PREVIEW_ROUTE,
   PROJECT_DRAFT_ROUTE,
   PROJECT_HOME_ROUTE,
   SHARED_OFFICE_PAGE,
@@ -118,6 +120,8 @@ function AppRoutes() {
           <Route path={SHARED_OFFICE_PAGE} element={null} />
           <Route path={CHAT_ROUTE} element={null} />
         </Route>
+        {/* Standalone viewer for a popped-out file preview; no shell, no chat socket. */}
+        <Route path={PREVIEW_ROUTE} element={<PreviewWindowPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
