@@ -10,6 +10,7 @@ import { ReadOnlyTranscriptProvider } from '../chat/readOnlyTranscript.js';
 import { TranscriptEntries } from '../chat/TranscriptEntries.js';
 import { WidthToggleButton } from '../controls/AppearanceControls.js';
 import { ConfirmDialog } from '../common/ConfirmDialog.js';
+import { EmptyVignette } from '../common/EmptyState.js';
 import { ArrowLeftIcon, MenuIcon, Spinner } from '../common/icons.js';
 import { OriginPill } from './externalParts.js';
 
@@ -362,6 +363,7 @@ export function ExternalSessionView({ sessionId, navOpen, onToggleNav }: Props) 
               )}
               {items.length === 0 && (
                 <div className="transcript-empty">
+                  <EmptyVignette kind="transcript" />
                   <p className="empty-title">Nothing here yet</p>
                   <p className="empty-sub">This session has no messages.</p>
                 </div>

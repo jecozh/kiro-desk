@@ -51,6 +51,9 @@ import {
 } from '../common/icons.js';
 import { ThreadIconPicker, renderThreadIcon } from '../chat/ThreadIconPicker.js';
 import { WorkspaceRail } from './WorkspaceRail.js';
+import { TurnTicker } from '../chat/TurnTicker.js';
+import { DraftCommands } from '../chat/DraftCommands.js';
+import { EmptyVignette } from '../common/EmptyState.js';
 
 const TerminalPanel = lazy(() =>
   import('../chat/TerminalPanel.js').then((mod) => ({ default: mod.TerminalPanel })),
@@ -323,6 +326,8 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
       <div className="draft-hero">
         <img className="draft-logo" src="/logo.svg" alt="" />
         <h1 className="draft-title">What are you working on?</h1>
+        <EmptyVignette kind="draft" className="draft-vignette" />
+        <DraftCommands />
       </div>
       {/* One fixed-height row whichever project is chosen, so the draft never shifts. */}
       <div className="draft-project">
@@ -356,6 +361,7 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
       <div className="chat-body">
         <Transcript />
       </div>
+      <TurnTicker />
       {composer}
     </>
   );

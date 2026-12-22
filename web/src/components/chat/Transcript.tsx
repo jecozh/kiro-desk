@@ -7,6 +7,7 @@ import { MarkdownRenderer } from './MarkdownRenderer.js';
 import { ThoughtLineCard } from './ToolCallCard.js';
 import { AttachmentList, TranscriptEntries } from './TranscriptEntries.js';
 import { Spinner } from '../common/icons.js';
+import { EmptyVignette } from '../common/EmptyState.js';
 import {
   TranscriptViewport,
   type ViewportFlags,
@@ -149,6 +150,7 @@ export const Transcript = memo(function Transcript() {
     <div className="transcript" ref={scrollRef} onScroll={() => viewport.onScroll()}>
       {empty && (
         <div className="transcript-empty">
+          <EmptyVignette kind="transcript" />
           <p className="empty-title">Kiro Desk is here.</p>
           <p className="empty-sub">
             Hand off a task. Kiro Desk keeps working server-side and has it ready

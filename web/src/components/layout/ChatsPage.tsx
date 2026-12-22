@@ -8,6 +8,7 @@ import { EXTERNAL_BADGE, externalDeleteWording } from '../../util/continueSessio
 import { lastActive } from '../../util/relTime.js';
 import { ConfirmDialog } from '../common/ConfirmDialog.js';
 import { ChatStatusGlyph } from '../common/ChatStatusGlyph.js';
+import { EmptyState } from '../common/EmptyState.js';
 import { PopoverMenu } from '../common/PopoverMenu.js';
 import { useFadingScrollbar } from '../common/useFadingScrollbar.js';
 import { CheckIcon, CloseIcon, FilterIcon, FolderIcon, InboxIcon, MenuIcon, SearchIcon } from '../common/icons.js';
@@ -273,13 +274,17 @@ export function ChatsPage({ chats, navOpen, onToggleNav, onNew }: Props) {
           })}
         </ul>
         {shown.length === 0 && (
-          <p className="chats-empty">
-            {scope === 'archived'
-              ? 'No archived chats.'
-              : chats.length === 0
-                ? 'No chats yet.'
-                : 'No chats match.'}
-          </p>
+          <EmptyState
+            className="chats-empty"
+            kind="chats"
+            title={
+              scope === 'archived'
+                ? 'No archived chats.'
+                : chats.length === 0
+                  ? 'No chats yet.'
+                  : 'No chats match.'
+            }
+          />
         )}
         </div>
       </div>

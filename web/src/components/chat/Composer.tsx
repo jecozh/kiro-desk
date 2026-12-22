@@ -395,10 +395,11 @@ export function Composer({
   useEffect(() => {
     if (!composerInsert) return;
     const add = composerInsert.text;
+    const replace = composerInsert.replace === true;
     clearComposerInsert();
     setHistoryIndex(null);
     setText((prev) => {
-      const next = prev && !prev.endsWith('\n') ? `${prev}\n\n${add}` : `${prev}${add}`;
+      const next = replace ? add : prev && !prev.endsWith('\n') ? `${prev}\n\n${add}` : `${prev}${add}`;
       setCursor(next.length);
       return next;
     });

@@ -5,6 +5,7 @@ import { widgetCallOf, prettyWidgetTitle } from '../../util/widgetCall.js';
 import { classifyTool } from '../../util/toolRender.js';
 import { workspaceRelative } from '../../util/workspacePath.js';
 import { FileIcon, CodeIcon } from '../common/icons.js';
+import { EmptyState } from '../common/EmptyState.js';
 import { MermaidBlock } from './MermaidBlock.js';
 
 export type Artifact =
@@ -59,7 +60,9 @@ export function ArtifactsPanel() {
         <span className="ftree-title">Artifacts</span>
       </div>
       <div className="art-body">
-        {artifacts.length === 0 && <div className="ftree-empty">Nothing yet</div>}
+        {artifacts.length === 0 && (
+          <EmptyState className="ftree-empty" kind="artifacts" title="Nothing yet" />
+        )}
         {artifacts.map((a) =>
           a.kind === 'file' ? (
             <button key={a.id} type="button" className="art-file" onClick={() => openFilePreview(a.path)} title={a.path}>

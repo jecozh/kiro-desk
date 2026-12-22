@@ -130,8 +130,9 @@ export interface KiroDeskState {
   previewLine: number | null;
   /** Set by "Reveal in file tree": FileTree expands ancestors and selects this path. */
   revealTarget: { path: string; nonce: number } | null;
-  /** Text queued for the composer (e.g. from "Ask Kiro"); the composer clears it once inserted. */
-  composerInsert: { id: number; text: string } | null;
+  /** Text queued for the composer (e.g. from "Ask Kiro"); the composer clears it once inserted.
+   *  `replace` swaps the whole value instead of appending, for prefill actions. */
+  composerInsert: { id: number; text: string; replace?: boolean } | null;
   workspacePanelOpen: boolean;
   workspacePanelTab: WorkspaceTab;
   /** Whether the integrated terminal drawer is open (wired by the terminal task). */
@@ -174,6 +175,7 @@ export interface KiroDeskState {
   setReloadingId: (id: string | null) => void;
   openFilePreview: (path: string, line?: number | null) => void;
   insertIntoComposer: (text: string) => void;
+  prefillComposer: (text: string) => void;
   clearComposerInsert: () => void;
   setWorkspacePanelOpen: (open: boolean) => void;
   setWorkspacePanelTab: (tab: WorkspaceTab) => void;
@@ -259,6 +261,8 @@ export const useStore = create<KiroDeskState>((set, get) => ({
     set({ previewPath, previewLine: previewPath ? previewLine : null }),
   closeFilePreview: () => set({ previewPath: null, previewLine: null }),
   insertIntoComposer: (text) => set((s) => ({ composerInsert: { id: (s.composerInsert?.id ?? 0) + 1, text } })),
+  prefillComposer: (text) =>
+    set((s) => ({ composerInsert: { id: (s.composerInsert?.id ?? 0) + 1, text, replace: true } })),
   clearComposerInsert: () => set({ composerInsert: null }),
   setWorkspacePanelOpen: (workspacePanelOpen) => set({ workspacePanelOpen }),
   setWorkspacePanelTab: (workspacePanelTab) => set({ workspacePanelTab }),

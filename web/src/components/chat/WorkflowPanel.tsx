@@ -6,6 +6,7 @@ import { formatElapsed } from '../../util/duration.js';
 import { fuzzyScore } from '../../util/fuzzy.js';
 import { classifyTool, parseTodo, toolBlocks } from '../../util/toolRender.js';
 import { CheckCircleIcon, CircleIcon, RefreshIcon } from '../common/icons.js';
+import { EmptyState } from '../common/EmptyState.js';
 import { elapsedSeconds } from './SubagentToolCall.js';
 
 export interface WorkflowTask {
@@ -130,7 +131,7 @@ export function WorkflowPanel({ chatId }: { chatId: string }) {
             )}
           </div>
           {tasks.length === 0 ? (
-            <div className="wf-empty">No active task list</div>
+            <EmptyState compact className="wf-empty" kind="workflow" title="No active task list" />
           ) : (
             <>
               <div
@@ -210,9 +211,12 @@ export function WorkflowPanel({ chatId }: { chatId: string }) {
           ) : error ? (
             <div className="wf-empty wf-error">{error}</div>
           ) : filteredWorkflows.length === 0 ? (
-            <div className="wf-empty">
-              {filter.trim() ? 'No matching workflows or skills' : 'No workflows or skills found'}
-            </div>
+            <EmptyState
+              compact
+              className="wf-empty"
+              kind="workflow"
+              title={filter.trim() ? 'No matching workflows or skills' : 'No workflows or skills found'}
+            />
           ) : (
             <ul className="wf-list">
               {filteredWorkflows.map((w) => {
