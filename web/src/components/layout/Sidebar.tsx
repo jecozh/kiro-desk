@@ -35,6 +35,7 @@ import { SearchModal } from '../sessions/SearchModal.js';
 import { ProjectSheet } from '../sessions/ProjectSheet.js';
 import { SettingsModal } from '../sessions/SettingsModal.js';
 import { ConfirmDialog } from '../common/ConfirmDialog.js';
+import { ChatStatusGlyph } from '../common/ChatStatusGlyph.js';
 import { useFadingScrollbar } from '../common/useFadingScrollbar.js';
 import { ActivityStrip } from './ActivityStrip.js';
 import { ThreadIconPicker, renderThreadIcon } from '../chat/ThreadIconPicker.js';
@@ -134,6 +135,7 @@ export function Sidebar({
   const onOffice = useMatch(SHARED_OFFICE_PAGE) !== null;
   const onAnalytics = useMatch(ANALYTICS_PAGE) !== null;
   const sharedOffice = usePreferences((s) => s.features.sharedOffice);
+  const chatStatus = useStore((s) => s.chatStatus);
   const desktopUpdate = useStore((s) => s.desktopUpdate);
   const updateAvailable = Boolean(desktopUpdate?.available);
   const [internalSearchOpen, setInternalSearchOpen] = useState(false);
@@ -488,6 +490,7 @@ export function Sidebar({
           <span className="srow-title" title={s.title}>
             {s.title}
           </span>
+          {chatStatus[s.chatId] && <ChatStatusGlyph status={chatStatus[s.chatId]!} />}
         </Link>
       )}
 

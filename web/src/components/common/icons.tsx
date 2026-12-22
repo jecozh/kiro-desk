@@ -1258,3 +1258,64 @@ export function WorkflowIcon({ size = 16, className }: IconProps) {
     </svg>
   );
 }
+
+/** Filled dot - marks a running chat. */
+export function RunningDotIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      stroke="none"
+      aria-hidden
+    >
+      <circle cx="12" cy="12" r="7" />
+    </svg>
+  );
+}
+
+/** Question mark - a chat waiting for the user's answer. */
+export function QuestionIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M9.2 9a3 3 0 1 1 4.8 2.5c-1 .7-2 1.3-2 2.5" />
+      <circle cx="12" cy="17.4" r="1.1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** Key - a chat waiting for a permission decision. */
+export function KeyIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <circle cx="7.5" cy="15.5" r="3.5" />
+      <path d="m10 13 8.4-8.4" />
+      <path d="m16 7.6 2.6 2.6" />
+      <path d="m13.4 10.2 2.2 2.2" />
+    </svg>
+  );
+}

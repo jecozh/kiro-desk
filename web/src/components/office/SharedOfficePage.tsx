@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type { OfficeSessionView } from '@kiro-desk/shared';
-import { OfficeSocket } from '../../api/OfficeSocket.js';
 import type { ConnStatus } from '../../api/SessionSocket.js';
 import { api } from '../../api/rest.js';
 import { usePreferences } from '../../state/preferences.js';
 import { sessionController } from '../../state/sessionController.js';
+import { subscribeOfficeFeed } from '../../state/officeFeed.js';
 import { selectSharedSessions } from '../../util/officeScene.js';
 import { pathForChat, pathForOffice } from '../../util/route.js';
 import { ConnDot } from '../common/ConnBanner.js';
@@ -50,7 +50,7 @@ export function SharedOfficePage({ navOpen, onToggleNav }: Props) {
         setLoading(false);
       });
 
-    const socket = new OfficeSocket({
+    const unsubscribe = subscribeOfficeFeed({
       onSnapshot: (next) => {
         if (cancelled) return;
         setSessions(next);
@@ -67,11 +67,10 @@ export function SharedOfficePage({ navOpen, onToggleNav }: Props) {
         setError('Your session has ended. Reload the page to sign in again.');
       },
     });
-    socket.connect();
 
     return () => {
       cancelled = true;
-      socket.close();
+      unsubscribe();
     };
   }, []);
 

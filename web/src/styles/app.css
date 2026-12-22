@@ -563,6 +563,27 @@ html.is-resizing .pane-resizer:hover::after {
 .srow-spinner {
   color: var(--frost);
 }
+/* Live chat status: a fixed slot so a state change never changes row height or wraps. */
+.chat-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--frost);
+}
+.chat-status svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+.chat-status.is-running svg {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.chat-status.is-stopped {
+  color: var(--aurora-red);
+}
 /* Text on the title's line: 42px, less the row's 6px inset and the 1px border. */
 .srow-rename {
   flex: 1;

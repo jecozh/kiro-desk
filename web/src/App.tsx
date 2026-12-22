@@ -4,6 +4,7 @@ import { useStore } from './state/store.js';
 import { usePreferences } from './state/preferences.js';
 import { api, logout } from './api/rest.js';
 import { sessionController } from './state/sessionController.js';
+import { subscribeOfficeFeed } from './state/officeFeed.js';
 import { useDraftProjectSync } from './state/useDraftProjectSync.js';
 import { useShellRoute } from './state/useShellRoute.js';
 import { Sidebar } from './components/layout/Sidebar.js';
@@ -78,6 +79,13 @@ export function App() {
 
 function AppRoutes() {
   const [auth, setAuth] = useState<AuthState>('checking');
+
+  useEffect(() => {
+    if (auth !== 'ready') return;
+    return subscribeOfficeFeed({
+      onSnapshot: (sessions) => useStore.getState().setOfficeSessions(sessions),
+    });
+  }, [auth]);
 
   useEffect(() => {
     if (auth !== 'checking') return;

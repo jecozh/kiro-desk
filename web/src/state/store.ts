@@ -15,6 +15,7 @@ import {
   type ChatDetail,
   type ChatSummary,
   type OfficeAgent,
+  type OfficeSessionView,
   type ProjectSummary,
   type SubagentSummary,
   type TranscriptItem,
@@ -55,6 +56,28 @@ export interface QueuedPrompt {
   text: string;
 }
 
+/** Live state of one chat, derived from the shared office feed. */
+export interface ChatStatus {
+  running: boolean;
+  waitingFor?: 'choice' | 'permission';
+  /** Its main agent failed or stopped. */
+  stopped: boolean;
+}
+
+/** Replaces the status map from a full office snapshot, so chats that left the feed go idle. */
+function deriveChatStatus(sessions: OfficeSessionView[]): Record<string, ChatStatus> {
+  const statuses: Record<string, ChatStatus> = {};
+  for (const session of sessions) {
+    const main = session.agents.find((agent) => agent.role === 'main');
+    statuses[session.chatId] = {
+      running: session.running,
+      ...(session.waitingFor ? { waitingFor: session.waitingFor } : {}),
+      stopped: main?.status === 'failed' || main?.status === 'stopped',
+    };
+  }
+  return statuses;
+}
+
 export interface KiroDeskState {
   chats: ChatSummary[];
   /** Most recently used first. */
@@ -89,6 +112,8 @@ export interface KiroDeskState {
   /** The open chat's office projection, from its snapshot and `office_changed` events. */
   officeAgents: OfficeAgent[];
   officeLive: boolean;
+  /** Every chat's live state from the shared office feed, keyed by chatId. */
+  chatStatus: Record<string, ChatStatus>;
   /** Bumps whenever a chat detail lands (including a resync), so office pages refetch. */
   officeRefreshKey: number;
   fsVersion: Record<string, number>;
@@ -168,6 +193,7 @@ export interface KiroDeskState {
   closeFilePreview: () => void;
   setSubagents: (subagents: SubagentSummary[]) => void;
   setOfficeSnapshot: (snapshot: { live: boolean; agents: OfficeAgent[] }) => void;
+  setOfficeSessions: (sessions: OfficeSessionView[]) => void;
   markCancelling: () => void;
   setCurrentModel: (modelId: string) => void;
   setCurrentEffort: (effortLevel: string | undefined) => void;
@@ -201,6 +227,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   subagents: [],
   officeAgents: [],
   officeLive: false,
+  chatStatus: {},
   officeRefreshKey: 0,
   fsVersion: {},
   watchedPaths: [],
@@ -273,6 +300,7 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   clearPromptQueue: () => set({ promptQueue: [] }),
   setSubagents: (subagents) => set({ subagents }),
   setOfficeSnapshot: ({ live, agents }) => set({ officeAgents: agents, officeLive: live }),
+  setOfficeSessions: (sessions) => set({ chatStatus: deriveChatStatus(sessions) }),
 
   markCancelling: () =>
     set((s) =>
