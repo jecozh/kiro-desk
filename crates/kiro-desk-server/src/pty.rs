@@ -28,6 +28,9 @@ pub const DEFAULT_MAX_PTY_SESSIONS: usize = 4;
 
 const READ_BUFFER_BYTES: usize = 16 * 1024;
 const OUTPUT_CHANNEL_CAPACITY: usize = 64;
+/// Small window to accumulate PTY reads before sending a frame; input still flows meanwhile.
+const OUTPUT_COALESCE_WINDOW: Duration = Duration::from_millis(2);
+const MAX_COALESCED_FRAME_BYTES: usize = 64 * 1024;
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(20);
 const WS_MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_COLS: u64 = 1000;
@@ -155,6 +158,35 @@ struct PtySession {
     child: Box<dyn Child + Send + Sync>,
     reader: Box<dyn Read + Send>,
     writer: Box<dyn Write + Send>,
+}
+
+/// Accumulates adjacent PTY reads so bursts travel as fewer, larger frames.
+struct PendingOutput {
+    bytes: Vec<u8>,
+}
+
+impl PendingOutput {
+    fn new() -> Self {
+        Self {
+            bytes: Vec::with_capacity(MAX_COALESCED_FRAME_BYTES),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
+
+    fn len(&self) -> usize {
+        self.bytes.len()
+    }
+
+    fn push(&mut self, chunk: &[u8]) {
+        self.bytes.extend_from_slice(chunk);
+    }
+
+    fn take(&mut self) -> Vec<u8> {
+        self.bytes.split_off(0)
+    }
 }
 
 fn shell_command(cwd: &Path, shell_override: Option<&Path>) -> CommandBuilder {
@@ -348,17 +380,43 @@ async fn handle_terminal_socket(
     let mut heartbeat = tokio::time::interval(HEARTBEAT_INTERVAL);
     heartbeat.tick().await;
     let mut alive = true;
+    let mut pending_out = PendingOutput::new();
+    let mut flush_scheduled = false;
+    let flush_timer = tokio::time::sleep(OUTPUT_COALESCE_WINDOW);
+    tokio::pin!(flush_timer);
 
     loop {
         tokio::select! {
             chunk = out_rx.recv() => {
                 match chunk {
                     Some(bytes) => {
-                        if sink.send(Message::Binary(bytes.into())).await.is_err() {
-                            break;
+                        if pending_out.is_empty() {
+                            flush_timer
+                                .as_mut()
+                                .reset(tokio::time::Instant::now() + OUTPUT_COALESCE_WINDOW);
+                            flush_scheduled = true;
+                        }
+                        pending_out.push(&bytes);
+                        while pending_out.len() < MAX_COALESCED_FRAME_BYTES {
+                            match out_rx.try_recv() {
+                                Ok(next) => pending_out.push(&next),
+                                Err(mpsc::error::TryRecvError::Empty)
+                                | Err(mpsc::error::TryRecvError::Disconnected) => break,
+                            }
+                        }
+                        if pending_out.len() >= MAX_COALESCED_FRAME_BYTES {
+                            flush_scheduled = false;
+                            if sink.send(Message::Binary(pending_out.take().into())).await.is_err() {
+                                break;
+                            }
                         }
                     }
                     None => {
+                        if !pending_out.is_empty()
+                            && sink.send(Message::Binary(pending_out.take().into())).await.is_err()
+                        {
+                            break;
+                        }
                         let _ = sink
                             .send(Message::Close(Some(CloseFrame {
                                 code: 1000,
@@ -367,6 +425,15 @@ async fn handle_terminal_socket(
                             .await;
                         break;
                     }
+                }
+            }
+
+            _ = &mut flush_timer, if flush_scheduled => {
+                flush_scheduled = false;
+                if !pending_out.is_empty()
+                    && sink.send(Message::Binary(pending_out.take().into())).await.is_err()
+                {
+                    break;
                 }
             }
 
@@ -472,6 +539,29 @@ mod tests {
         let clamped = clamp_pty_size(0, 99_999);
         assert_eq!(clamped.cols, 1);
         assert_eq!(clamped.rows, MAX_ROWS as u16);
+    }
+
+    #[test]
+    fn pending_output_coalesces_chunks_in_order_without_loss() {
+        let mut pending = PendingOutput::new();
+        assert!(pending.is_empty());
+        pending.push(b"hel");
+        pending.push(b"lo ");
+        assert_eq!(pending.len(), 6);
+        assert_eq!(pending.take(), b"hello ");
+        assert!(pending.is_empty());
+
+        let mut pending = PendingOutput::new();
+        let chunk = vec![b'x'; 4096];
+        let chunks = MAX_COALESCED_FRAME_BYTES / chunk.len();
+        for _ in 0..chunks - 1 {
+            pending.push(&chunk);
+            assert!(pending.len() < MAX_COALESCED_FRAME_BYTES);
+        }
+        pending.push(&chunk);
+        assert!(pending.len() >= MAX_COALESCED_FRAME_BYTES);
+        assert_eq!(pending.take().len(), chunks * chunk.len());
+        assert!(pending.is_empty());
     }
 
     #[test]
