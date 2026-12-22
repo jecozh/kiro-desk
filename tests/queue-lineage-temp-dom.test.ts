@@ -135,8 +135,29 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+/**
+ * A controller built here stands in for the app's one long-lived controller, so nothing
+ * drains it at the end of a test. Left to its own defaults it schedules a chat-list
+ * refresh on a timer that then fires during the next test, writing its empty list into
+ * the shared store and taking that test's chats with it. Coalesce immediately and drain.
+ */
+const throwawayControllers: Any[] = [];
+
+const makeController = (opts: Any) => {
+  const ctrl = new SessionController({ listCoalesceMs: 0, turnEndedRefreshMs: 0, ...opts });
+  throwawayControllers.push(ctrl);
+  return ctrl;
+};
+
+afterEach(async () => {
   act(() => root?.unmount());
+  // Both timers the controller schedules are zero-delay now, so a few turns of the event
+  // loop finish the refresh while the store still belongs to this test.
+  await act(async () => {
+    for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0));
+  });
+  for (const ctrl of throwawayControllers) ctrl.closeSocket();
+  throwawayControllers.length = 0;
 });
 
 describe('Prompt Queue', () => {
@@ -228,9 +249,8 @@ describe('Prompt Queue', () => {
       deleteProject: async () => ({ ok: true }),
     };
 
-    const ctrl = new SessionController({
+    const ctrl = makeController({
       api: fakeApi,
-      turnEndedRefreshMs: 5000,
       createSocket: (_id: string, h: Any) => {
         handlers = h;
         return {
@@ -449,7 +469,7 @@ describe('Temporary Chat', () => {
     assert.equal(useStore.getState().draftEphemeral, true);
 
     const createdPayloads: Any[] = [];
-    const ctrl = new SessionController({
+    const ctrl = makeController({
       api: {
         listChats: async () => ({ chats: [] }),
         getChat: async (id: string) => makeDetail(makeChat(id, 'Temp', { ephemeral: true })),
