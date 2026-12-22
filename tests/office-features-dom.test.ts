@@ -376,13 +376,14 @@ describe('settings Agent office card', () => {
     api.pushConfig = origPushConfig;
   });
 
-  it('sits after Appearance and before Defaults, with two switches and the note', () => {
+  it('sits after Appearance and before Defaults, with two switches and the scope', () => {
     open();
     assert.deepEqual(
       [...modal().querySelectorAll('section.settings-card')].map((c) => c.getAttribute('aria-label')),
       ['Appearance', 'Agent office', 'Defaults for new chats', 'Notifications'],
     );
     assert.equal(card().querySelector('.settings-card-title')?.textContent, 'Agent office');
+    assert.equal(card().querySelector('.settings-scope')?.textContent, 'this browser');
     assert.deepEqual(
       [...card().querySelectorAll('.settings-item-name')].map((e) => e.textContent),
       ['Session office', 'Shared office'],
@@ -392,7 +393,6 @@ describe('settings Agent office card', () => {
       /A pixel office for the open chat, with one character per agent\. Opens from the chat header\./,
     );
     assert.match(card().textContent ?? '', /One office showing every live session\. Opens from the sidebar\./);
-    assert.match(card().textContent ?? '', /Saved in this browser\./);
     for (const label of ['Session office', 'Shared office']) {
       const sw = switchFor(label);
       assert.ok(sw, `${label} switch`);

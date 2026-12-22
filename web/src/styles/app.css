@@ -5547,6 +5547,67 @@ button.composer-branch:hover {
   width: 32px;
   height: 32px;
 }
+.settings-head {
+  gap: 10px;
+}
+/* The search lives in the fixed header row, so typing never changes the dialog's size. */
+.settings-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 260px;
+  min-width: 0;
+  margin-left: auto;
+}
+.settings-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--n4);
+  pointer-events: none;
+}
+.settings-search-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 40px 0 31px;
+  border: 1px solid var(--n2);
+  border-radius: var(--r-md);
+  background: var(--n0);
+  color: var(--n6);
+  font: inherit;
+  font-size: 13px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.settings-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+.settings-search-input::placeholder {
+  color: var(--n4);
+}
+.settings-search-input:focus {
+  outline: none;
+  border-color: var(--frost);
+  box-shadow: 0 0 0 1px var(--frost);
+}
+.settings-search-esc {
+  position: absolute;
+  right: 8px;
+  pointer-events: none;
+}
+.settings-search-esc.is-hidden {
+  visibility: hidden;
+}
+.settings-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.settings-search-results .settings-stack:empty {
+  display: none;
+}
+.settings-search-empty {
+  margin: 0;
+}
 .settings-body {
   display: flex;
   flex: 1;
@@ -5620,11 +5681,6 @@ button.composer-branch:hover {
   margin: 0 0 6px;
   font-size: 12.5px;
   color: var(--aurora-red);
-}
-.office-card-note {
-  margin: 0;
-  padding: 8px 16px 12px;
-  border-top: 1px solid var(--n2);
 }
 /* Agent office pages: the session office and the shared office. */
 .office-head-row {
@@ -6035,6 +6091,22 @@ a.btn-sm {
   height: 48px;
   padding: 0 12px 0 16px;
   border-bottom: 1px solid var(--n2);
+}
+.settings-card-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+/* Scope metadata: all devices, this browser, this device. Quiet, mono and readable in both themes. */
+.settings-scope {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--n4);
+  white-space: nowrap;
 }
 .settings-card-title {
   display: flex;
