@@ -30,7 +30,7 @@ import { WorkspacePanel } from '../chat/WorkspacePanel.js';
 import { FilePreview } from '../chat/FilePreview.js';
 import { Composer } from '../chat/Composer.js';
 import { ProjectPicker } from '../controls/ProjectPicker.js';
-import { WidthToggleButton, WindowMaximizeButton } from '../controls/AppearanceControls.js';
+import { WidthToggleButton } from '../controls/AppearanceControls.js';
 import { ConnDot } from '../common/ConnBanner.js';
 import { PopoverMenu } from '../common/PopoverMenu.js';
 import { ResizeHandle } from '../common/ResizeHandle.js';
@@ -470,7 +470,6 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
           )}
           {!isDraft && !archived && <ConnDot status={connStatus} />}
           <WidthToggleButton />
-          <WindowMaximizeButton />
           {!isDraft && !archived && (
             <button
               className="chat-head-btn chat-reload"

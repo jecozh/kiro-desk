@@ -7,7 +7,6 @@ import { lastActive } from '../../util/relTime.js';
 import { useDebouncedValue } from '../../util/useDebouncedValue.js';
 import { useFadingScrollbar } from '../common/useFadingScrollbar.js';
 import { CheckIcon, MenuIcon, SearchIcon } from '../common/icons.js';
-import { WindowMaximizeButton } from '../controls/AppearanceControls.js';
 import { cwdTail, LeaseNote, ORIGIN_LABEL, ORIGIN_ORDER, OriginPill, OutsideNote } from './externalParts.js';
 
 /** Sessions asked for at a time, and how long typing must pause before a search is sent. */
@@ -134,7 +133,6 @@ export function ExternalSessionsPage({ navOpen, onToggleNav }: Props) {
               <MenuIcon size={20} />
             </button>
             <h1 className="chats-heading">External sessions</h1>
-            <WindowMaximizeButton />
           </div>
         </header>
 

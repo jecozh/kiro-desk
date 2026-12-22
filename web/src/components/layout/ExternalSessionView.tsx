@@ -8,7 +8,7 @@ import { EXTERNAL_PAGE } from '../../util/route.js';
 import { groupToolCalls } from '../../util/toolGroups.js';
 import { ReadOnlyTranscriptProvider } from '../chat/readOnlyTranscript.js';
 import { TranscriptEntries } from '../chat/TranscriptEntries.js';
-import { WidthToggleButton, WindowMaximizeButton } from '../controls/AppearanceControls.js';
+import { WidthToggleButton } from '../controls/AppearanceControls.js';
 import { ConfirmDialog } from '../common/ConfirmDialog.js';
 import { ArrowLeftIcon, MenuIcon, Spinner } from '../common/icons.js';
 import { OriginPill } from './externalParts.js';
@@ -266,7 +266,6 @@ export function ExternalSessionView({ sessionId, navOpen, onToggleNav }: Props) 
         </h1>
         {summary && <OriginPill origin={summary.origin} />}
         <WidthToggleButton />
-        <WindowMaximizeButton />
       </header>
 
       <div className="ext-view-sub">

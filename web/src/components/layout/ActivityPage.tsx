@@ -8,7 +8,7 @@ import { pathForChat } from '../../util/route.js';
 import { lastActive } from '../../util/relTime.js';
 import { useFadingScrollbar } from '../common/useFadingScrollbar.js';
 import { MenuIcon, WarningIcon } from '../common/icons.js';
-import { WidthToggleButton, WindowMaximizeButton } from '../controls/AppearanceControls.js';
+import { WidthToggleButton } from '../controls/AppearanceControls.js';
 
 interface Props {
   sessions: ChatSummary[];
@@ -248,7 +248,6 @@ export function ActivityPage({ sessions, navOpen, onToggleNav }: Props) {
             </button>
             <h1 className="chats-heading">Activity</h1>
             <WidthToggleButton />
-            <WindowMaximizeButton />
           </div>
         </header>
 

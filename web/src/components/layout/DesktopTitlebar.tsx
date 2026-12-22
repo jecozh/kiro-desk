@@ -96,7 +96,9 @@ export function DesktopTitlebar({ navOpen, onToggleNav, onSearch }: Props) {
           );
         }
       })
-      .catch(() => {});
+      .catch((error) => {
+        console.warn('Failed to toggle window maximize', error);
+      });
   }, []);
 
   if (!desktop) return null;

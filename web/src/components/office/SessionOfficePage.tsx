@@ -7,7 +7,7 @@ import { pathForChat } from '../../util/route.js';
 import { ConnDot } from '../common/ConnBanner.js';
 import { ArrowLeftIcon, MenuIcon } from '../common/icons.js';
 import { useFadingScrollbar } from '../common/useFadingScrollbar.js';
-import { WidthToggleButton, WindowMaximizeButton } from '../controls/AppearanceControls.js';
+import { WidthToggleButton } from '../controls/AppearanceControls.js';
 import { OfficeAgentList } from './OfficeAgentList.js';
 import { OfficeCanvas } from './OfficeCanvas.js';
 
@@ -90,7 +90,6 @@ export function SessionOfficePage({ chatId, navOpen, onToggleNav }: Props) {
             <span className={`activity-pill ${pill.tone}`}>{pill.label}</span>
             <ConnDot status={connStatus} />
             <WidthToggleButton />
-            <WindowMaximizeButton />
           </div>
         </header>
 

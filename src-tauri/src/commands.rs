@@ -489,11 +489,14 @@ pub async fn toggle_maximize(
 }
 
 #[tauri::command]
-pub async fn is_maximized(app: AppHandle) -> Result<bool, String> {
+pub async fn is_maximized(
+    app: AppHandle,
+    runtime: State<'_, Arc<DesktopRuntime>>,
+) -> Result<bool, String> {
     let win = app
         .get_webview_window("main")
         .ok_or_else(|| "Main window is unavailable".to_string())?;
-    Ok(crate::is_window_maximized(&win))
+    Ok(runtime.is_window_maximized(&win))
 }
 
 #[cfg(test)]

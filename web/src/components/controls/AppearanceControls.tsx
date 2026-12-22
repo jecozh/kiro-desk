@@ -51,7 +51,7 @@ export function WidthToggleButton() {
   );
 }
 
-/** Desktop header button: toggles native window maximize/restore. Hidden in web browsers. */
+/** Desktop titlebar button: toggles native window maximize/restore. Hidden in web browsers. */
 export function WindowMaximizeButton() {
   const desktop = isDesktop();
   const [maximized, setMaximized] = useState(false);
@@ -99,8 +99,9 @@ export function WindowMaximizeButton() {
     try {
       const next = await toggleMaximize();
       if (typeof next === 'boolean') setMaximized(next);
-    } catch {
+    } catch (error) {
       // Ignore transient IPC errors; the next resize or click resyncs.
+      console.warn('Failed to toggle window maximize', error);
     }
   };
 
