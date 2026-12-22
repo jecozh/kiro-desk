@@ -8,6 +8,17 @@ export const OFFICE_WIDTH_KEY = 'kiro-desk.officeWidth';
 export const DEFAULT_SIDEBAR_WIDTH = 260;
 export const MIN_SIDEBAR_WIDTH = 200;
 export const MAX_SIDEBAR_WIDTH = 420;
+/** Width the desktop sidebar keeps as an icon rail while collapsed. */
+export const SIDEBAR_RAIL_WIDTH = 48;
+/** At or below this viewport the sidebar is an overlay drawer and takes no layout width. */
+export const MOBILE_MAX_WIDTH = 768;
+
+/** Width a collapsed sidebar still takes from the layout: the rail on desktop, nothing in the mobile drawer. */
+export function collapsedSidebarWidth(viewportWidth: number): number {
+  return Number.isFinite(viewportWidth) && viewportWidth > MOBILE_MAX_WIDTH
+    ? SIDEBAR_RAIL_WIDTH
+    : 0;
+}
 
 export const DEFAULT_WORKSPACE_WIDTH = 300;
 export const MIN_WORKSPACE_WIDTH = 240;

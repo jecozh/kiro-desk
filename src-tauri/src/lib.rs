@@ -102,6 +102,7 @@ pub struct DesktopRuntime {
     bounds_transitioning: AtomicBool,
     confirm_on_quit: AtomicBool,
     close_to_tray: AtomicBool,
+    notifications_enabled: AtomicBool,
     quitting: AtomicBool,
     quit_in_progress: AtomicBool,
 }
@@ -115,6 +116,7 @@ impl DesktopRuntime {
     ) -> Self {
         let confirm_on_quit = settings.confirm_on_quit;
         let close_to_tray = settings.close_to_tray;
+        let notifications_enabled = settings.notifications;
         Self {
             paths,
             shell_env,
@@ -136,6 +138,7 @@ impl DesktopRuntime {
             bounds_transitioning: AtomicBool::new(false),
             confirm_on_quit: AtomicBool::new(confirm_on_quit),
             close_to_tray: AtomicBool::new(close_to_tray),
+            notifications_enabled: AtomicBool::new(notifications_enabled),
             quitting: AtomicBool::new(false),
             quit_in_progress: AtomicBool::new(false),
         }
@@ -151,6 +154,10 @@ impl DesktopRuntime {
 
     pub fn confirm_on_quit(&self) -> bool {
         self.confirm_on_quit.load(Ordering::SeqCst)
+    }
+
+    pub fn notifications_enabled(&self) -> bool {
+        self.notifications_enabled.load(Ordering::SeqCst)
     }
 
     pub fn path_env(&self) -> Option<OsString> {
@@ -296,6 +303,7 @@ impl DesktopRuntime {
             app_version: app_version.to_string(),
             confirm_on_quit: inner.settings.confirm_on_quit,
             close_to_tray: inner.settings.close_to_tray,
+            notifications: inner.settings.notifications,
         }
     }
 
@@ -337,6 +345,15 @@ impl DesktopRuntime {
     pub async fn base_url(&self) -> Option<String> {
         let guard = self.inner.lock().await;
         guard.server.as_ref().map(|s| s.base_url.clone())
+    }
+
+    /// A one-time bootstrap URL that authenticates a child window and redirects to `next_path`.
+    pub async fn preview_window_url(&self, next_path: &str) -> Result<String, String> {
+        let guard = self.inner.lock().await;
+        let Some(srv) = guard.server.as_ref() else {
+            return Err("Embedded server is not running".to_string());
+        };
+        Ok(issue_bootstrap_url(srv, Some(next_path)))
     }
 
     pub async fn settings_snapshot(&self) -> DesktopSettingsSnapshot {
@@ -388,6 +405,14 @@ impl DesktopRuntime {
             .store(guard.settings.confirm_on_quit, Ordering::SeqCst);
         self.close_to_tray
             .store(guard.settings.close_to_tray, Ordering::SeqCst);
+        Self::snapshot_from(&guard, &self.app_version)
+    }
+
+    pub async fn update_notifications_enabled(&self, enabled: bool) -> DesktopSettingsSnapshot {
+        let mut guard = self.inner.lock().await;
+        guard.settings.notifications = enabled;
+        let _ = save_desktop_settings(&self.paths.desktop_settings_path, &guard.settings);
+        self.notifications_enabled.store(enabled, Ordering::SeqCst);
         Self::snapshot_from(&guard, &self.app_version)
     }
 
@@ -660,6 +685,10 @@ pub fn build_initialization_script() -> String {
           closeToTray: Boolean(closeToTray),
         }});
       }},
+      getNotificationStatus: function () {{ return invoke('get_notification_status'); }},
+      setNotificationsEnabled: function (enabled) {{ return invoke('set_notifications_enabled', {{ enabled: Boolean(enabled) }}); }},
+      requestNotificationPermission: function () {{ return invoke('request_notification_permission'); }},
+      sendTestNotification: function () {{ return invoke('send_test_notification'); }},
       copyLanToken: function () {{ return invoke('copy_lan_token'); }},
       checkForUpdate: function (opts) {{
         return invoke('check_for_update', {{ silent: Boolean(opts && opts.silent) }});
@@ -669,6 +698,14 @@ pub fn build_initialization_script() -> String {
       openInEditor: function (targetPath, editorId) {{
         return invoke('open_in_editor', {{ targetPath: String(targetPath), editorId: String(editorId) }});
       }},
+      openPreviewWindow: function (chatId, path, line) {{
+        return invoke('open_preview_window', {{
+          chatId: String(chatId),
+          path: String(path),
+          line: line == null ? null : Number(line),
+        }});
+      }},
+      closeWindow: function () {{ return invoke('close_window'); }},
       startDragging: function () {{ return invoke('plugin:window|start_dragging'); }},
       toggleMaximize: function () {{
         return invoke('toggle_maximize').then(function (max) {{
@@ -1373,6 +1410,10 @@ pub fn run() {
             commands::set_open_at_login,
             commands::set_lan_access,
             commands::set_quit_preferences,
+            commands::get_notification_status,
+            commands::set_notifications_enabled,
+            commands::request_notification_permission,
+            commands::send_test_notification,
             commands::copy_lan_token,
             commands::check_for_update,
             commands::install_update,
@@ -1380,6 +1421,8 @@ pub fn run() {
             commands::open_in_editor,
             commands::toggle_maximize,
             commands::is_maximized,
+            commands::open_preview_window,
+            commands::close_window,
         ])
         .setup(move |app| {
             let handle = app.handle();
@@ -1503,6 +1546,10 @@ mod tests {
             "set_open_at_login",
             "set_lan_access",
             "set_quit_preferences",
+            "get_notification_status",
+            "set_notifications_enabled",
+            "request_notification_permission",
+            "send_test_notification",
             "copy_lan_token",
             "check_for_update",
             "install_update",
@@ -1511,6 +1558,8 @@ mod tests {
             "toggle_maximize",
             "is_maximized",
             "start_dragging",
+            "open_preview_window",
+            "close_window",
         ] {
             assert!(
                 script.contains(cmd),
@@ -1518,8 +1567,14 @@ mod tests {
             );
         }
         assert!(script.contains("setQuitPreferences"));
+        assert!(script.contains("getNotificationStatus"));
+        assert!(script.contains("setNotificationsEnabled"));
+        assert!(script.contains("requestNotificationPermission"));
+        assert!(script.contains("sendTestNotification"));
         assert!(script.contains("detectEditors"));
         assert!(script.contains("openInEditor"));
+        assert!(script.contains("openPreviewWindow"));
+        assert!(script.contains("closeWindow"));
         assert!(script.contains("toggleMaximize"));
         assert!(script.contains("isMaximized"));
         assert!(script.contains("mouseup"));
@@ -1531,6 +1586,166 @@ mod tests {
         assert!(script.contains(".wsp-tabs"));
         // Never embeds any server token in the injected script.
         assert!(!script.contains("KIRO_DESK_TOKEN"));
+    }
+
+    const APP_COMMANDS: &[&str] = &[
+        "pick_directory",
+        "open_external",
+        "get_server_info",
+        "get_desktop_settings",
+        "set_open_at_login",
+        "set_lan_access",
+        "set_quit_preferences",
+        "get_notification_status",
+        "set_notifications_enabled",
+        "request_notification_permission",
+        "send_test_notification",
+        "copy_lan_token",
+        "check_for_update",
+        "install_update",
+        "detect_editors",
+        "open_in_editor",
+        "toggle_maximize",
+        "is_maximized",
+        "open_preview_window",
+        "close_window",
+    ];
+
+    fn kebab(command: &str) -> String {
+        command.replace('_', "-")
+    }
+
+    #[test]
+    fn app_commands_have_manifest_and_capability_grants() {
+        let mut expected: Vec<&str> = APP_COMMANDS.to_vec();
+        expected.sort_unstable();
+
+        // generate_handler! must match the manifest command list.
+        let source = include_str!("lib.rs");
+        let start = source
+            .find(".invoke_handler(tauri::generate_handler![")
+            .expect("generate_handler! block missing");
+        let end = source[start..]
+            .find("])")
+            .map(|i| start + i)
+            .expect("generate_handler! block unterminated");
+        let mut handler: Vec<&str> = source[start..end]
+            .match_indices("commands::")
+            .map(|(i, marker)| {
+                source[start + i + marker.len()..end]
+                    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .next()
+                    .unwrap_or_default()
+            })
+            .collect();
+        handler.sort_unstable();
+        assert_eq!(handler, expected, "generate_handler! drift");
+
+        // The init script bridge must invoke exactly the same app commands.
+        let script = build_initialization_script();
+        let mut bridge: Vec<String> = Vec::new();
+        let mut rest = script.as_str();
+        while let Some(pos) = rest.find("invoke('") {
+            let after = &rest[pos + "invoke('".len()..];
+            let end = after.find('\'').expect("unterminated invoke name");
+            let cmd = &after[..end];
+            if !cmd.starts_with("plugin:") && !bridge.iter().any(|c| c == cmd) {
+                bridge.push(cmd.to_string());
+            }
+            rest = &after[end..];
+        }
+        bridge.sort_unstable();
+        assert_eq!(
+            bridge,
+            expected.iter().map(|c| c.to_string()).collect::<Vec<_>>(),
+            "init script bridge drift"
+        );
+
+        // build.rs must register every command in the app manifest.
+        let build_rs = include_str!("../build.rs");
+        for cmd in APP_COMMANDS {
+            assert!(
+                build_rs.contains(&format!("\"{cmd}\"")),
+                "build.rs app manifest missing command {cmd}"
+            );
+        }
+
+        // The capability must grant every generated allow-* permission.
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json"))
+                .expect("capability JSON must parse");
+        let permissions: Vec<&str> = capability["permissions"]
+            .as_array()
+            .expect("permissions array missing")
+            .iter()
+            .map(|v| v.as_str().expect("permission must be a string"))
+            .collect();
+        for cmd in APP_COMMANDS {
+            let allow = format!("allow-{}", kebab(cmd));
+            assert!(
+                permissions.contains(&allow.as_str()),
+                "capability missing app permission {allow}"
+            );
+
+            let toml = std::fs::read_to_string(format!(
+                "{}/permissions/autogenerated/{cmd}.toml",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap_or_else(|e| panic!("missing generated permission for {cmd}: {e}"));
+            assert!(
+                toml.contains(&format!("identifier = \"{allow}\"")),
+                "generated permission for {cmd} missing {allow}"
+            );
+        }
+    }
+
+    #[test]
+    fn notifications_setting_updates_atomic_and_persists() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DesktopPaths {
+            home: dir.path().to_path_buf(),
+            data_dir: dir.path().to_path_buf(),
+            config_file: dir.path().join("config.json"),
+            desktop_settings_path: dir.path().join("desktop-settings.json"),
+            window_state_path: dir.path().join("window-state.json"),
+            web_dist: dir.path().join("web"),
+        };
+        let runtime = DesktopRuntime::new(
+            paths,
+            HashMap::new(),
+            DesktopSettings::default(),
+            "1.0.0".to_string(),
+        );
+        assert!(runtime.notifications_enabled());
+
+        let snapshot = tauri::async_runtime::block_on(runtime.update_notifications_enabled(false));
+        assert!(!snapshot.notifications);
+        assert!(!runtime.notifications_enabled());
+        assert!(
+            !load_desktop_settings(&runtime.paths.desktop_settings_path).notifications,
+            "saved settings should persist notifications = false"
+        );
+
+        let snapshot = tauri::async_runtime::block_on(runtime.update_notifications_enabled(true));
+        assert!(snapshot.notifications);
+        assert!(runtime.notifications_enabled());
+    }
+
+    #[test]
+    fn settings_snapshot_includes_notifications() {
+        let inner = RuntimeInner {
+            settings: DesktopSettings {
+                notifications: false,
+                ..DesktopSettings::default()
+            },
+            server: None,
+            running_count: 0,
+            waiting_count: 0,
+            lan_change_in_flight: false,
+            last_notification_route: None,
+        };
+        let snapshot = DesktopRuntime::snapshot_from(&inner, "1.0.0");
+        assert!(!snapshot.notifications);
     }
 
     #[test]

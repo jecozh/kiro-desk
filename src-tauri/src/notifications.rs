@@ -6,7 +6,7 @@ use std::sync::Arc;
 use kiro_desk_server::AppState;
 use kiro_desk_server::session::ManagerNotification;
 use tauri::{AppHandle, Manager};
-use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_notification::{NotificationExt, PermissionState};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::DesktopRuntime;
@@ -83,13 +83,29 @@ pub fn notification_payload_for(notif: &ManagerNotification) -> Option<DesktopNo
     }
 }
 
-fn should_notify(app: &AppHandle) -> bool {
+fn should_notify_window(visible: bool, focused: bool) -> bool {
+    !visible || !focused
+}
+
+fn should_notify(app: &AppHandle, runtime: &DesktopRuntime) -> bool {
+    if !runtime.notifications_enabled() {
+        return false;
+    }
+    let allowed = app
+        .notification()
+        .permission_state()
+        .map(|state| state == PermissionState::Granted)
+        .unwrap_or(true);
+    if !allowed {
+        return false;
+    }
     let Some(win) = app.get_webview_window("main") else {
         return true;
     };
-    let visible = win.is_visible().unwrap_or(false);
-    let focused = win.is_focused().unwrap_or(false);
-    !visible || !focused
+    should_notify_window(
+        win.is_visible().unwrap_or(false),
+        win.is_focused().unwrap_or(false),
+    )
 }
 
 async fn sync_counts(app: &AppHandle, runtime: &DesktopRuntime, state: &AppState) {
@@ -116,7 +132,7 @@ pub fn spawn_notification_listener(
                 Ok(notif) => {
                     sync_counts(&app, &runtime, &state).await;
                     if let Some(payload) = notification_payload_for(&notif)
-                        && should_notify(&app)
+                        && should_notify(&app, &runtime)
                     {
                         runtime
                             .set_last_notification_route(payload.route.clone())
@@ -142,6 +158,14 @@ pub fn spawn_notification_listener(
 mod tests {
     use super::*;
     use kiro_desk_server::protocol::PendingPermission;
+
+    #[test]
+    fn only_notifies_when_the_main_window_is_hidden_or_unfocused() {
+        assert!(should_notify_window(false, false));
+        assert!(should_notify_window(false, true));
+        assert!(should_notify_window(true, false));
+        assert!(!should_notify_window(true, true));
+    }
 
     #[test]
     fn maps_permission_choice_completed_failed_and_skips_state_changed() {

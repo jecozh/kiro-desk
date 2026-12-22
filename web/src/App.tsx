@@ -26,10 +26,12 @@ import { ShortcutsModal } from './components/common/ShortcutsModal.js';
 import { ResizeHandle } from './components/common/ResizeHandle.js';
 import {
   clampSidebarWidth,
+  collapsedSidebarWidth,
   DEFAULT_SIDEBAR_WIDTH,
   loadSidebarWidth,
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
+  MOBILE_MAX_WIDTH,
   saveSidebarWidth,
 } from './state/panelSizes.js';
 import { isSplitAvailable, pickSplitChat } from './state/splitView.js';
@@ -51,8 +53,6 @@ import {
 } from './util/route.js';
 
 type AuthState = 'checking' | 'gate' | 'ready';
-
-const MOBILE_MAX = 768;
 
 function isEditableTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -207,7 +207,7 @@ export function Shell({ onLock }: { onLock: () => void }) {
     sessionController.lock();
   }, []);
 
-  const [navOpen, setNavOpen] = useState(() => window.innerWidth > MOBILE_MAX);
+  const [navOpen, setNavOpen] = useState(() => window.innerWidth > MOBILE_MAX_WIDTH);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => loadSidebarWidth());
   const [searchOpen, setSearchOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -229,7 +229,7 @@ export function Shell({ onLock }: { onLock: () => void }) {
   }, []);
 
   useEffect(() => {
-    const mq = window.matchMedia(`(max-width: ${MOBILE_MAX}px)`);
+    const mq = window.matchMedia(`(max-width: ${MOBILE_MAX_WIDTH}px)`);
     const onChange = (e: MediaQueryListEvent) => setNavOpen(!e.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
@@ -305,7 +305,7 @@ export function Shell({ onLock }: { onLock: () => void }) {
   }, []);
 
   const closeNavOnMobile = useCallback(() => {
-    if (window.innerWidth <= MOBILE_MAX) setNavOpen(false);
+    if (window.innerWidth <= MOBILE_MAX_WIDTH) setNavOpen(false);
   }, []);
 
   const layout = (
@@ -419,7 +419,7 @@ export function Shell({ onLock }: { onLock: () => void }) {
           navOpen={navOpen}
           onToggleNav={() => setNavOpen((o) => !o)}
           isDraft={isDraft}
-          sidebarWidth={navOpen ? sidebarWidth : 0}
+          sidebarWidth={navOpen ? sidebarWidth : collapsedSidebarWidth(window.innerWidth)}
           supported={splitSupported}
         />
       )}

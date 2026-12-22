@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { usePreferences, type ThemePref, type WidthPref } from '../../state/preferences.js';
+import { usePreferences, type FontPref, type ThemePref, type WidthPref } from '../../state/preferences.js';
 import { isDesktop, isMaximized, toggleMaximize } from '../../util/desktop.js';
 import { FilterCard, Highlight } from '../sessions/settingsSearch.js';
 import {
@@ -218,6 +218,13 @@ const WIDTH_OPTIONS: SegmentOption<WidthPref>[] = [
   { value: 'wide', label: 'Wide' },
 ];
 
+const FONT_OPTIONS: SegmentOption<FontPref>[] = [
+  { value: 'system', label: 'System' },
+  { value: 'rounded', label: 'Rounded' },
+  { value: 'serif', label: 'Serif' },
+  { value: 'mono', label: 'Mono' },
+];
+
 function Row({ label, hint, children }: { label: string; hint: string; children: React.ReactNode }) {
   return (
     <div className="settings-item">
@@ -234,15 +241,17 @@ function Row({ label, hint, children }: { label: string; hint: string; children:
   );
 }
 
-/** Settings card for theme and chat width. Saved in this browser, so it needs no server call. */
+/** Settings card for theme, chat width and font. Saved in this browser, so it needs no server call. */
 export function AppearanceCard() {
   const theme = usePreferences((s) => s.theme);
   const width = usePreferences((s) => s.width);
+  const font = usePreferences((s) => s.font);
   const setTheme = usePreferences((s) => s.setTheme);
   const setWidth = usePreferences((s) => s.setWidth);
+  const setFont = usePreferences((s) => s.setFont);
   return (
     <FilterCard
-      text="Appearance this browser Theme System follows your device. Light Dark System Chat width Wide gives code, tables and diffs more room. Standard Wide"
+      text="Appearance this browser Theme System follows your device. Light Dark System Chat width Wide gives code, tables and diffs more room. Standard Wide Font System Rounded Serif Mono macOS System uses the macOS system font (San Francisco). No fonts are downloaded."
     >
       <section className="settings-card settings-card-menus" aria-label="Appearance">
         <header className="settings-card-head">
@@ -260,6 +269,9 @@ export function AppearanceCard() {
         </Row>
         <Row label="Chat width" hint="Wide gives code, tables and diffs more room.">
           <Segmented label="Chat width" value={width} options={WIDTH_OPTIONS} onChange={setWidth} />
+        </Row>
+        <Row label="Font" hint="System uses the macOS system font (San Francisco). No fonts are downloaded.">
+          <Segmented label="Font" value={font} options={FONT_OPTIONS} onChange={setFont} />
         </Row>
       </section>
     </FilterCard>

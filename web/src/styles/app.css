@@ -149,8 +149,7 @@ html[data-desktop='mac'] .desktop-titlebar {
   flex-direction: row;
   background: var(--n0);
   overflow: hidden;
-  /* visibility must stay last: a step function, it must flip only at the end of close. */
-  transition: width 0.15s ease, opacity 0.15s ease, visibility 0.15s;
+  transition: width 0.15s ease;
 }
 .sidebar-rail {
   display: flex;
@@ -176,10 +175,12 @@ html[data-desktop='mac'] .desktop-titlebar {
   background: var(--n-abyss);
 }
 
+/* Collapsed on desktop: the 48px icon rail stays as a margin, only the list column goes. */
 .layout:not(.nav-open) .sidebar {
-  width: 0;
-  opacity: 0;
-  visibility: hidden;
+  width: 48px;
+}
+.layout:not(.nav-open) .sidebar-col {
+  display: none;
 }
 
 .nav-scrim {
@@ -262,6 +263,7 @@ html.is-resizing .pane-resizer:hover::after {
   .layout:not(.nav-open) .sidebar {
     width: min(86vw, 320px);
     opacity: 1;
+    visibility: hidden;
     transform: translateX(-100%);
   }
   .layout.nav-open .sidebar {
@@ -1754,12 +1756,12 @@ html.is-resizing .pane-resizer:hover::after {
   line-height: 1.65;
 }
 .msg-user {
-  align-self: flex-start;
+  align-self: flex-end;
   max-width: 80%;
   background: var(--n1);
-  border: 1px solid var(--n2);
-  border-radius: var(--r-sm);
-  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--r-bubble);
+  padding: 10px 16px;
   color: var(--n5);
 }
 .msg-user-text {
@@ -1771,11 +1773,11 @@ html.is-resizing .pane-resizer:hover::after {
    it (see the hover: none block). */
 .msg-user-wrap {
   position: relative;
-  align-self: flex-start;
+  align-self: flex-end;
   max-width: 80%;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: flex-end;
   gap: 2px;
 }
 .msg-user-wrap > .msg {
@@ -1790,13 +1792,13 @@ html.is-resizing .pane-resizer:hover::after {
 }
 .msg-user-actions {
   position: absolute;
-  left: 100%;
+  right: 100%;
   bottom: 4px;
   display: flex;
   gap: 2px;
   height: 24px;
   /* The padding keeps the pointer inside the wrap while it crosses to the buttons. */
-  padding-left: 6px;
+  padding-right: 6px;
   opacity: 0;
   transition: opacity 0.12s;
 }
@@ -1810,7 +1812,7 @@ html.is-resizing .pane-resizer:hover::after {
   }
   .msg-user-actions {
     position: static;
-    padding-left: 0;
+    padding-right: 0;
     opacity: 1;
   }
 }

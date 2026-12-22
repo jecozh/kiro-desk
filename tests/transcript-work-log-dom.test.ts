@@ -210,15 +210,17 @@ describe('work log CSS contract', () => {
     assert.equal(decl('.turn-header-label', 'text-overflow'), 'ellipsis');
   });
 
-  it('makes the user entry a left-aligned log entry with opacity-revealed actions', () => {
-    assert.equal(decl('.msg-user', 'align-self'), 'flex-start');
+  it('makes the user entry a right-aligned bubble with opacity-revealed actions', () => {
+    assert.equal(decl('.msg-user', 'align-self'), 'flex-end');
     assert.equal(decl('.msg-user', 'max-width'), '80%');
     assert.equal(decl('.msg-user', 'background'), 'var(--n1)');
-    assert.equal(decl('.msg-user', 'border-radius'), 'var(--r-sm)');
-    assert.equal(decl('.msg-user-wrap', 'align-self'), 'flex-start');
+    assert.equal(decl('.msg-user', 'border-radius'), 'var(--r-bubble)');
+    assert.equal(decl('.msg-user', 'padding'), '10px 16px');
+    assert.equal(decl('.msg-user-wrap', 'align-self'), 'flex-end');
     assert.equal(decl('.msg-user-actions', 'position'), 'absolute');
-    assert.equal(decl('.msg-user-actions', 'left'), '100%');
-    assert.equal(decl('.msg-user-actions', 'right'), undefined);
+    assert.equal(decl('.msg-user-actions', 'right'), '100%');
+    assert.equal(decl('.msg-user-actions', 'left'), undefined);
+    assert.equal(decl('.msg-user-actions', 'padding-right'), '6px');
     assert.equal(decl('.msg-user-actions', 'opacity'), '0');
     assert.doesNotMatch(css('.msg-user'), /border-(left|right)(-width|-color|-style)?\s*:/);
   });

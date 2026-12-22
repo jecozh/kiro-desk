@@ -130,6 +130,10 @@ describe('web/src/util/desktop bridge helpers', () => {
     assert.equal(await desktop.setOpenAtLogin(true), null);
     assert.equal(await desktop.setLanAccess(true), null);
     assert.deepEqual(await desktop.copyLanToken(), { ok: false });
+    assert.equal(await desktop.getNotificationStatus(), null);
+    assert.equal(await desktop.setNotificationsEnabled(true), null);
+    assert.equal(await desktop.requestNotificationPermission(), null);
+    assert.deepEqual(await desktop.sendTestNotification(), { ok: false });
 
     await desktop.openExternal('https://example.com');
     assert.deepEqual(opened, [['https://example.com', '_blank', 'noopener,noreferrer']]);
@@ -148,6 +152,10 @@ describe('web/src/util/desktop bridge helpers', () => {
     assert.equal(await desktop.setOpenAtLogin(true), null);
     assert.equal(await desktop.setLanAccess(true), null);
     assert.deepEqual(await desktop.copyLanToken(), { ok: false });
+    assert.equal(await desktop.getNotificationStatus(), null);
+    assert.equal(await desktop.setNotificationsEnabled(true), null);
+    assert.equal(await desktop.requestNotificationPermission(), null);
+    assert.deepEqual(await desktop.sendTestNotification(), { ok: false });
   });
 
   it('delegates to window.kiroDesktop on macOS and non-macOS platforms', async () => {
@@ -236,6 +244,22 @@ describe('web/src/util/desktop bridge helpers', () => {
               };
             case 'copy_lan_token':
               return { ok: true };
+            case 'get_notification_status':
+              return { enabled: true, permission: 'granted' };
+            case 'set_notifications_enabled':
+              return {
+                lanAccess: false,
+                lanPort: 4319,
+                lanUrls: [],
+                openAtLogin: false,
+                canSetOpenAtLogin: true,
+                appVersion: '1.1.0',
+                notifications: Boolean(args?.enabled),
+              };
+            case 'request_notification_permission':
+              return 'granted';
+            case 'send_test_notification':
+              return { ok: true };
             default:
               throw new Error(`unexpected command: ${cmd}`);
           }
@@ -251,6 +275,10 @@ describe('web/src/util/desktop bridge helpers', () => {
       assert.equal((await desktop.setOpenAtLogin(true))?.openAtLogin, true);
       assert.equal((await desktop.setLanAccess(true))?.ok, true);
       assert.deepEqual(await desktop.copyLanToken(), { ok: true });
+      assert.deepEqual(await desktop.getNotificationStatus(), { enabled: true, permission: 'granted' });
+      assert.equal((await desktop.setNotificationsEnabled(false))?.notifications, false);
+      assert.equal(await desktop.requestNotificationPermission(), 'granted');
+      assert.deepEqual(await desktop.sendTestNotification(), { ok: true });
 
       assert.deepEqual(calls, [
         { cmd: 'pick_directory', args: undefined },
@@ -260,6 +288,10 @@ describe('web/src/util/desktop bridge helpers', () => {
         { cmd: 'set_open_at_login', args: { enabled: true } },
         { cmd: 'set_lan_access', args: { enabled: true } },
         { cmd: 'copy_lan_token', args: undefined },
+        { cmd: 'get_notification_status', args: undefined },
+        { cmd: 'set_notifications_enabled', args: { enabled: false } },
+        { cmd: 'request_notification_permission', args: undefined },
+        { cmd: 'send_test_notification', args: undefined },
       ]);
     } finally {
       if (origPlatform) {
@@ -565,7 +597,6 @@ describe('SettingsModal DesktopCard integration', () => {
       'Appearance',
       'Agent office',
       'Defaults for new chats',
-      'Notifications',
       'Desktop',
     ]);
     const loginSwitch = switchByLabel('Launch at login')!;
@@ -715,5 +746,81 @@ describe('SettingsModal DesktopCard integration', () => {
     await clickAsync(buttonByText('Install & restart')!);
     await waitFor('installUpdate call', () => installCalls === 1);
     assert.equal(installCalls, 1);
+  });
+
+  it('renders native notification controls on desktop and hides the browser Push card', async () => {
+    let state = {
+      lanAccess: false,
+      lanPort: 4319,
+      lanUrls: [] as string[],
+      openAtLogin: false,
+      canSetOpenAtLogin: true,
+      appVersion: '1.2.3',
+      confirmOnQuit: false,
+      closeToTray: true,
+      notifications: true,
+    };
+    let permission = 'prompt';
+    const enabledCalls: boolean[] = [];
+    let permissionCalls = 0;
+    let testCalls = 0;
+
+    w.kiroDesktop = {
+      isDesktop: true,
+      platform: 'darwin',
+      pickDirectory: async () => null,
+      openExternal: async () => true,
+      getServerInfo: async () => ({ url: 'http://127.0.0.1:4319' }),
+      getDesktopSettings: async () => ({ ...state, lanUrls: [...state.lanUrls] }),
+      setNotificationsEnabled: async (enabled: boolean) => {
+        enabledCalls.push(enabled);
+        state = { ...state, notifications: enabled };
+        return { ...state, lanUrls: [...state.lanUrls] };
+      },
+      getNotificationStatus: async () => ({ enabled: state.notifications, permission }),
+      requestNotificationPermission: async () => {
+        permissionCalls++;
+        permission = 'granted';
+        return permission;
+      },
+      sendTestNotification: async () => {
+        testCalls++;
+        return { ok: true };
+      },
+    };
+
+    await openSettings();
+    await waitFor('notification switch', () => switchByLabel('Notifications') !== null);
+
+    assert.equal(modal().querySelector('section.settings-card[aria-label="Notifications"]'), null);
+    assert.ok(!modal().textContent?.includes('Not supported in this browser.'));
+
+    const notifSwitch = switchByLabel('Notifications')!;
+    assert.equal(notifSwitch.getAttribute('aria-checked'), 'true');
+
+    await clickAsync(notifSwitch);
+    await waitFor(
+      'notifications disabled',
+      () => switchByLabel('Notifications')?.getAttribute('aria-checked') === 'false',
+    );
+    assert.deepEqual(enabledCalls, [false]);
+
+    const buttonByText = (text: string) =>
+      Array.from(desktopCard()?.querySelectorAll('button') ?? []).find(
+        (b) => b.textContent?.trim() === text,
+      ) as HTMLButtonElement | undefined;
+
+    await waitFor('Enable notifications button', () => buttonByText('Enable notifications') !== undefined);
+    await clickAsync(buttonByText('Enable notifications')!);
+    await waitFor('permission granted', () => buttonByText('Enable notifications') === undefined);
+    assert.equal(permissionCalls, 1);
+    assert.equal(desktopCard()!.querySelector('.push-status')?.textContent, 'Notifications allowed.');
+
+    await clickAsync(buttonByText('Send test')!);
+    await waitFor(
+      'test notification sent',
+      () => desktopCard()!.querySelector('.push-status')?.textContent === 'Test notification sent.',
+    );
+    assert.equal(testCalls, 1);
   });
 });

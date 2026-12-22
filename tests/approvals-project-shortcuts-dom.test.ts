@@ -540,11 +540,15 @@ describe('Global keyboard shortcuts and ShortcutsModal', () => {
       assert.equal(w.document.body.querySelector('.shortcuts-modal'), null, '? ignored inside input');
       input.remove();
 
-      // Cmd/Ctrl+B toggles sidebar nav-open
+      // Cmd/Ctrl+B toggles sidebar nav-open, keeping the rail in the DOM as a margin
       const layout = host.querySelector('.layout')!;
       const wasOpen = layout.classList.contains('nav-open');
       keyDown(w, 'b', { ctrlKey: true });
       assert.equal(layout.classList.contains('nav-open'), !wasOpen);
+      assert.ok(host.querySelector('aside.sidebar'), 'the sidebar stays mounted when collapsed');
+      assert.ok(host.querySelector('.sidebar-rail'), 'the rail stays in the DOM when collapsed');
+      assert.ok(host.querySelector('.sidebar-col'), 'only CSS hides the list column');
+      assert.equal(host.querySelector('.nav-scrim') !== null, !wasOpen, 'the scrim shows only while open');
       keyDown(w, 'b', { metaKey: true });
       assert.equal(layout.classList.contains('nav-open'), wasOpen);
 

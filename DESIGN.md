@@ -282,6 +282,8 @@ A grey scale of eight steps per theme, one blue, and four status hues that are r
 
 **Font:** the system UI stack (`-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif`) for prose and controls, and `ui-monospace, 'SF Mono', Menlo, Consolas, monospace` for code and machine metadata. Nothing is downloaded.
 
+**Font preference:** the UI font family is user-configurable in **Settings → Appearance** (saved in the browser). **System** is the default macOS San Francisco stack above; **Rounded**, **Serif**, and **Mono** are local stacks too, with no web fonts. `data-font` on `<html>` selects `--font-display` and `--font-body`; `--font-mono` stays the mono contract for machine metadata.
+
 ### Hierarchy
 - **Display** (600, 28px, -0.01em): the token gate title, the draft heading.
 - **Headline** (600, 22px / 19px / 17px): Markdown h1 to h3 in a reply, and the Chats page title. Line height 1.3.
@@ -317,7 +319,7 @@ The meta step is 12px, line-height 1.4, weight 500 for turn headers and status w
 
 One column of readable width inside a flexible pane: `--chat-max` is 768px (Standard) or 1120px (Wide), chosen in the header or in Settings, stored in the browser. The transcript, notice banner, composer, draft screen and Chats page all use it plus a 12px gutter on each side, so they line up at both settings. Below about 800px the setting does nothing and its toggle is hidden.
 
-The spacing rhythm is a 4px grid: 4, 8, 12, 16, 24. The header is 52px, the sidebar 260px (a drawer of up to 320px on a phone), the file tree 300px. Rows are 36px (menus, sidebar, settings tabs), 30px (file tree), 40px (search results), 56px (chats list). Dialogs have a fixed width and, where their content varies, a fixed height with scrolling inside.
+The spacing rhythm is a 4px grid: 4, 8, 12, 16, 24. The header is 52px, the sidebar 260px (a drawer of up to 320px on a phone; collapsed on desktop it keeps a 48px icon rail), the file tree 300px. Rows are 36px (menus, sidebar, settings tabs), 30px (file tree), 40px (search results), 56px (chats list). Dialogs have a fixed width and, where their content varies, a fixed height with scrolling inside.
 
 Breakpoints are 560px (sheets and the Chats header collapse), 768px (the sidebar becomes a drawer) and 800px (width toggle hides). A pointer that is `coarse` raises controls and rows to a 44px hit area through one static media query.
 

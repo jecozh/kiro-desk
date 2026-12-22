@@ -16,6 +16,16 @@ export interface DesktopSettingsSnapshot {
   appVersion: string;
   confirmOnQuit?: boolean;
   closeToTray?: boolean;
+  notifications?: boolean;
+}
+
+export interface NotificationStatus {
+  enabled: boolean;
+  permission: string;
+}
+
+export interface TestNotificationResult {
+  ok: boolean;
 }
 
 export const DESKTOP_FILES_DROPPED_EVENT = 'kiro-desktop:files-dropped';
@@ -55,11 +65,17 @@ export interface KiroDesktopBridge {
     confirmOnQuit: boolean,
     closeToTray: boolean,
   ): Promise<DesktopSettingsSnapshot>;
+  getNotificationStatus?(): Promise<NotificationStatus>;
+  setNotificationsEnabled?(enabled: boolean): Promise<DesktopSettingsSnapshot>;
+  requestNotificationPermission?(): Promise<string>;
+  sendTestNotification?(): Promise<TestNotificationResult>;
   copyLanToken?(): Promise<{ ok: boolean }>;
   checkForUpdate?(opts?: { silent?: boolean }): Promise<UpdateCheckResult>;
   installUpdate?(): Promise<InstallUpdateResult>;
   detectEditors?(): Promise<EditorInfo[]>;
   openInEditor?(targetPath: string, editorId: string): Promise<boolean>;
+  openPreviewWindow?(chatId: string, path: string, line?: number | null): Promise<void>;
+  closeWindow?(): Promise<void>;
   startDragging?(): Promise<void>;
   toggleMaximize?(): Promise<boolean>;
   isMaximized?(): Promise<boolean>;
@@ -108,6 +124,11 @@ function createTauriFallbackBridge(internals: TauriInternals): KiroDesktopBridge
         confirmOnQuit,
         closeToTray,
       }),
+    getNotificationStatus: () => invoke<NotificationStatus>('get_notification_status'),
+    setNotificationsEnabled: (enabled: boolean) =>
+      invoke<DesktopSettingsSnapshot>('set_notifications_enabled', { enabled }),
+    requestNotificationPermission: () => invoke<string>('request_notification_permission'),
+    sendTestNotification: () => invoke<TestNotificationResult>('send_test_notification'),
     copyLanToken: () => invoke<{ ok: boolean }>('copy_lan_token'),
     checkForUpdate: (opts?: { silent?: boolean }) =>
       invoke<UpdateCheckResult>('check_for_update', { silent: Boolean(opts?.silent) }),
@@ -115,6 +136,13 @@ function createTauriFallbackBridge(internals: TauriInternals): KiroDesktopBridge
     detectEditors: () => invoke<EditorInfo[]>('detect_editors'),
     openInEditor: (targetPath: string, editorId: string) =>
       invoke<boolean>('open_in_editor', { targetPath, editorId }),
+    openPreviewWindow: (chatId: string, path: string, line?: number | null) =>
+      invoke<void>('open_preview_window', {
+        chatId,
+        path,
+        line: line == null ? null : Number(line),
+      }),
+    closeWindow: () => invoke<void>('close_window'),
     startDragging: () => invoke<void>('plugin:window|start_dragging'),
     toggleMaximize: () => invoke<boolean>('toggle_maximize'),
     isMaximized: () => invoke<boolean>('is_maximized'),
@@ -212,6 +240,32 @@ export async function setQuitPreferences(
   return bridge.setQuitPreferences(confirmOnQuit, closeToTray);
 }
 
+export async function getNotificationStatus(): Promise<NotificationStatus | null> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.getNotificationStatus !== 'function') return null;
+  return bridge.getNotificationStatus();
+}
+
+export async function setNotificationsEnabled(
+  enabled: boolean,
+): Promise<DesktopSettingsSnapshot | null> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.setNotificationsEnabled !== 'function') return null;
+  return bridge.setNotificationsEnabled(enabled);
+}
+
+export async function requestNotificationPermission(): Promise<string | null> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.requestNotificationPermission !== 'function') return null;
+  return bridge.requestNotificationPermission();
+}
+
+export async function sendTestNotification(): Promise<TestNotificationResult> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.sendTestNotification !== 'function') return { ok: false };
+  return bridge.sendTestNotification();
+}
+
 export async function copyLanToken(): Promise<{ ok: boolean }> {
   const bridge = getBridge();
   if (!bridge || typeof bridge.copyLanToken !== 'function') return { ok: false };
@@ -242,6 +296,28 @@ export async function openInEditor(targetPath: string, editorId: string): Promis
   const bridge = getBridge();
   if (!bridge || typeof bridge.openInEditor !== 'function') return false;
   return bridge.openInEditor(targetPath, editorId);
+}
+
+export async function openPreviewWindow(
+  chatId: string,
+  path: string,
+  line?: number | null,
+): Promise<void> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.openPreviewWindow !== 'function') return;
+  await bridge.openPreviewWindow(chatId, path, line ?? null);
+}
+
+/** Whether the desktop bridge can open a native preview window. */
+export function canOpenPreviewWindow(): boolean {
+  const bridge = getBridge();
+  return Boolean(bridge && typeof bridge.openPreviewWindow === 'function');
+}
+
+export async function closeWindow(): Promise<void> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.closeWindow !== 'function') return;
+  await bridge.closeWindow();
 }
 
 export async function startWindowDrag(): Promise<void> {

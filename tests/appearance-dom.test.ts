@@ -245,20 +245,22 @@ describe('WidthToggleButton', () => {
 });
 
 describe('AppearanceCard', () => {
-  it('is a card titled Appearance with Theme and Chat width radiogroups and the width hint', () => {
+  it('is a card titled Appearance with Theme, Chat width and Font radiogroups and the hints', () => {
     mount(createElement(AppearanceCard));
     assert.equal(host.querySelector('section[aria-label="Appearance"] .settings-card-title')?.textContent, 'Appearance');
     assert.deepEqual(radios('Theme').map((r) => r.textContent), ['Light', 'Dark', 'System']);
     assert.deepEqual(radios('Chat width').map((r) => r.textContent), ['Standard', 'Wide']);
+    assert.deepEqual(radios('Font').map((r) => r.textContent), ['System', 'Rounded', 'Serif', 'Mono']);
     assert.ok(host.textContent!.includes('Wide gives code, tables and diffs more room'));
-    for (const r of [...radios('Theme'), ...radios('Chat width')]) {
+    assert.ok(host.textContent!.includes('System uses the macOS system font (San Francisco)'));
+    for (const r of [...radios('Theme'), ...radios('Chat width'), ...radios('Font')]) {
       assert.equal(r.getAttribute('role'), 'radio');
     }
   });
 
   it('names each radio by its visible text (WCAG 2.5.3)', () => {
     mount(createElement(AppearanceCard));
-    for (const r of [...radios('Theme'), ...radios('Chat width')]) {
+    for (const r of [...radios('Theme'), ...radios('Chat width'), ...radios('Font')]) {
       assert.equal(r.hasAttribute('aria-label'), false);
       assert.equal(accessibleName(r), r.textContent!.trim());
       assert.ok(accessibleName(r).length > 0);
@@ -269,8 +271,42 @@ describe('AppearanceCard', () => {
     mount(createElement(AppearanceCard));
     assert.deepEqual(checkedLabels('Theme'), ['System']);
     assert.deepEqual(checkedLabels('Chat width'), ['Standard']);
+    assert.deepEqual(checkedLabels('Font'), ['System']);
     assert.deepEqual(radios('Theme').map((r) => r.tabIndex), [-1, -1, 0]);
     assert.deepEqual(radios('Chat width').map((r) => r.tabIndex), [0, -1]);
+    assert.deepEqual(radios('Font').map((r) => r.tabIndex), [0, -1, -1, -1]);
+  });
+
+  it('selecting each font updates the store, data-font, storage and the checked radio', () => {
+    mount(createElement(AppearanceCard));
+    for (const [text, pref] of [
+      ['Rounded', 'rounded'],
+      ['Serif', 'serif'],
+      ['Mono', 'mono'],
+      ['System', 'system'],
+    ] as const) {
+      click(radio('Font', text));
+      assert.equal(prefs.usePreferences.getState().font, pref);
+      assert.equal(html().getAttribute('data-font'), pref);
+      assert.equal(stored(prefs.FONT_KEY), pref);
+      assert.deepEqual(checkedLabels('Font'), [text]);
+      assert.equal(radio('Font', text).tabIndex, 0);
+    }
+  });
+
+  it('keeps the selected font across unmount and a reload from storage', () => {
+    mount(createElement(AppearanceCard));
+    click(radio('Font', 'Mono'));
+    remount();
+    mount(createElement(AppearanceCard));
+    assert.deepEqual(checkedLabels('Font'), ['Mono']);
+
+    remount();
+    prefs.usePreferences.setState({ font: 'system' });
+    boot(false);
+    mount(createElement(AppearanceCard));
+    assert.deepEqual(checkedLabels('Font'), ['Mono'], 'read back from localStorage');
+    assert.equal(html().getAttribute('data-font'), 'mono');
   });
 
   it('selecting each theme updates the store, the page and the checked radio', () => {
@@ -344,17 +380,20 @@ describe('AppearanceCard', () => {
     mount(createElement(AppearanceCard));
     click(radio('Theme', 'Dark'));
     click(radio('Chat width', 'Wide'));
+    click(radio('Font', 'Serif'));
     remount();
     mount(createElement(AppearanceCard));
     assert.deepEqual(checkedLabels('Theme'), ['Dark']);
     assert.deepEqual(checkedLabels('Chat width'), ['Wide']);
+    assert.deepEqual(checkedLabels('Font'), ['Serif']);
 
     remount();
-    prefs.usePreferences.setState({ theme: 'system', width: 'standard' });
+    prefs.usePreferences.setState({ theme: 'system', width: 'standard', font: 'system' });
     boot(false);
     mount(createElement(AppearanceCard));
     assert.deepEqual(checkedLabels('Theme'), ['Dark'], 'read back from localStorage');
     assert.deepEqual(checkedLabels('Chat width'), ['Wide']);
+    assert.deepEqual(checkedLabels('Font'), ['Serif']);
   });
 });
 

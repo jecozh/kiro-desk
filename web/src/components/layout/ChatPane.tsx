@@ -9,6 +9,7 @@ import { useSplitAvailable } from '../../state/useSplitAvailable.js';
 import {
   clampTerminalHeight,
   clampWorkspaceWidth,
+  collapsedSidebarWidth,
   DEFAULT_TERMINAL_HEIGHT,
   DEFAULT_WORKSPACE_WIDTH,
   loadSidebarWidth,
@@ -130,7 +131,9 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
   }, []);
 
   const rightOccupiedByDock = previewDockOpen ? loadPreviewWidth() : 0;
-  const sidebarForClamp = navOpen ? loadSidebarWidth() : 0;
+  const sidebarForClamp = navOpen
+    ? loadSidebarWidth()
+    : collapsedSidebarWidth(window.innerWidth);
 
   const handleWorkspaceResize = useCallback(
     (next: number) => {

@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { usePreferences, type ResolvedTheme } from '../../state/preferences.js';
+import { usePreferences, type FontPref, type ResolvedTheme } from '../../state/preferences.js';
 
 type MermaidApi = typeof import('mermaid').default;
 type MermaidConfig = Parameters<MermaidApi['initialize']>[0];
 
-const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
+const FONT_FALLBACK = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
+
+/** The body font from the theme tokens, so diagrams follow the font preference. */
+function bodyFont(): string {
+  if (typeof document === 'undefined') return FONT_FALLBACK;
+  const value = getComputedStyle(document.documentElement).getPropertyValue('--font-body').trim();
+  return value || FONT_FALLBACK;
+}
 
 /**
  * Mermaid needs concrete colours, so these literals repeat the tokens in theme.css
@@ -45,20 +52,21 @@ export function mermaidConfigFor(resolved: ResolvedTheme) {
     startOnLoad: false,
     theme: 'base' as const,
     securityLevel: 'strict' as const,
-    themeVariables: { ...MERMAID_COLORS[resolved], fontFamily: FONT },
+    themeVariables: { ...MERMAID_COLORS[resolved], fontFamily: bodyFont() },
   } satisfies MermaidConfig;
 }
 
 let mermaidModule: Promise<MermaidApi> | null = null;
-let configuredFor: ResolvedTheme | null = null;
+let configuredFor: string | null = null;
 
-/** Mermaid has one global configuration, so a theme change initialises it again. */
-async function getMermaid(resolved: ResolvedTheme): Promise<MermaidApi> {
+/** Mermaid has one global configuration, so a theme or font change initialises it again. */
+async function getMermaid(resolved: ResolvedTheme, font: FontPref): Promise<MermaidApi> {
   if (!mermaidModule) mermaidModule = import('mermaid').then((m) => m.default);
   const mermaid = await mermaidModule;
-  if (configuredFor !== resolved) {
+  const key = `${resolved}:${font}`;
+  if (configuredFor !== key) {
     mermaid.initialize(mermaidConfigFor(resolved));
-    configuredFor = resolved;
+    configuredFor = key;
   }
   return mermaid;
 }
@@ -73,6 +81,7 @@ export function MermaidBlock({ code }: { code: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [rendered, setRendered] = useState(false);
   const resolved = usePreferences((s) => s.resolved);
+  const font = usePreferences((s) => s.font);
   // The source the SVG on screen was drawn from. A theme change redraws the same source in
   // place, keeping the old SVG until the new one is ready so the height never collapses.
   const drawn = useRef<string | null>(null);
@@ -86,7 +95,7 @@ export function MermaidBlock({ code }: { code: string }) {
     }
     if (!trimmed) return;
 
-    void getMermaid(resolved)
+    void getMermaid(resolved, font)
       .then(async (mermaid) => {
         // parse() with suppressErrors returns false instead of throwing/injecting.
         const ok = await mermaid.parse(trimmed, { suppressErrors: true });
@@ -104,7 +113,7 @@ export function MermaidBlock({ code }: { code: string }) {
     return () => {
       cancelled = true;
     };
-  }, [code, resolved]);
+  }, [code, resolved, font]);
 
   return (
     <div className="mermaid-wrap">
