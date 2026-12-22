@@ -23,6 +23,7 @@ import {
   WALK_SPEED,
   WORLD_H,
   WORLD_W,
+  crispCanvasMetrics,
   selectSharedSessions,
   stationPoint,
   type SceneCharacter,
@@ -42,6 +43,15 @@ import {
   resolveThemePalette,
   type Persona,
 } from '../web/src/util/officeSprites.js';
+import {
+  DEFAULT_OFFICE_WIDTH,
+  MAX_OFFICE_WIDTH,
+  MIN_OFFICE_WIDTH,
+  OFFICE_WIDTH_KEY,
+  clampOfficeWidth,
+  loadOfficeWidth,
+  saveOfficeWidth,
+} from '../web/src/state/panelSizes.js';
 
 const T0 = '2026-01-01T00:00:00.000Z';
 const WEB_UTIL = path.resolve(import.meta.dirname, '../web/src/util');
@@ -192,13 +202,10 @@ describe('officeSprites: personas and palette', () => {
     const v = personaForAgent(validator, 210);
     const d = personaForAgent(documenter, 210);
     for (const p of [m, b, v, d]) assert.equal(p.hue, 210);
-    assert.equal(m.palette.shirt, b.palette.shirt);
-    assert.equal(b.palette.shirt, v.palette.shirt);
-    assert.equal(v.palette.shirt, d.palette.shirt);
 
     assert.equal(m.archetype, 'lead');
     assert.equal(m.isLead, true);
-    assert.equal(m.accessory, 'tie');
+    assert.equal(m.accessory, 'antenna');
     assert.equal(b.archetype, 'builder');
     assert.equal(b.accessory, 'helmet');
     assert.equal(b.isLead, false);
@@ -206,12 +213,17 @@ describe('officeSprites: personas and palette', () => {
     assert.equal(v.accessory, 'glasses');
     assert.equal(d.archetype, 'documenter');
     assert.equal(d.accessory, 'book');
-    assert.notDeepEqual(m.palette, b.palette);
-    assert.notEqual(m.palette.accent, b.palette.accent);
+    assert.notEqual(m.accessory, b.accessory);
+
+    // A subagent lead gets a tie, not the main agent's antenna.
+    const subLead = personaForAgent(subagent('sub-lead', 'team-lead'), 210);
+    assert.equal(subLead.archetype, 'lead');
+    assert.equal(subLead.isLead, false);
+    assert.equal(subLead.accessory, 'tie');
 
     const otherTeam = personaForAgent(builder, 30);
     assert.equal(otherTeam.hue, 30);
-    assert.notEqual(otherTeam.palette.shirt, b.palette.shirt);
+    assert.notEqual(otherTeam.hue, b.hue);
   });
 
   it('hashes seeds stably and uses no Math.random or hard-coded colours', () => {
@@ -240,10 +252,30 @@ describe('officeSprites: personas and palette', () => {
     assert.equal(palette.ink, 'rgb(9, 9, 9)');
     assert.equal(palette.error, 'rgb(200, 0, 0)');
     assert.equal(palette.colors.frost, 'rgb(10, 20, 30)');
+    assert.equal(palette.body, 'rgb(1, 2, 3)');
+    assert.equal(palette.live, 'rgb(10, 20, 30)');
     // --frost-teal is missing, so teal falls through to --frost.
     assert.equal(palette.colors.teal, 'rgb(10, 20, 30)');
     for (const value of Object.values(palette.colors)) assert.ok(value.length > 0);
-    for (const key of ['backdrop', 'surface', 'raised', 'line', 'text', 'muted'] as const) {
+    for (const key of [
+      'body',
+      'head',
+      'shade',
+      'ink',
+      'cut',
+      'live',
+      'liveDeep',
+      'error',
+      'warn',
+      'ok',
+      'backdrop',
+      'surface',
+      'raised',
+      'line',
+      'faint',
+      'text',
+      'muted',
+    ] as const) {
       assert.ok(palette[key].length > 0, key);
     }
 
@@ -257,7 +289,7 @@ describe('officeSprites: personas and palette', () => {
   });
 });
 
-describe('officeSprites: procedural pixel characters', () => {
+describe('officeSprites: geometric characters', () => {
   const personas: Persona[] = [
     personaForAgent(agent({ id: 'main', role: 'main', name: 'Agent' }), 120),
     personaForAgent(subagent('b', 'builder'), 120),
@@ -265,7 +297,7 @@ describe('officeSprites: procedural pixel characters', () => {
     personaForAgent(subagent('d', 'documenter'), 120),
     personaForAgent(subagent('m', 'researcher'), 120),
   ];
-  const colorKeys = ['skin', 'hair', 'shirt', 'pants', 'accent', 'ink', 'error'];
+  const colorKeys = ['body', 'head', 'shade', 'ink', 'cut', 'live', 'error'];
 
   it('returns non-empty integer rects inside 16x16 for every archetype and pose', () => {
     for (const persona of personas) {
@@ -301,10 +333,82 @@ describe('officeSprites: procedural pixel characters', () => {
       characterRects(p, 'idle', 0, 'right'),
     );
     const base: Persona = { ...p, accessory: 'none' };
-    const variants = (['none', 'helmet', 'glasses', 'book', 'tie'] as const).map((accessory) =>
-      JSON.stringify(characterRects({ ...base, accessory }, 'idle', 0, 'right')),
+    const variants = (['none', 'antenna', 'helmet', 'glasses', 'book', 'tie'] as const).map(
+      (accessory) => JSON.stringify(characterRects({ ...base, accessory }, 'idle', 0, 'right')),
     );
     assert.equal(new Set(variants).size, variants.length);
+  });
+
+  it('uses neutral colours only and keeps frost for the waiting signature moment', () => {
+    const neutral = new Set(['body', 'head', 'shade', 'ink', 'cut']);
+    for (const persona of personas) {
+      for (const pose of POSES) {
+        for (let frame = 0; frame < 4; frame++) {
+          const rects = characterRects(persona, pose, frame, 'right');
+          for (const r of rects) {
+            if (pose === 'waiting' && r.colorKey === 'live') continue;
+            assert.ok(neutral.has(r.colorKey), `${pose} frame ${frame}: ${r.colorKey}`);
+          }
+        }
+      }
+    }
+    // Waiting turns the figure to the viewer (symmetric, ignores facing) and shows the mark.
+    const waiter = personas[1]!;
+    const front = characterRects(waiter, 'waiting', 0, 'right');
+    assert.deepEqual(front, characterRects(waiter, 'waiting', 0, 'left'));
+    assert.ok(front.some((r) => r.colorKey === 'live'), 'waiting carries the frost mark');
+    for (const pose of POSES) {
+      if (pose === 'waiting') continue;
+      assert.ok(
+        !characterRects(waiter, pose, 0, 'right').some((r) => r.colorKey === 'live'),
+        `${pose} must not use frost`,
+      );
+    }
+  });
+
+  it('gives the main agent a taller antenna silhouette than any subagent', () => {
+    const main = personas[0]!;
+    const builder = personas[1]!;
+    const top = (persona: Persona) =>
+      Math.min(...characterRects(persona, 'idle', 0, 'right').map((r) => r.y));
+    assert.equal(top(main), 0, 'antenna reaches the top row');
+    assert.ok(top(builder) >= 1, 'subagents stay below the antenna row');
+    assert.notDeepEqual(
+      characterRects(main, 'idle', 0, 'right'),
+      characterRects(builder, 'idle', 0, 'right'),
+    );
+  });
+
+  it('animates with 2-4 frame cycles and only moves fixed-size blocks', () => {
+    const p = personas[1]!;
+    const sized = (pose: Parameters<typeof characterRects>[1], frame: number) =>
+      characterRects(p, pose, frame, 'right')
+        .map((r) => `${r.w}x${r.h}`)
+        .sort()
+        .join(',');
+    for (const pose of ['idle', 'typing', 'reading', 'walk'] as const) {
+      const frames = [0, 1, 2, 3].map((f) => JSON.stringify(characterRects(p, pose, f, 'right')));
+      const distinct = new Set(frames).size;
+      assert.ok(distinct >= 2 && distinct <= 4, `${pose}: ${distinct} distinct frames`);
+      // The 4th slot wraps at the cycle length: 2, 3 or 4 frames.
+      const wrapped = JSON.stringify(characterRects(p, pose, 4, 'right'));
+      assert.ok(frames.includes(wrapped), `${pose} wraps within 4 frames`);
+      // Block sizes never change between frames: only positions move.
+      const shapes = [0, 1, 2, 3].map((f) => sized(pose, f));
+      assert.equal(new Set(shapes).size, 1, `${pose} keeps block sizes`);
+    }
+    assert.notDeepEqual(
+      characterRects(p, 'typing', 0, 'right'),
+      characterRects(p, 'typing', 1, 'right'),
+    );
+    assert.notDeepEqual(
+      characterRects(p, 'reading', 0, 'right'),
+      characterRects(p, 'reading', 1, 'right'),
+    );
+    assert.notDeepEqual(
+      characterRects(p, 'idle', 0, 'right'),
+      characterRects(p, 'idle', 1, 'right'),
+    );
   });
 
   it('draws through a canvas-like context anchored at the feet', () => {
@@ -356,6 +460,98 @@ describe('officeSprites: procedural pixel characters', () => {
     assert.equal(animationFrame('walk', Number.NaN), 0);
     assert.equal(animationFrame('walk', 1000 / WALK_FPS), 1);
     assert.equal(animationFrame('idle', 1000 / CHARACTER_FPS), 1);
+    // Every cadence wraps inside its 2-4 frame cycle.
+    for (const pose of POSES) {
+      for (let ms = 0; ms <= 6000; ms += 37) {
+        const frame = animationFrame(pose, ms);
+        assert.ok(Number.isInteger(frame) && frame >= 0 && frame <= 3, `${pose} ${ms}`);
+      }
+    }
+  });
+});
+
+describe('office geometry: crisp scaling and remembered size', () => {
+  it('keeps integer device scales at 1x and 2x with no fractional CSS mapping', () => {
+    const one = crispCanvasMetrics(960, 1);
+    assert.deepEqual(one, { scale: 3, width: 960, height: 540, cssWidth: 960, cssHeight: 540 });
+    const two = crispCanvasMetrics(960, 2);
+    assert.deepEqual(two, { scale: 6, width: 1920, height: 1080, cssWidth: 960, cssHeight: 540 });
+    assert.equal(one.width % WORLD_W, 0);
+    assert.equal(one.height % WORLD_H, 0);
+    assert.equal(two.width % WORLD_W, 0);
+    assert.equal(two.height % WORLD_H, 0);
+    for (const [css, dpr] of [
+      [640, 1],
+      [640, 2],
+      [1280, 1],
+      [1280, 2],
+      [700, 1],
+      [744, 1.5],
+      [320, 3],
+    ] as const) {
+      const m = crispCanvasMetrics(css, dpr);
+      assert.ok(Number.isInteger(m.scale) && m.scale >= 1, `${css}@${dpr}`);
+      assert.equal(m.width, WORLD_W * m.scale);
+      assert.equal(m.height, WORLD_H * m.scale);
+      assert.ok(Math.abs(m.cssWidth * dpr - m.width) < 1e-9, `${css}@${dpr} css mapping`);
+      assert.ok(m.cssWidth <= css + 1e-9, `${css}@${dpr} never overflows`);
+    }
+    // Invalid inputs fall back safely.
+    const fallback = crispCanvasMetrics(Number.NaN, 0);
+    assert.equal(fallback.scale, 1);
+    assert.equal(fallback.cssWidth, WORLD_W);
+  });
+
+  it('clamps the office width to a comfortable minimum and a sane maximum', () => {
+    assert.equal(clampOfficeWidth(10), MIN_OFFICE_WIDTH);
+    assert.equal(clampOfficeWidth(9999), MAX_OFFICE_WIDTH);
+    assert.equal(clampOfficeWidth(Number.NaN), DEFAULT_OFFICE_WIDTH);
+    assert.equal(clampOfficeWidth(700), 700);
+    // Viewport clamping never drops below the minimum.
+    assert.equal(clampOfficeWidth(900, 1400, 260), 900);
+    assert.equal(clampOfficeWidth(1500, 2000, 260), MAX_OFFICE_WIDTH);
+    assert.equal(clampOfficeWidth(900, 500, 0), MIN_OFFICE_WIDTH);
+  });
+
+  it('remembers the size in localStorage and survives bad or blocked storage', () => {
+    const key = OFFICE_WIDTH_KEY;
+    const store = new Map<string, string>();
+    const previous = (globalThis as { localStorage?: unknown }).localStorage;
+    const stub = {
+      getItem: (name: string) => (store.has(name) ? store.get(name)! : null),
+      setItem: (name: string, value: string) => {
+        store.set(name, String(value));
+      },
+    };
+    (globalThis as { localStorage?: unknown }).localStorage = stub;
+    try {
+      assert.equal(loadOfficeWidth(), DEFAULT_OFFICE_WIDTH);
+      saveOfficeWidth(700);
+      assert.equal(store.get(key), '700');
+      assert.equal(loadOfficeWidth(), 700);
+      saveOfficeWidth(9999);
+      assert.equal(store.get(key), String(MAX_OFFICE_WIDTH));
+      assert.equal(loadOfficeWidth(), MAX_OFFICE_WIDTH);
+      store.set(key, 'not-a-number');
+      assert.equal(loadOfficeWidth(), DEFAULT_OFFICE_WIDTH);
+
+      (globalThis as { localStorage?: unknown }).localStorage = {
+        getItem: () => {
+          throw new Error('blocked');
+        },
+        setItem: () => {
+          throw new Error('blocked');
+        },
+      };
+      assert.equal(loadOfficeWidth(), DEFAULT_OFFICE_WIDTH);
+      assert.doesNotThrow(() => saveOfficeWidth(800));
+    } finally {
+      if (previous === undefined) {
+        delete (globalThis as { localStorage?: unknown }).localStorage;
+      } else {
+        (globalThis as { localStorage?: unknown }).localStorage = previous;
+      }
+    }
   });
 });
 

@@ -5676,18 +5676,33 @@ button.composer-branch:hover {
   gap: 12px;
   padding-top: 8px;
 }
+/* The office gets its own roomier column than the transcript, so the stage can breathe. */
+.office-page .chats-head-row,
+.office-page .chats-body {
+  max-width: calc(1280px + 2 * var(--gutter));
+}
 .office-stage-wrap {
   position: relative;
   width: 100%;
+  max-width: 100%;
+}
+.office-stage-shell {
+  display: flex;
+  align-items: stretch;
+  width: fit-content;
+  max-width: 100%;
 }
 .office-stage {
   position: relative;
+  flex: 0 1 auto;
   width: 100%;
   aspect-ratio: 16 / 9;
+  min-width: min(100%, 320px);
+  min-height: 180px;
   overflow: hidden;
-  border: 1px solid var(--n2);
   border-radius: var(--r-lg);
   background: var(--n0);
+  box-shadow: 0 0 0 1px var(--n2);
 }
 .office-canvas {
   display: block;
@@ -5757,8 +5772,8 @@ button.composer-branch:hover {
   font-weight: 600;
 }
 .office-role-badge.is-lead {
-  color: var(--frost-deep);
-  border-color: color-mix(in srgb, var(--frost) 40%, var(--n-abyss));
+  color: var(--n5);
+  border-color: var(--n3);
 }
 .office-agent-main {
   flex: 1 1 auto;

@@ -3,6 +3,7 @@ export const WORKSPACE_WIDTH_KEY = 'kiro-desk.workspaceWidth';
 export const PREVIEW_WIDTH_KEY = 'kiro-desk.previewWidth';
 export const TERMINAL_HEIGHT_KEY = 'kiro-desk.terminalHeight';
 export const SPLIT_RATIO_KEY = 'kiro-desk.splitRatio';
+export const OFFICE_WIDTH_KEY = 'kiro-desk.officeWidth';
 
 export const DEFAULT_SIDEBAR_WIDTH = 260;
 export const MIN_SIDEBAR_WIDTH = 200;
@@ -25,6 +26,26 @@ export const MIN_CHAT_WIDTH = 320;
 export const DEFAULT_SPLIT_RATIO = 0.5;
 export const MIN_SPLIT_RATIO = 0.3;
 export const MAX_SPLIT_RATIO = 0.7;
+
+/** The office stage is 16:9; these widths snap to crisp world scales (320 px per 1x). */
+export const DEFAULT_OFFICE_WIDTH = 960;
+export const MIN_OFFICE_WIDTH = 640;
+export const MAX_OFFICE_WIDTH = 1280;
+
+export function clampOfficeWidth(
+  width: number,
+  viewportWidth?: number,
+  sidebarWidth = 0,
+): number {
+  let upper = MAX_OFFICE_WIDTH;
+  if (typeof viewportWidth === 'number' && Number.isFinite(viewportWidth) && viewportWidth > 0) {
+    const safeSidebar = Number.isFinite(sidebarWidth) && sidebarWidth > 0 ? sidebarWidth : 0;
+    const maxForViewport = viewportWidth - safeSidebar - 24;
+    upper = Math.max(MIN_OFFICE_WIDTH, Math.min(upper, maxForViewport));
+  }
+  const base = Number.isFinite(width) ? width : DEFAULT_OFFICE_WIDTH;
+  return Math.round(Math.min(upper, Math.max(MIN_OFFICE_WIDTH, base)));
+}
 
 export function clampSplitRatio(ratio: number): number {
   const base = Number.isFinite(ratio) ? ratio : DEFAULT_SPLIT_RATIO;
@@ -226,4 +247,12 @@ export function saveSplitRatio(ratio: number): void {
   } catch {
     // Ignore storage quota or privacy-mode failures.
   }
+}
+
+export function loadOfficeWidth(): number {
+  return readStoredWidth(OFFICE_WIDTH_KEY, DEFAULT_OFFICE_WIDTH, clampOfficeWidth);
+}
+
+export function saveOfficeWidth(width: number): void {
+  writeStoredWidth(OFFICE_WIDTH_KEY, width, clampOfficeWidth);
 }
