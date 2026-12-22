@@ -11,6 +11,7 @@ use kiro_desk_core::config::Config;
 use kiro_desk_core::db::{Database, DbResult};
 use kiro_desk_core::rate_limit::AttemptLimiter;
 
+use crate::pty::{DEFAULT_MAX_PTY_SESSIONS, PtyManager};
 use crate::session::{SessionManager, SessionManagerOptions};
 use crate::util::kiro_cli::KiroCliService;
 
@@ -34,6 +35,7 @@ pub struct AppState {
     pub db: Arc<Database>,
     pub manager: Arc<SessionManager>,
     pub kiro_cli: Arc<KiroCliService>,
+    pub pty: Arc<PtyManager>,
     pub login_limiter: Arc<AttemptLimiter>,
     pub started_at: Instant,
     pub version: String,
@@ -97,6 +99,7 @@ impl AppState {
             db,
             manager,
             kiro_cli,
+            pty: Arc::new(PtyManager::new(DEFAULT_MAX_PTY_SESSIONS)),
             login_limiter: Arc::new(AttemptLimiter::login_default()),
             started_at: Instant::now(),
             version: env!("CARGO_PKG_VERSION").to_string(),

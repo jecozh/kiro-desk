@@ -39,6 +39,7 @@ libc = "0.2"
 mime_guess = "2"
 notify = "8"
 p256 = { version = "0.13", features = ["ecdsa", "ecdh", "pkcs8", "pem"] }
+portable-pty = "0.9"
 rand = "0.9"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 rusqlite = { version = "0.35", features = ["bundled"] }

@@ -259,6 +259,19 @@ export function Shell({ onLock }: { onLock: () => void }) {
         }
         return;
       }
+      if (
+        e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (e.code === 'Backquote' || e.key === '`')
+      ) {
+        if (useStore.getState().activeId) {
+          e.preventDefault();
+          useStore.getState().toggleTerminal();
+        }
+        return;
+      }
       if (!mod && !e.altKey && e.key === '?' && !isEditableTarget(e.target)) {
         e.preventDefault();
         setSearchOpen(false);

@@ -13,6 +13,7 @@ import {
   FolderIcon,
   MenuIcon,
   SearchIcon,
+  TerminalIcon,
 } from '../common/icons.js';
 
 interface Props {
@@ -43,6 +44,8 @@ export function DesktopTitlebar({ navOpen, onToggleNav, onSearch }: Props) {
   const draftProjectId = useStore((s) => s.draftProjectId);
   const workspaceOpen = useStore((s) => s.workspacePanelOpen);
   const toggleWorkspace = useStore((s) => s.toggleWorkspacePanel);
+  const terminalOpen = useStore((s) => s.terminalOpen);
+  const toggleTerminal = useStore((s) => s.toggleTerminal);
   const cleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(
@@ -153,6 +156,17 @@ export function DesktopTitlebar({ navOpen, onToggleNav, onSearch }: Props) {
         onClick={() => toggleWorkspace()}
       >
         <FilesIcon size={16} />
+      </button>
+      <button
+        type="button"
+        className="iconbtn desktop-titlebar-btn"
+        aria-label="Toggle terminal"
+        aria-pressed={terminalOpen}
+        title={terminalOpen ? 'Hide terminal' : 'Show terminal'}
+        disabled={!activeId}
+        onClick={() => toggleTerminal()}
+      >
+        <TerminalIcon size={16} />
       </button>
       <WindowMaximizeButton />
     </header>

@@ -11,6 +11,7 @@ use kiro_desk_core::config::Config;
 use kiro_desk_core::db::Database;
 use kiro_desk_server::acp::KiroSpawnConfig;
 use kiro_desk_server::protocol::{OfficeSessionView, PromptContentBlock};
+use kiro_desk_server::pty::{DEFAULT_MAX_PTY_SESSIONS, PtyManager};
 use kiro_desk_server::session::{CreateChatOptions, SessionManagerOptions};
 use kiro_desk_server::{AppState, build_router};
 use serde_json::{Value, json};
@@ -109,6 +110,10 @@ struct WsTestServer {
 
 impl WsTestServer {
     async fn start(token: &str) -> Self {
+        Self::start_with_pty(token, Arc::new(PtyManager::new(DEFAULT_MAX_PTY_SESSIONS))).await
+    }
+
+    async fn start_with_pty(token: &str, pty: Arc<PtyManager>) -> Self {
         let tmp = TempDir::new().expect("tempdir");
         let root = tmp.path();
         let file_root = root.join("file_root");
@@ -155,6 +160,7 @@ impl WsTestServer {
 
         let mut raw_state = AppState::with_manager_options(config, db, opts);
         raw_state.ws_debounce_ms = 50;
+        raw_state.pty = pty;
         let state = Arc::new(raw_state);
         let app = build_router(Arc::clone(&state));
 
@@ -585,4 +591,226 @@ async fn office_ws_resyncs_with_latest_snapshot_after_lag() {
         "lagged receiver must resync from the latest snapshot"
     );
     let _ = ws.close(None).await;
+}
+
+type WsStream =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn connect_terminal(srv: &WsTestServer, chat_id: &str, cookie: Option<&str>) -> WsStream {
+    let mut req = srv
+        .ws_url(&format!("/ws/chats/{chat_id}/terminal"))
+        .into_client_request()
+        .unwrap();
+    if let Some(cookie) = cookie {
+        req.headers_mut().insert("Cookie", cookie.parse().unwrap());
+    }
+    connect_async(req).await.expect("connect terminal ws").0
+}
+
+async fn send_terminal_input(ws: &mut WsStream, data: &str) {
+    ws.send(WsMsg::Text(
+        json!({ "type": "input", "data": data }).to_string().into(),
+    ))
+    .await
+    .unwrap();
+}
+
+async fn wait_for_terminal_output(ws: &mut WsStream, needle: &str, timeout: Duration) -> String {
+    let deadline = tokio::time::Instant::now() + timeout;
+    let mut out = String::new();
+    while !out.contains(needle) {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "timed out waiting for {needle:?} in terminal output: {out:?}"
+        );
+        match tokio::time::timeout(remaining, ws.next()).await {
+            Ok(Some(Ok(WsMsg::Binary(bytes)))) => out.push_str(&String::from_utf8_lossy(&bytes)),
+            Ok(Some(Ok(WsMsg::Text(text)))) => out.push_str(&text),
+            Ok(Some(Ok(WsMsg::Ping(_)))) | Ok(Some(Ok(WsMsg::Pong(_)))) => {}
+            other => panic!("terminal closed while waiting for {needle:?}: {other:?}; got {out:?}"),
+        }
+    }
+    out
+}
+
+async fn expect_terminal_close(ws: &mut WsStream) -> (Option<String>, Option<CloseCode>) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut error = None;
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        assert!(!remaining.is_zero(), "timed out waiting for terminal close");
+        match tokio::time::timeout(remaining, ws.next()).await {
+            Ok(Some(Ok(WsMsg::Text(text)))) => {
+                let value: Value = serde_json::from_str(&text).expect("valid JSON error frame");
+                if value["type"] == "error" {
+                    error = value["message"].as_str().map(str::to_string);
+                }
+            }
+            Ok(Some(Ok(WsMsg::Close(frame)))) => return (error, frame.map(|f| f.code)),
+            Ok(Some(Ok(_))) => {}
+            other => panic!("expected terminal close, got {other:?}"),
+        }
+    }
+}
+
+async fn wait_pty_active(srv: &WsTestServer, expected: usize, timeout: Duration) {
+    let deadline = tokio::time::Instant::now() + timeout;
+    while srv.state.pty.active_sessions() != expected {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for {} active PTY sessions (now {})",
+            expected,
+            srv.state.pty.active_sessions()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn terminal_ws_rejects_unauthenticated_with_1008() {
+    let srv = WsTestServer::start("secret-ws-token").await;
+    let chat_id = srv.create_chat().await;
+
+    let mut ws = connect_terminal(&srv, &chat_id, None).await;
+    let (error, code) = expect_terminal_close(&mut ws).await;
+    assert_eq!(error.as_deref(), Some("Unauthorized"));
+    assert_eq!(code, Some(CloseCode::Policy));
+    assert_eq!(srv.state.pty.active_sessions(), 0);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn terminal_ws_rejects_cwd_escaping_file_root_through_symlink() {
+    let srv = WsTestServer::start("secret-ws-token").await;
+    let chat_id = srv.create_chat().await;
+    let cookie = srv
+        .state
+        .mint_local_session_cookie(Some("WS-Terminal/1.0"))
+        .expect("mint cookie")
+        .cookie_header;
+
+    let outside = srv._tmp.path().join("outside-terminal");
+    std::fs::create_dir_all(&outside).expect("mkdir outside");
+    let real_workspace = srv.workspace_dir.with_file_name("ws-real");
+    std::fs::rename(&srv.workspace_dir, &real_workspace).expect("move workspace");
+    std::os::unix::fs::symlink(&outside, &srv.workspace_dir).expect("symlink workspace");
+
+    let mut ws = connect_terminal(&srv, &chat_id, Some(&cookie)).await;
+    let (error, code) = expect_terminal_close(&mut ws).await;
+    assert_eq!(code, Some(CloseCode::Policy));
+    assert!(
+        error
+            .unwrap_or_default()
+            .contains("outside the allowed root"),
+        "expected a confinement rejection"
+    );
+    assert_eq!(srv.state.pty.active_sessions(), 0);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn terminal_ws_spawns_shell_in_cwd_resizes_and_enforces_cap() {
+    let pty = Arc::new(PtyManager::with_options(1, Some(PathBuf::from("/bin/sh"))));
+    let srv = WsTestServer::start_with_pty("secret-ws-token", pty).await;
+    let chat_id = srv.create_chat().await;
+    let cookie = srv
+        .state
+        .mint_local_session_cookie(Some("WS-Terminal/1.0"))
+        .expect("mint cookie")
+        .cookie_header;
+
+    let mut ws = connect_terminal(&srv, &chat_id, Some(&cookie)).await;
+    ws.send(WsMsg::Text(
+        json!({ "type": "resize", "cols": 100, "rows": 30 })
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+
+    send_terminal_input(&mut ws, "pwd\r").await;
+    let canonical = std::fs::canonicalize(&srv.workspace_dir).expect("canonical workspace");
+    wait_for_terminal_output(
+        &mut ws,
+        &canonical.to_string_lossy(),
+        Duration::from_secs(5),
+    )
+    .await;
+
+    send_terminal_input(&mut ws, "stty size\r").await;
+    wait_for_terminal_output(&mut ws, "30 100", Duration::from_secs(5)).await;
+    assert_eq!(srv.state.pty.active_sessions(), 1);
+
+    let mut second = connect_terminal(&srv, &chat_id, Some(&cookie)).await;
+    let (error, code) = expect_terminal_close(&mut second).await;
+    assert_eq!(code, Some(CloseCode::Again));
+    assert!(
+        error
+            .unwrap_or_default()
+            .contains("Too many open terminals")
+    );
+    assert_eq!(srv.state.pty.active_sessions(), 1);
+
+    let _ = ws.close(None).await;
+    wait_pty_active(&srv, 0, Duration::from_secs(5)).await;
+
+    let mut third = connect_terminal(&srv, &chat_id, Some(&cookie)).await;
+    send_terminal_input(&mut third, "echo READY_AFTER_RELEASE\r").await;
+    wait_for_terminal_output(&mut third, "READY_AFTER_RELEASE", Duration::from_secs(5)).await;
+    let _ = third.close(None).await;
+    wait_pty_active(&srv, 0, Duration::from_secs(5)).await;
+}
+
+#[cfg(unix)]
+fn process_alive(pid: i32) -> bool {
+    if pid <= 0 {
+        return false;
+    }
+    let rc = unsafe { libc::kill(pid, 0) };
+    rc == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn terminal_ws_kills_child_process_when_client_closes() {
+    let pty = Arc::new(PtyManager::with_options(2, Some(PathBuf::from("/bin/sh"))));
+    let srv = WsTestServer::start_with_pty("secret-ws-token", pty).await;
+    let chat_id = srv.create_chat().await;
+    let cookie = srv
+        .state
+        .mint_local_session_cookie(Some("WS-Terminal/1.0"))
+        .expect("mint cookie")
+        .cookie_header;
+
+    let mut ws = connect_terminal(&srv, &chat_id, Some(&cookie)).await;
+    let pid_file = srv.workspace_dir.join("shell.pid");
+    let command = format!("echo $$ > '{}'\r", pid_file.display());
+    send_terminal_input(&mut ws, &command).await;
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let pid = loop {
+        if let Ok(text) = std::fs::read_to_string(&pid_file)
+            && let Ok(pid) = text.trim().parse::<i32>()
+        {
+            break pid;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for shell pid file"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    assert!(process_alive(pid), "shell should be running before close");
+
+    let _ = ws.close(None).await;
+    wait_pty_active(&srv, 0, Duration::from_secs(5)).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while process_alive(pid) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "shell process {pid} survived terminal close"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }

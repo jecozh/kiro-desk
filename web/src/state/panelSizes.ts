@@ -1,5 +1,6 @@
 export const SIDEBAR_WIDTH_KEY = 'kiro-desk.sidebarWidth';
 export const WORKSPACE_WIDTH_KEY = 'kiro-desk.workspaceWidth';
+export const TERMINAL_HEIGHT_KEY = 'kiro-desk.terminalHeight';
 
 export const DEFAULT_SIDEBAR_WIDTH = 260;
 export const MIN_SIDEBAR_WIDTH = 200;
@@ -8,6 +9,10 @@ export const MAX_SIDEBAR_WIDTH = 420;
 export const DEFAULT_WORKSPACE_WIDTH = 300;
 export const MIN_WORKSPACE_WIDTH = 240;
 export const MAX_WORKSPACE_WIDTH = 640;
+
+export const DEFAULT_TERMINAL_HEIGHT = 240;
+export const MIN_TERMINAL_HEIGHT = 120;
+export const MAX_TERMINAL_HEIGHT = 520;
 
 export const MIN_CHAT_WIDTH = 320;
 
@@ -39,6 +44,19 @@ export function clampWorkspaceWidth(
   }
   const base = Number.isFinite(width) ? width : DEFAULT_WORKSPACE_WIDTH;
   return Math.round(Math.min(upper, Math.max(MIN_WORKSPACE_WIDTH, base)));
+}
+
+export function clampTerminalHeight(height: number, viewportHeight?: number): number {
+  let upper = MAX_TERMINAL_HEIGHT;
+  if (
+    typeof viewportHeight === 'number' &&
+    Number.isFinite(viewportHeight) &&
+    viewportHeight > 0
+  ) {
+    upper = Math.max(MIN_TERMINAL_HEIGHT, Math.min(upper, viewportHeight - 160));
+  }
+  const base = Number.isFinite(height) ? height : DEFAULT_TERMINAL_HEIGHT;
+  return Math.round(Math.min(upper, Math.max(MIN_TERMINAL_HEIGHT, base)));
 }
 
 function readStoredWidth(
@@ -81,4 +99,12 @@ export function saveSidebarWidth(width: number): void {
 
 export function saveWorkspaceWidth(width: number): void {
   writeStoredWidth(WORKSPACE_WIDTH_KEY, width, clampWorkspaceWidth);
+}
+
+export function loadTerminalHeight(): number {
+  return readStoredWidth(TERMINAL_HEIGHT_KEY, DEFAULT_TERMINAL_HEIGHT, clampTerminalHeight);
+}
+
+export function saveTerminalHeight(height: number): void {
+  writeStoredWidth(TERMINAL_HEIGHT_KEY, height, clampTerminalHeight);
 }

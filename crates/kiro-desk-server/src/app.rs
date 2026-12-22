@@ -7,6 +7,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{delete, get, patch, post, put};
 
+use crate::pty;
 use crate::routes::{
     agents, analytics, auth, chats, external, fs, git, health, models, office, projects, push,
     settings, static_files, subagents, uploads, workspace,
@@ -164,6 +165,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         // WebSocket gateway (both Node's `/ws?chatId=...&cursor=...` and `/ws/chats/{id}`)
         .route("/ws", get(ws::ws_handler))
         .route("/ws/chats/{id}", get(ws::ws_chat_handler))
+        .route("/ws/chats/{id}/terminal", get(pty::terminal_ws_handler))
         .route("/ws/office", get(ws::office_ws_handler))
         // Static assets + SPA fallback
         .fallback(static_files::static_or_spa_fallback)

@@ -1,6 +1,7 @@
 pub mod acp;
 pub mod app;
 pub mod protocol;
+pub mod pty;
 pub mod routes;
 pub mod session;
 pub mod state;

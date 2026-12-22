@@ -211,6 +211,20 @@ html.is-resizing .ftree-aside {
 html.is-resizing .pane-resizer:hover::after {
   background: var(--frost);
 }
+.pane-resizer-top {
+  width: auto;
+  height: 6px;
+  margin: -3px 0;
+  cursor: row-resize;
+}
+.pane-resizer-top::after {
+  top: 2px;
+  right: 0;
+  bottom: auto;
+  left: 0;
+  width: auto;
+  height: 2px;
+}
 
 @media (max-width: 768px) {
   .pane-resizer {
@@ -3748,6 +3762,76 @@ button.composer-branch:hover {
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+.terminal-drawer {
+  flex-shrink: 0;
+  min-height: 0;
+  max-height: 65vh;
+  overflow: hidden;
+  background: var(--n0);
+}
+.terminal-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--n0);
+  color: var(--n5);
+}
+.terminal-fallback {
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  color: var(--n4);
+}
+.terminal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  flex-shrink: 0;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--n2);
+  font-size: 12px;
+  color: var(--n4);
+}
+.terminal-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--n5);
+}
+.terminal-status {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.terminal-panel[data-status='connected'] .terminal-status {
+  color: var(--aurora-green);
+}
+.terminal-panel[data-status='error'] .terminal-status,
+.terminal-panel[data-status='unauthorized'] .terminal-status {
+  color: var(--aurora-red);
+}
+.terminal-close {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+.terminal-body {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 4px 4px 8px;
+  overflow: hidden;
+}
+.terminal-body .xterm {
+  height: 100%;
+}
+.terminal-body .xterm-viewport {
+  background: transparent !important;
 }
 
 .chat-head-btn {

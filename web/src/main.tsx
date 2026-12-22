@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 import { initPreferences } from './state/preferences.js';
 import { applyDesktopDocumentSetup } from './util/desktop.js';
+import '@xterm/xterm/css/xterm.css';
 import './styles/theme.css';
 import './styles/app.css';
 
