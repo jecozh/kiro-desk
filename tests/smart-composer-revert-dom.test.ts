@@ -208,7 +208,7 @@ describe('Composer / slash commands and skills', () => {
     const listbox = host.querySelector('[role="listbox"][aria-label="Commands and skills"]');
     assert.ok(listbox);
     const labels = [...listbox.querySelectorAll('.composer-popover-label')].map((el) => el.textContent);
-    assert.deepEqual(labels, ['/compact', '/new', '/export', '/my-skill']);
+    assert.deepEqual(labels, ['/compact', '/new', '/export', '/close', '/my-skill']);
 
     await setTextarea(input, '/com');
     const filtered = [...host.querySelectorAll('.composer-popover-label')].map((el) => el.textContent);

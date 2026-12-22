@@ -17,6 +17,11 @@ import type {
   ProjectDocsResponse,
   ProjectGitResponse,
   ExternalTranscriptResponse,
+  FsCreateRequest,
+  FsDeleteRequest,
+  FsMutationResponse,
+  FsRenameRequest,
+  KiroConfigResponse,
   ModelsResponse,
   OfficeSessionsResponse,
   OfficeSnapshotResponse,
@@ -169,6 +174,18 @@ export const api = {
     req<{ ok: boolean }>('POST', `/api/chats/${id}/rename`, { title }),
   pinChat: (id: string, pinned: boolean) =>
     req<{ ok: boolean }>('POST', `/api/chats/${id}/pin`, { pinned }),
+  archiveChat: (id: string, archived: boolean) =>
+    req<{ ok: boolean }>('POST', `/api/chats/${id}/archive`, { archived }),
+  setChatIcon: (id: string, icon: string | null) =>
+    req<{ ok: boolean }>('POST', `/api/chats/${id}/icon`, { icon }),
+  kiroConfig: (id: string) =>
+    req<KiroConfigResponse>('GET', `/api/chats/${id}/kiro-config`),
+  fsCreate: (id: string, body: FsCreateRequest) =>
+    req<FsMutationResponse>('POST', `/api/chats/${id}/fs/create`, body),
+  fsRename: (id: string, body: FsRenameRequest) =>
+    req<FsMutationResponse>('POST', `/api/chats/${id}/fs/rename`, body),
+  fsDelete: (id: string, body: FsDeleteRequest) =>
+    req<FsMutationResponse>('POST', `/api/chats/${id}/fs/delete`, body),
   setChatCwd: (id: string, cwd: string) =>
     req<{ ok: boolean; cwd: string }>('POST', `/api/chats/${id}/cwd`, { cwd }),
   reloadChat: (id: string) =>

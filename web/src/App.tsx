@@ -7,6 +7,9 @@ import { sessionController } from './state/sessionController.js';
 import { useDraftProjectSync } from './state/useDraftProjectSync.js';
 import { useShellRoute } from './state/useShellRoute.js';
 import { Sidebar } from './components/layout/Sidebar.js';
+import { DesktopTitlebar } from './components/layout/DesktopTitlebar.js';
+import { ErrorBoundary } from './components/common/ErrorBoundary.js';
+import { checkForUpdate, isDesktop } from './util/desktop.js';
 import { ChatsPage } from './components/layout/ChatsPage.js';
 import { ActivityPage } from './components/layout/ActivityPage.js';
 import { AnalyticsPage } from './components/layout/AnalyticsPage.js';
@@ -62,7 +65,18 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
+const UPDATE_STARTUP_DELAY_MS = 1500;
+const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
 export function App() {
+  return (
+    <ErrorBoundary>
+      <AppRoutes />
+    </ErrorBoundary>
+  );
+}
+
+function AppRoutes() {
   const [auth, setAuth] = useState<AuthState>('checking');
 
   useEffect(() => {
@@ -146,6 +160,26 @@ export function Shell({ onLock }: { onLock: () => void }) {
     sessionController.syncRoute(matchedId, isDraft);
   }, [matchedId, isDraft]);
 
+  useEffect(() => {
+    if (!isDesktop()) return;
+    let cancelled = false;
+    const run = () => {
+      void checkForUpdate({ silent: true })
+        .then((res) => {
+          if (cancelled || !res || res.error) return;
+          useStore.getState().setDesktopUpdate(res);
+        })
+        .catch(() => {});
+    };
+    const first = setTimeout(run, UPDATE_STARTUP_DELAY_MS);
+    const interval = setInterval(run, UPDATE_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(first);
+      clearInterval(interval);
+    };
+  }, []);
+
   useDraftProjectSync(isDraft, projectId);
 
   useEffect(() => {
@@ -186,6 +220,13 @@ export function Shell({ onLock }: { onLock: () => void }) {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
+  // Command Palette panel toggle for the sidebar, which is local state here.
+  useEffect(() => {
+    const onToggleSidebar = () => setNavOpen((o) => !o);
+    window.addEventListener('kiro-desk:toggle-sidebar', onToggleSidebar);
+    return () => window.removeEventListener('kiro-desk:toggle-sidebar', onToggleSidebar);
+  }, []);
+
   // Global keyboard shortcuts (Cmd/Ctrl+K, Cmd/Ctrl+Shift+O, Cmd/Ctrl+B, Cmd/Ctrl+Shift+F, ?).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -218,6 +259,19 @@ export function Shell({ onLock }: { onLock: () => void }) {
         }
         return;
       }
+      if (
+        e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (e.code === 'Backquote' || e.key === '`')
+      ) {
+        if (useStore.getState().activeId) {
+          e.preventDefault();
+          useStore.getState().toggleTerminal();
+        }
+        return;
+      }
       if (!mod && !e.altKey && e.key === '?' && !isEditableTarget(e.target)) {
         e.preventDefault();
         setSearchOpen(false);
@@ -232,7 +286,7 @@ export function Shell({ onLock }: { onLock: () => void }) {
     if (window.innerWidth <= MOBILE_MAX) setNavOpen(false);
   }, []);
 
-  return (
+  const layout = (
     <div
       className={`layout ${navOpen ? 'nav-open' : ''}`}
       style={{ ['--sidebar-w' as string]: `${sidebarWidth}px` }}
@@ -257,6 +311,8 @@ export function Shell({ onLock }: { onLock: () => void }) {
         onDelete={(id) => void sessionController.deleteChat(id)}
         onRename={(id, title) => void sessionController.renameChat(id, title)}
         onPin={(id, pinned) => void sessionController.pinChat(id, pinned)}
+        onArchive={(id, archived) => void sessionController.archiveChat(id, archived)}
+        onSetIcon={(id, icon) => void sessionController.setChatIcon(id, icon)}
         onLock={lock}
         projects={projects}
         onNewInProject={(id) => {
@@ -343,6 +399,21 @@ export function Shell({ onLock }: { onLock: () => void }) {
         />
       )}
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+    </div>
+  );
+
+  if (!isDesktop()) return layout;
+  return (
+    <div className="app-shell">
+      <DesktopTitlebar
+        navOpen={navOpen}
+        onToggleNav={() => setNavOpen((o) => !o)}
+        onSearch={() => {
+          setShortcutsOpen(false);
+          setSearchOpen((o) => !o);
+        }}
+      />
+      {layout}
     </div>
   );
 }

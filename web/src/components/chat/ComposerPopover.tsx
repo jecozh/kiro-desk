@@ -65,6 +65,12 @@ export function detectComposerTrigger(text: string, cursor: number): ComposerTri
   return null;
 }
 
+async function archiveActiveConversation(): Promise<void> {
+  const activeId = useStore.getState().activeId;
+  if (!activeId) return;
+  await sessionController.archiveChat(activeId, true);
+}
+
 async function exportActiveConversation(): Promise<void> {
   const { activeId, items, remainingOlder, chats } = useStore.getState();
   if (!activeId) return;
@@ -114,6 +120,13 @@ export const BUILT_IN_COMMANDS: BuiltInCommand[] = [
     description: 'Download conversation as Markdown',
     requiresChat: true,
     run: () => exportActiveConversation(),
+  },
+  {
+    name: 'close',
+    label: '/close',
+    description: 'Archive this chat (read-only)',
+    requiresChat: true,
+    run: () => archiveActiveConversation(),
   },
 ];
 

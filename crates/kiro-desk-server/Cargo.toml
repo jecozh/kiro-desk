@@ -20,6 +20,7 @@ kiro-desk-core = { path = "../kiro-desk-core" }
 mime_guess.workspace = true
 notify.workspace = true
 p256.workspace = true
+portable-pty.workspace = true
 rand.workspace = true
 reqwest.workspace = true
 serde.workspace = true

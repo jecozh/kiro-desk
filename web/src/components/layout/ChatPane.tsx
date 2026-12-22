@@ -1,16 +1,22 @@
-import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { Link, useInRouterContext } from 'react-router';
 import { useStore } from '../../state/store.js';
 import { usePreferences } from '../../state/preferences.js';
 import { pathForOffice } from '../../util/route.js';
 import { sessionController } from '../../state/sessionController.js';
 import {
+  clampTerminalHeight,
   clampWorkspaceWidth,
+  DEFAULT_TERMINAL_HEIGHT,
   DEFAULT_WORKSPACE_WIDTH,
   loadSidebarWidth,
+  loadTerminalHeight,
   loadWorkspaceWidth,
+  MAX_TERMINAL_HEIGHT,
   MAX_WORKSPACE_WIDTH,
+  MIN_TERMINAL_HEIGHT,
   MIN_WORKSPACE_WIDTH,
+  saveTerminalHeight,
   saveWorkspaceWidth,
 } from '../../state/panelSizes.js';
 import {
@@ -30,10 +36,12 @@ import { PopoverMenu } from '../common/PopoverMenu.js';
 import { ResizeHandle } from '../common/ResizeHandle.js';
 import {
   BranchIcon,
+  ChatBubbleIcon,
   Spinner,
   CheckIcon,
   DownloadIcon,
   FilesIcon,
+  LockIcon,
   MenuIcon,
   OfficeIcon,
   RefreshIcon,
@@ -41,6 +49,11 @@ import {
   WarningIcon,
   CloseIcon,
 } from '../common/icons.js';
+import { ThreadIconPicker, renderThreadIcon } from '../chat/ThreadIconPicker.js';
+
+const TerminalPanel = lazy(() =>
+  import('../chat/TerminalPanel.js').then((mod) => ({ default: mod.TerminalPanel })),
+);
 
 interface Props {
   isDraft: boolean;
@@ -69,14 +82,34 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
   const showTree = useStore((s) => s.workspacePanelOpen);
   const setShowTree = useStore((s) => s.setWorkspacePanelOpen);
   const toggleTree = useStore((s) => s.toggleWorkspacePanel);
+  const terminalOpen = useStore((s) => s.terminalOpen);
+  const setTerminalOpen = useStore((s) => s.setTerminalOpen);
   const sessionOffice = usePreferences((s) => s.features.sessionOffice);
   const inRouter = useInRouterContext();
   const [branchAnchor, setBranchAnchor] = useState<HTMLElement | null>(null);
   const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null);
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [copiedMd, setCopiedMd] = useState(false);
   const [workspaceWidth, setWorkspaceWidth] = useState<number>(() => loadWorkspaceWidth());
+  const [terminalHeight, setTerminalHeight] = useState<number>(() => loadTerminalHeight());
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const handleTerminalResize = useCallback((next: number) => {
+    setTerminalHeight(clampTerminalHeight(next, window.innerHeight));
+  }, []);
+
+  const handleTerminalCommit = useCallback((finalValue: number) => {
+    const clamped = clampTerminalHeight(finalValue, window.innerHeight);
+    setTerminalHeight(clamped);
+    saveTerminalHeight(clamped);
+  }, []);
+
+  const handleTerminalReset = useCallback(() => {
+    const clamped = clampTerminalHeight(DEFAULT_TERMINAL_HEIGHT, window.innerHeight);
+    setTerminalHeight(clamped);
+    saveTerminalHeight(clamped);
+  }, []);
 
   const handleWorkspaceResize = useCallback(
     (next: number) => {
@@ -129,8 +162,10 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
   useEffect(() => {
     useStore.getState().setWorkspacePanelOpen(false);
     useStore.getState().setWorkspacePanelTab('files');
+    useStore.getState().setTerminalOpen(false);
     setBranchAnchor(null);
     setExportAnchor(null);
+    setIconPickerOpen(false);
     setCopiedMd(false);
     clearTimeout(copiedTimer.current);
   }, [activeId]);
@@ -246,16 +281,41 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
     </div>
   );
 
-  const composer = (
-    <div className="composer-wrap">
-      {notice}
-      <Composer
-        chatId={chatId}
-        connStatus={connStatus}
-        draft={isDraft}
-      />
-    </div>
-  );
+  const archived = !isDraft && Boolean(activeSummary?.archived);
+
+  const composer =
+    archived && activeId ? (
+      <div className="composer-wrap">
+        {notice}
+        <div className="archived-banner" role="status" aria-label="Archived chat">
+          <span className="archived-banner-icon" aria-hidden>
+            <LockIcon size={16} />
+          </span>
+          <div className="archived-banner-text">
+            <p className="archived-banner-title">This chat is archived</p>
+            <p className="archived-banner-sub">
+              The transcript is read-only. Unarchive to keep prompting in this chat.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn-primary archived-unarchive"
+            onClick={() => void sessionController.archiveChat(activeId, false)}
+          >
+            Unarchive
+          </button>
+        </div>
+      </div>
+    ) : (
+      <div className="composer-wrap">
+        {notice}
+        <Composer
+          chatId={chatId}
+          connStatus={connStatus}
+          draft={isDraft}
+        />
+      </div>
+    );
 
   const draftBody = (
     <div className="chat-draft">
@@ -318,6 +378,23 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
             <span className="chat-title" title={title}>
               {title ?? 'Session'}
             </span>
+          )}
+          {!isDraft && activeId && (
+            <button
+              type="button"
+              className="chat-head-btn chat-icon-btn"
+              aria-label="Choose chat icon"
+              title="Choose chat icon"
+              aria-haspopup="dialog"
+              aria-expanded={iconPickerOpen}
+              onClick={() => setIconPickerOpen((v) => !v)}
+            >
+              {activeSummary?.icon ? (
+                renderThreadIcon(activeSummary.icon, { size: 16 })
+              ) : (
+                <ChatBubbleIcon size={16} />
+              )}
+            </button>
           )}
           {!isDraft && activeId && hasLineage && (
             <>
@@ -391,10 +468,10 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
               </button>
             </span>
           )}
-          {!isDraft && <ConnDot status={connStatus} />}
+          {!isDraft && !archived && <ConnDot status={connStatus} />}
           <WidthToggleButton />
           <WindowMaximizeButton />
-          {!isDraft && (
+          {!isDraft && !archived && (
             <button
               className="chat-head-btn chat-reload"
               onClick={() => void sessionController.reloadChat()}
@@ -472,6 +549,32 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
         </header>
 
         {composing ? draftBody : sessionBody}
+        {activeId && terminalOpen && (
+          <>
+            <ResizeHandle
+              side="top"
+              label="Resize terminal"
+              value={terminalHeight}
+              min={MIN_TERMINAL_HEIGHT}
+              max={MAX_TERMINAL_HEIGHT}
+              defaultValue={DEFAULT_TERMINAL_HEIGHT}
+              onChange={handleTerminalResize}
+              onCommit={handleTerminalCommit}
+              onReset={handleTerminalReset}
+            />
+            <div className="terminal-drawer" style={{ height: `${terminalHeight}px` }}>
+              <Suspense
+                fallback={
+                  <div className="terminal-panel terminal-fallback" role="status">
+                    Loading terminal…
+                  </div>
+                }
+              >
+                <TerminalPanel chatId={activeId} onClose={() => setTerminalOpen(false)} />
+              </Suspense>
+            </div>
+          </>
+        )}
       </div>
 
       {activeId && showTree && (
@@ -498,6 +601,14 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
           className="ftree-backdrop"
           onClick={() => setShowTree(false)}
           aria-hidden
+        />
+      )}
+      {iconPickerOpen && activeId && (
+        <ThreadIconPicker
+          icon={activeSummary?.icon ?? null}
+          title={activeSummary?.title}
+          onSelect={(icon) => void sessionController.setChatIcon(activeId, icon)}
+          onClose={() => setIconPickerOpen(false)}
         />
       )}
     </main>

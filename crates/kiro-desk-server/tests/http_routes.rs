@@ -1909,3 +1909,731 @@ async fn office_hub_route_requires_auth_and_lists_live_sessions() {
 
     env.state.manager.dispose_all();
 }
+
+#[tokio::test]
+async fn chat_archive_and_icon_persist_and_block_acp_spawn() {
+    let env = TestEnv::new("tok");
+    let cookie = env.cookie_from_login();
+
+    let (st, _, created) = env
+        .json_req(Method::POST, "/api/chats", Some(&cookie), Some(json!({})))
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let chat_id = created["summary"]["chatId"].as_str().unwrap().to_string();
+
+    // Both routes require authentication.
+    let (st, _, _) = env
+        .json_req(
+            Method::POST,
+            &format!("/api/chats/{chat_id}/archive"),
+            None,
+            Some(json!({ "archived": true })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _, _) = env
+        .json_req(
+            Method::POST,
+            &format!("/api/chats/{chat_id}/icon"),
+            None,
+            Some(json!({ "icon": "🦀" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    // Invalid bodies and unknown chats.
+    let (st, _, _) = env
+        .json_req(
+            Method::POST,
+            &format!("/api/chats/{chat_id}/archive"),
+            Some(&cookie),
+            Some(json!({ "archived": "yes" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _, _) = env
+        .json_req(
+            Method::POST,
+            "/api/chats/unknown-chat/archive",
+            Some(&cookie),
+            Some(json!({ "archived": true })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _, _) = env
+        .json_req(
+            Method::POST,
+            "/api/chats/unknown-chat/icon",
+            Some(&cookie),
+            Some(json!({ "icon": "x" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Icon validation and persistence.
+    let (st, _, _) = env
+        .json_req(
+            Method::POST,
+            &format!("/api/chats/{chat_id}/icon"),
+            Some(&cookie),
+            Some(json!({ "icon": "🦀" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    for bad in [
+        json!({}),
+        json!({ "icon": 42 }),
+        json!({ "icon": "" }),
+        json!({ "icon": "bad icon" }),
+        json!({ "icon": "a/b" }),
+        json!({ "icon": "x".repeat(33) }),
+    ] {
+        let (st, _, _) = env
+            .json_req(
+                Method::POST,
+                &format!("/api/chats/{chat_id}/icon"),
+                Some(&cookie),
+                Some(bad),
+            )
+            .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+    }
+    let (_, _, list) = env
+        .json_req(Method::GET, "/api/chats", Some(&cookie), None)
+        .await;
+    let row = list["chats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["chatId"] == chat_id.as_str())
+        .unwrap();
+    assert_eq!(row["icon"], "🦀");
+    assert!(row.get("archived").is_none());
+
+    // Archiving persists in list/detail, drops the live process, and hides the chat
+    // from the office without spawning a replacement.
+    let (st, _, _) = env
+        .json_req(
+            Method::POST,
+            &format!("/api/chats/{chat_id}/archive"),
+            Some(&cookie),
+            Some(json!({ "archived": true })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, _, list) = env
+        .json_req(Method::GET, "/api/chats", Some(&cookie), None)
+        .await;
+    let row = list["chats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["chatId"] == chat_id.as_str())
+        .unwrap();
+    assert_eq!(row["archived"], true);
+    let (_, _, detail) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/chats/{chat_id}"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(detail["summary"]["archived"], true);
+    assert_eq!(env.state.manager.live_count(), 0);
+    let (_, _, office) = env
+        .json_req(Method::GET, "/api/office", Some(&cookie), None)
+        .await;
+    assert!(
+        office["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["chatId"] != chat_id.as_str())
+    );
+
+    let (st, _, err) = env
+        .json_req(
+            Method::POST,
+            &format!("/api/chats/{chat_id}/prompt"),
+            Some(&cookie),
+            Some(json!({ "prompt": [{ "type": "text", "text": "hello" }] })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(err["error"].as_str().unwrap().contains("archived"));
+    assert_eq!(env.state.manager.live_count(), 0);
+
+    // Unarchiving restores the interactive state, and null clears the icon.
+    let (st, _, _) = env
+        .json_req(
+            Method::POST,
+            &format!("/api/chats/{chat_id}/archive"),
+            Some(&cookie),
+            Some(json!({ "archived": false })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _, _) = env
+        .json_req(
+            Method::POST,
+            &format!("/api/chats/{chat_id}/icon"),
+            Some(&cookie),
+            Some(json!({ "icon": null })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, _, list) = env
+        .json_req(Method::GET, "/api/chats", Some(&cookie), None)
+        .await;
+    let row = list["chats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["chatId"] == chat_id.as_str())
+        .unwrap();
+    assert!(row.get("archived").is_none());
+    assert!(row.get("icon").is_none());
+
+    // Persisted across an immediate DB read (files keep 0600 on Unix).
+    let row = env
+        .state
+        .db
+        .get_chat(&chat_id)
+        .expect("get chat")
+        .expect("chat row");
+    assert!(!row.archived);
+    assert_eq!(row.icon, None);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(env.data_dir.join("kiro-desk.db"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    env.state.manager.dispose_all();
+}
+
+#[tokio::test]
+async fn workspace_fs_mutations_are_confined() {
+    let env = TestEnv::new("tok");
+    let cookie = env.cookie_from_login();
+
+    let ws = env.file_root.join("fs-ws");
+    let shared = env.file_root.join("fs-shared");
+    let outside = env.outside_dir.join("fs-outside");
+    std::fs::create_dir_all(ws.join("docs")).unwrap();
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(shared.join("ok.txt"), "ok").unwrap();
+    std::fs::write(outside.join("secret.txt"), "secret").unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(shared.join("ok.txt"), ws.join("ok_link.txt")).unwrap();
+        std::os::unix::fs::symlink(&outside, ws.join("escape_dir")).unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.txt"), ws.join("escape.txt")).unwrap();
+    }
+
+    let (st, _, created) = env
+        .json_req(
+            Method::POST,
+            "/api/chats",
+            Some(&cookie),
+            Some(json!({ "cwd": ws.to_string_lossy() })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let chat_id = created["summary"]["chatId"].as_str().unwrap().to_string();
+
+    let fs_post = |path: &str, body: Value| {
+        let uri = format!("/api/chats/{chat_id}/fs/{path}");
+        let env_ref = &env;
+        let cookie_ref = &cookie;
+        async move {
+            env_ref
+                .json_req(Method::POST, &uri, Some(cookie_ref), Some(body))
+                .await
+        }
+    };
+
+    // Auth required.
+    let (st, _, _) = env
+        .json_req(
+            Method::POST,
+            &format!("/api/chats/{chat_id}/fs/create"),
+            None,
+            Some(json!({ "parentPath": "", "name": "x", "kind": "file" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    // Create file and directory; duplicate conflicts.
+    let (st, _, res) = fs_post(
+        "create",
+        json!({ "parentPath": "", "name": "notes.txt", "kind": "file" }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(res["path"], "notes.txt");
+    assert!(ws.join("notes.txt").is_file());
+
+    let (st, _, _) = fs_post(
+        "create",
+        json!({ "parentPath": "", "name": "notes.txt", "kind": "file" }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+
+    let (st, _, res) = fs_post(
+        "create",
+        json!({ "parentPath": "", "name": "scripts", "kind": "directory" }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(res["path"], "scripts");
+    assert!(ws.join("scripts").is_dir());
+
+    let (st, _, res) = fs_post(
+        "create",
+        json!({ "parentPath": "scripts", "name": "run.sh", "kind": "file" }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(res["path"], "scripts/run.sh");
+    assert!(ws.join("scripts/run.sh").is_file());
+
+    // Bad names, kinds, and escaping parents.
+    for body in [
+        json!({ "parentPath": "", "name": "x", "kind": "symlink" }),
+        json!({ "parentPath": "", "name": "../evil.txt", "kind": "file" }),
+        json!({ "parentPath": "", "name": "a/b.txt", "kind": "file" }),
+        json!({ "parentPath": "", "name": "a\\b.txt", "kind": "file" }),
+        json!({ "parentPath": "", "name": "..", "kind": "file" }),
+        json!({ "parentPath": "../outside", "name": "evil.txt", "kind": "file" }),
+    ] {
+        let (st, _, _) = fs_post("create", body).await;
+        assert!(
+            st == StatusCode::BAD_REQUEST || st == StatusCode::FORBIDDEN,
+            "unexpected status {st}"
+        );
+    }
+    #[cfg(unix)]
+    {
+        let (st, _, _) = fs_post(
+            "create",
+            json!({ "parentPath": "escape_dir", "name": "evil.txt", "kind": "file" }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        let (st, _, _) = fs_post(
+            "create",
+            json!({ "parentPath": "", "name": "escape.txt", "kind": "file" }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        assert!(!outside.join("evil.txt").exists());
+    }
+
+    // Rename: happy path, conflicts, missing, and escapes.
+    let (st, _, res) = fs_post(
+        "rename",
+        json!({ "path": "notes.txt", "newName": "renamed.txt" }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(res["path"], "renamed.txt");
+    assert!(!ws.join("notes.txt").exists());
+    assert!(ws.join("renamed.txt").is_file());
+
+    let (st, _, _) = fs_post(
+        "rename",
+        json!({ "path": "renamed.txt", "newName": "scripts" }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, _, _) = fs_post(
+        "rename",
+        json!({ "path": "missing.txt", "newName": "other.txt" }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    for (path, new_name) in [
+        ("../outside/secret.txt", "stolen.txt"),
+        ("renamed.txt", "../escape.txt"),
+        ("renamed.txt", "nested/x.txt"),
+        ("renamed.txt", ".."),
+    ] {
+        let (st, _, _) = fs_post("rename", json!({ "path": path, "newName": new_name })).await;
+        assert!(
+            st == StatusCode::BAD_REQUEST || st == StatusCode::FORBIDDEN,
+            "unexpected status {st} for {path} -> {new_name}"
+        );
+    }
+    let (st, _, _) = fs_post("rename", json!({ "path": "", "newName": "x.txt" })).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _, _) = fs_post("rename", json!({ "path": ".", "newName": "x.txt" })).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    #[cfg(unix)]
+    {
+        let (st, _, _) = fs_post(
+            "rename",
+            json!({ "path": "escape.txt", "newName": "moved.txt" }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        let (st, _, _) = fs_post(
+            "rename",
+            json!({ "path": "renamed.txt", "newName": "escape.txt" }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        assert!(outside.join("secret.txt").is_file());
+    }
+
+    // Delete: recursive directory, file, missing, root refusal, and escapes.
+    let (st, _, _) = fs_post(
+        "create",
+        json!({ "parentPath": "scripts", "name": "nested.txt", "kind": "file" }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _, _) = fs_post("delete", json!({ "path": "scripts" })).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!ws.join("scripts").exists());
+
+    let (st, _, _) = fs_post("delete", json!({ "path": "renamed.txt" })).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!ws.join("renamed.txt").exists());
+
+    let (st, _, _) = fs_post("delete", json!({ "path": "missing.txt" })).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    for path in ["", ".", "../outside/secret.txt"] {
+        let (st, _, _) = fs_post("delete", json!({ "path": path })).await;
+        assert!(
+            st == StatusCode::BAD_REQUEST || st == StatusCode::FORBIDDEN,
+            "unexpected status {st} for delete {path}"
+        );
+    }
+    assert!(ws.is_dir());
+    assert!(outside.join("secret.txt").is_file());
+    #[cfg(unix)]
+    {
+        let (st, _, _) = fs_post("delete", json!({ "path": "escape.txt" })).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        assert!(outside.join("secret.txt").is_file());
+    }
+
+    env.state.manager.dispose_all();
+}
+
+#[tokio::test]
+async fn git_status_reports_per_file_numstat_and_untracked_line_stats() {
+    let env = TestEnv::new("tok");
+    let cookie = env.cookie_from_login();
+
+    let repo = env.file_root.join("git-stats");
+    std::fs::create_dir_all(&repo).unwrap();
+    let run_git = |args: &[&str]| {
+        let out = StdCommand::new("git")
+            .args(args)
+            .current_dir(&repo)
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com")
+            .output()
+            .expect("run git");
+        assert!(
+            out.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    run_git(&["init", "-q"]);
+    run_git(&["config", "user.name", "Test"]);
+    run_git(&["config", "user.email", "test@example.com"]);
+    run_git(&["config", "commit.gpgsign", "false"]);
+
+    std::fs::write(repo.join("a.txt"), "one\ntwo\nthree\n").unwrap();
+    std::fs::write(repo.join("b.txt"), "keep\n").unwrap();
+    run_git(&["add", "a.txt", "b.txt"]);
+    run_git(&["commit", "-q", "-m", "initial"]);
+
+    // Unstaged edit to a.txt: -1 +1. Staged edit to b.txt: +1. Untracked text file: +2.
+    std::fs::write(repo.join("a.txt"), "one\nthree\nfour\n").unwrap();
+    std::fs::write(repo.join("b.txt"), "keep\nadded\n").unwrap();
+    run_git(&["add", "b.txt"]);
+    std::fs::write(repo.join("new.txt"), "n1\nn2\n").unwrap();
+    std::fs::write(repo.join("blob.bin"), b"\x00\x01\x02binary").unwrap();
+
+    let (st, _, created) = env
+        .json_req(
+            Method::POST,
+            "/api/chats",
+            Some(&cookie),
+            Some(json!({ "cwd": repo.to_string_lossy() })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let chat_id = created["summary"]["chatId"].as_str().unwrap().to_string();
+
+    let (st, _, status) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/chats/{chat_id}/git/status"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(status["isRepo"], true);
+    let files = status["files"].as_array().unwrap();
+    let file = |path: &str| {
+        files
+            .iter()
+            .find(|f| f["path"] == path)
+            .unwrap_or_else(|| panic!("missing file {path}"))
+    };
+    assert_eq!(file("a.txt")["additions"], 1);
+    assert_eq!(file("a.txt")["deletions"], 1);
+    assert_eq!(file("b.txt")["additions"], 1);
+    assert_eq!(file("b.txt")["deletions"], 0);
+    assert_eq!(file("new.txt")["untracked"], true);
+    assert_eq!(file("new.txt")["additions"], 2);
+    assert_eq!(file("new.txt")["deletions"], 0);
+    // Binary untracked files are not line-counted.
+    assert!(file("blob.bin").get("additions").is_none());
+    assert_eq!(status["totalAdditions"], 4);
+    assert_eq!(status["totalDeletions"], 1);
+
+    env.state.manager.dispose_all();
+}
+
+#[tokio::test]
+async fn kiro_config_aggregates_project_and_global_without_secrets() {
+    let env = TestEnv::new("tok");
+    let cookie = env.cookie_from_login();
+
+    let ws = env.file_root.join("config-proj");
+    std::fs::create_dir_all(ws.join(".kiro/agents")).unwrap();
+    std::fs::create_dir_all(ws.join(".kiro/skills/local-skill")).unwrap();
+    std::fs::create_dir_all(ws.join(".kiro/steering")).unwrap();
+    std::fs::create_dir_all(ws.join(".kiro/settings")).unwrap();
+
+    // Project agents: metadata stack + inferred stack + escaping symlink.
+    std::fs::write(
+        ws.join(".kiro/agents/rust-reviewer.json"),
+        json!({
+            "name": "rust-reviewer",
+            "description": "Reviews Rust code",
+            "stack": "Rust",
+            "env": { "API_TOKEN": "secret-token-123" },
+            "apiKey": "top-secret-key"
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        ws.join(".kiro/agents/react-dev.json"),
+        json!({ "name": "react-dev", "description": "Builds React UIs" }).to_string(),
+    )
+    .unwrap();
+    let outside_agent = env.outside_dir.join("leak-agent.json");
+    std::fs::write(
+        &outside_agent,
+        json!({ "name": "leak-agent", "description": "Should be skipped" }).to_string(),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside_agent, ws.join(".kiro/agents/leak.json")).unwrap();
+
+    // Project skill, steering rule, and MCP config.
+    std::fs::write(
+        ws.join(".kiro/skills/local-skill/SKILL.md"),
+        "---\nname: local-skill\ndescription: Local skill\n---\nBody\n",
+    )
+    .unwrap();
+    std::fs::write(
+        ws.join(".kiro/steering/style.md"),
+        "---\nname: style\ndescription: House style\ninclusion: always\n---\nUse tabs.\n",
+    )
+    .unwrap();
+    let outside_steering = env.outside_dir.join("leak.md");
+    std::fs::write(&outside_steering, "---\nname: leak\n---\n").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside_steering, ws.join(".kiro/steering/leak.md")).unwrap();
+    std::fs::write(
+        ws.join(".kiro/settings/mcp.json"),
+        json!({
+            "mcpServers": {
+                "proj-mcp": {
+                    "command": "node",
+                    "args": ["server.js"],
+                    "env": { "SECRET_ENV": "mcp-secret-value" },
+                    "disabled": true
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    // Global config under kiro_home (parent of sessions_dir).
+    let kiro_home = env.sessions_dir.parent().unwrap();
+    std::fs::create_dir_all(kiro_home.join("agents")).unwrap();
+    std::fs::create_dir_all(kiro_home.join("skills/global-skill")).unwrap();
+    std::fs::create_dir_all(kiro_home.join("steering")).unwrap();
+    std::fs::create_dir_all(kiro_home.join("settings")).unwrap();
+    std::fs::write(
+        kiro_home.join("agents/global-agent.json"),
+        json!({ "name": "global-agent", "description": "Global helper", "stack": "shared" })
+            .to_string(),
+    )
+    .unwrap();
+    // Duplicate name: project definition wins.
+    std::fs::write(
+        kiro_home.join("agents/rust-reviewer.json"),
+        json!({ "name": "rust-reviewer", "description": "Global duplicate" }).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        kiro_home.join("skills/global-skill/SKILL.md"),
+        "---\nname: global-skill\ndescription: Global skill\n---\n",
+    )
+    .unwrap();
+    std::fs::write(
+        kiro_home.join("steering/global-rule.md"),
+        "---\nname: global-rule\ndescription: Global rule\n---\n",
+    )
+    .unwrap();
+    std::fs::write(
+        kiro_home.join("settings/mcp.json"),
+        json!({
+            "mcpServers": {
+                "global-mcp": {
+                    "url": "https://example.test/mcp",
+                    "env": { "GLOBAL_TOKEN": "global-secret-token" }
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let (st, _, created) = env
+        .json_req(
+            Method::POST,
+            "/api/chats",
+            Some(&cookie),
+            Some(json!({ "cwd": ws.to_string_lossy() })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let chat_id = created["summary"]["chatId"].as_str().unwrap().to_string();
+
+    // Auth required and unknown chats 404.
+    let (st, _, _) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/chats/{chat_id}/kiro-config"),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _, _) = env
+        .json_req(
+            Method::GET,
+            "/api/chats/unknown-chat/kiro-config",
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    let (st, _, body) = env
+        .json_req(
+            Method::GET,
+            &format!("/api/chats/{chat_id}/kiro-config"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+
+    // No secret environment values or API keys leak anywhere in the response.
+    let serialized = body.to_string();
+    for secret in [
+        "secret-token-123",
+        "top-secret-key",
+        "mcp-secret-value",
+        "global-secret-token",
+    ] {
+        assert!(!serialized.contains(secret), "leaked secret: {secret}");
+    }
+
+    // Agents: project metadata stack, inferred stack, global agent; duplicate & escape excluded.
+    let agents = body["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 3);
+    let rust = agents
+        .iter()
+        .find(|a| a["name"] == "rust-reviewer")
+        .unwrap();
+    assert_eq!(rust["scope"], "project");
+    assert_eq!(rust["stack"], "Rust");
+    assert_eq!(rust["group"], "Rust");
+    assert_eq!(rust["description"], "Reviews Rust code");
+    assert_eq!(rust["relativePath"], ".kiro/agents/rust-reviewer.json");
+    assert_eq!(rust["config"]["apiKey"], "[redacted]");
+    assert_eq!(rust["config"]["env"]["API_TOKEN"], "[redacted]");
+    let react = agents.iter().find(|a| a["name"] == "react-dev").unwrap();
+    assert_eq!(react["stack"], "react");
+    assert_eq!(react["group"], "react");
+    let global = agents.iter().find(|a| a["name"] == "global-agent").unwrap();
+    assert_eq!(global["scope"], "global");
+    assert_eq!(global["group"], "shared");
+    assert!(global.get("relativePath").is_none());
+    assert!(!agents.iter().any(|a| a["name"] == "leak-agent"));
+
+    // Skills: project + global.
+    let skills = body["skills"].as_array().unwrap();
+    let local = skills.iter().find(|s| s["name"] == "local-skill").unwrap();
+    assert_eq!(local["scope"], "project");
+    assert_eq!(local["description"], "Local skill");
+    assert_eq!(local["relativePath"], ".kiro/skills/local-skill/SKILL.md");
+    let global_skill = skills.iter().find(|s| s["name"] == "global-skill").unwrap();
+    assert_eq!(global_skill["scope"], "global");
+
+    // Steering rules: project + global, escape skipped.
+    let steering = body["steering"].as_array().unwrap();
+    let style = steering.iter().find(|s| s["name"] == "style").unwrap();
+    assert_eq!(style["scope"], "project");
+    assert_eq!(style["inclusion"], "always");
+    assert_eq!(style["relativePath"], ".kiro/steering/style.md");
+    assert!(
+        steering
+            .iter()
+            .any(|s| s["name"] == "global-rule" && s["scope"] == "global")
+    );
+    assert!(!steering.iter().any(|s| s["name"] == "leak"));
+
+    // MCP servers: project + global, env keys exposed but not values.
+    let servers = body["mcpServers"].as_array().unwrap();
+    let proj = servers.iter().find(|s| s["name"] == "proj-mcp").unwrap();
+    assert_eq!(proj["scope"], "project");
+    assert_eq!(proj["command"], "node");
+    assert_eq!(proj["args"], json!(["server.js"]));
+    assert_eq!(proj["envKeys"], json!(["SECRET_ENV"]));
+    assert_eq!(proj["disabled"], true);
+    let glob = servers.iter().find(|s| s["name"] == "global-mcp").unwrap();
+    assert_eq!(glob["scope"], "global");
+    assert_eq!(glob["url"], "https://example.test/mcp");
+    assert_eq!(glob["envKeys"], json!(["GLOBAL_TOKEN"]));
+
+    env.state.manager.dispose_all();
+}

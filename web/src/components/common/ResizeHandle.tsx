@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 const KEY_STEP = 16;
 
 export interface ResizeHandleProps {
-  side: 'left' | 'right';
+  side: 'left' | 'right' | 'top';
   value: number;
   min: number;
   max: number;
@@ -46,6 +46,7 @@ export function ResizeHandle({
     cleanupRef.current?.();
 
     const startX = e.clientX;
+    const startY = e.clientY;
     const startValue = value;
     let latestValue = startValue;
 
@@ -60,7 +61,12 @@ export function ResizeHandle({
     };
 
     const onPointerMove = (ev: PointerEvent) => {
-      const delta = side === 'left' ? ev.clientX - startX : startX - ev.clientX;
+      const delta =
+        side === 'left'
+          ? ev.clientX - startX
+          : side === 'right'
+            ? startX - ev.clientX
+            : startY - ev.clientY;
       latestValue = startValue + delta;
       onChangeRef.current(latestValue);
     };
@@ -77,7 +83,12 @@ export function ResizeHandle({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'ArrowRight') {
+    if (side === 'top' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      const next = value + (e.key === 'ArrowUp' ? KEY_STEP : -KEY_STEP);
+      onChange(next);
+      onCommit?.(next);
+    } else if (e.key === 'ArrowRight') {
       e.preventDefault();
       const next = value + (side === 'left' ? KEY_STEP : -KEY_STEP);
       onChange(next);
@@ -109,7 +120,7 @@ export function ResizeHandle({
   return (
     <div
       role="separator"
-      aria-orientation="vertical"
+      aria-orientation={side === 'top' ? 'horizontal' : 'vertical'}
       aria-label={label}
       aria-valuemin={min}
       aria-valuemax={max}

@@ -879,6 +879,37 @@ impl SessionManager {
         Ok(())
     }
 
+    pub fn archive_chat(&self, chat_id: &str, archived: bool) -> Result<(), SessionError> {
+        let live = self.live_session_for_chat(chat_id);
+        if archived && let Some(s) = &live {
+            let st = s.state.lock().expect("session state");
+            if st.running {
+                return Err(SessionError::Conflict(
+                    "Cannot archive a chat while a turn is running".to_string(),
+                ));
+            }
+        }
+        if !self.inner.db.set_chat_archived(chat_id, archived)? {
+            return Err(SessionError::NotFound(format!("Unknown chat: {chat_id}")));
+        }
+        if archived && let Some(s) = live {
+            let proc = s.state.lock().expect("session state").proc.take();
+            if let Some(proc) = proc {
+                proc.dispose();
+            }
+        }
+        self.emit_state_changed(chat_id);
+        Ok(())
+    }
+
+    pub fn set_chat_icon(&self, chat_id: &str, icon: Option<&str>) -> Result<(), SessionError> {
+        if !self.inner.db.set_chat_icon(chat_id, icon)? {
+            return Err(SessionError::NotFound(format!("Unknown chat: {chat_id}")));
+        }
+        self.emit_state_changed(chat_id);
+        Ok(())
+    }
+
     pub fn set_permission_mode(
         &self,
         chat_id: &str,
@@ -1089,6 +1120,17 @@ impl SessionManager {
 
     /// Gets or spawns the supervised [`KiroProcess`] for `s`.
     async fn ensure_proc(&self, s: &Arc<Session>) -> Result<Arc<KiroProcess>, SessionError> {
+        let chat_id = s.state.lock().expect("session state").chat_id.clone();
+        if self
+            .inner
+            .db
+            .get_chat(&chat_id)?
+            .is_some_and(|row| row.archived)
+        {
+            return Err(SessionError::Conflict(
+                "Chat is archived. Unarchive it to continue.".to_string(),
+            ));
+        }
         {
             let st = s.state.lock().expect("session state");
             if let Some(proc) = &st.proc {
@@ -3243,6 +3285,8 @@ impl SessionManager {
             },
             running: live_view.as_ref().is_some_and(|l| l.running),
             pinned: chat.pinned,
+            archived: chat.archived,
+            icon: chat.icon.clone(),
             source: chat.source,
             context_usage_percentage,
             permission_mode: Some(chat.permission_mode),
@@ -4092,7 +4136,7 @@ impl SessionManager {
     /// (`liveness == Live`), running, or waiting for the user; returns `None` otherwise.
     fn office_session_view(&self, chat_id: &str) -> Option<OfficeSessionView> {
         let chat = self.inner.db.get_chat(chat_id).ok().flatten()?;
-        if chat.ephemeral {
+        if chat.ephemeral || chat.archived {
             return None;
         }
         let live = chat.session_id.as_deref().and_then(|sid| {

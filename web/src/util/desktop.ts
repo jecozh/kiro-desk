@@ -1,3 +1,7 @@
+import type { EditorInfo } from '@kiro-desk/shared';
+
+export type { EditorInfo } from '@kiro-desk/shared';
+
 export interface DesktopServerInfo {
   url: string;
   lanUrl?: string;
@@ -10,7 +14,11 @@ export interface DesktopSettingsSnapshot {
   openAtLogin: boolean;
   canSetOpenAtLogin: boolean;
   appVersion: string;
+  confirmOnQuit?: boolean;
+  closeToTray?: boolean;
 }
+
+export const DESKTOP_FILES_DROPPED_EVENT = 'kiro-desktop:files-dropped';
 
 export interface LanAccessResult {
   ok: boolean;
@@ -43,9 +51,16 @@ export interface KiroDesktopBridge {
   getDesktopSettings?(): Promise<DesktopSettingsSnapshot>;
   setOpenAtLogin?(enabled: boolean): Promise<DesktopSettingsSnapshot>;
   setLanAccess?(enabled: boolean): Promise<LanAccessResult>;
+  setQuitPreferences?(
+    confirmOnQuit: boolean,
+    closeToTray: boolean,
+  ): Promise<DesktopSettingsSnapshot>;
   copyLanToken?(): Promise<{ ok: boolean }>;
-  checkForUpdate?(): Promise<UpdateCheckResult>;
+  checkForUpdate?(opts?: { silent?: boolean }): Promise<UpdateCheckResult>;
   installUpdate?(): Promise<InstallUpdateResult>;
+  detectEditors?(): Promise<EditorInfo[]>;
+  openInEditor?(targetPath: string, editorId: string): Promise<boolean>;
+  startDragging?(): Promise<void>;
   toggleMaximize?(): Promise<boolean>;
   isMaximized?(): Promise<boolean>;
 }
@@ -88,9 +103,19 @@ function createTauriFallbackBridge(internals: TauriInternals): KiroDesktopBridge
       invoke<DesktopSettingsSnapshot>('set_open_at_login', { enabled }),
     setLanAccess: (enabled: boolean) =>
       invoke<LanAccessResult>('set_lan_access', { enabled }),
+    setQuitPreferences: (confirmOnQuit: boolean, closeToTray: boolean) =>
+      invoke<DesktopSettingsSnapshot>('set_quit_preferences', {
+        confirmOnQuit,
+        closeToTray,
+      }),
     copyLanToken: () => invoke<{ ok: boolean }>('copy_lan_token'),
-    checkForUpdate: () => invoke<UpdateCheckResult>('check_for_update'),
+    checkForUpdate: (opts?: { silent?: boolean }) =>
+      invoke<UpdateCheckResult>('check_for_update', { silent: Boolean(opts?.silent) }),
     installUpdate: () => invoke<InstallUpdateResult>('install_update'),
+    detectEditors: () => invoke<EditorInfo[]>('detect_editors'),
+    openInEditor: (targetPath: string, editorId: string) =>
+      invoke<boolean>('open_in_editor', { targetPath, editorId }),
+    startDragging: () => invoke<void>('plugin:window|start_dragging'),
     toggleMaximize: () => invoke<boolean>('toggle_maximize'),
     isMaximized: () => invoke<boolean>('is_maximized'),
   };
@@ -178,22 +203,64 @@ export async function setLanAccess(enabled: boolean): Promise<LanAccessResult | 
   return bridge.setLanAccess(enabled);
 }
 
+export async function setQuitPreferences(
+  confirmOnQuit: boolean,
+  closeToTray: boolean,
+): Promise<DesktopSettingsSnapshot | null> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.setQuitPreferences !== 'function') return null;
+  return bridge.setQuitPreferences(confirmOnQuit, closeToTray);
+}
+
 export async function copyLanToken(): Promise<{ ok: boolean }> {
   const bridge = getBridge();
   if (!bridge || typeof bridge.copyLanToken !== 'function') return { ok: false };
   return bridge.copyLanToken();
 }
 
-export async function checkForUpdate(): Promise<UpdateCheckResult | null> {
+export async function checkForUpdate(opts?: {
+  silent?: boolean;
+}): Promise<UpdateCheckResult | null> {
   const bridge = getBridge();
   if (!bridge || typeof bridge.checkForUpdate !== 'function') return null;
-  return bridge.checkForUpdate();
+  return opts ? bridge.checkForUpdate(opts) : bridge.checkForUpdate();
 }
 
 export async function installUpdate(): Promise<InstallUpdateResult | null> {
   const bridge = getBridge();
   if (!bridge || typeof bridge.installUpdate !== 'function') return null;
   return bridge.installUpdate();
+}
+
+export async function detectEditors(): Promise<EditorInfo[]> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.detectEditors !== 'function') return [];
+  return bridge.detectEditors();
+}
+
+export async function openInEditor(targetPath: string, editorId: string): Promise<boolean> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.openInEditor !== 'function') return false;
+  return bridge.openInEditor(targetPath, editorId);
+}
+
+export async function startWindowDrag(): Promise<void> {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.startDragging !== 'function') return;
+  await bridge.startDragging();
+}
+
+/** Listens for native OS file/folder drops forwarded by the desktop shell. */
+export function onFileDrop(callback: (paths: string[]) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const listener = (event: Event) => {
+    const detail = (event as CustomEvent<unknown>).detail;
+    if (!Array.isArray(detail)) return;
+    const paths = detail.filter((entry): entry is string => typeof entry === 'string');
+    if (paths.length > 0) callback(paths);
+  };
+  window.addEventListener(DESKTOP_FILES_DROPPED_EVENT, listener);
+  return () => window.removeEventListener(DESKTOP_FILES_DROPPED_EVENT, listener);
 }
 
 export async function toggleMaximize(): Promise<boolean | null> {

@@ -191,9 +191,30 @@ async fn check_github_release_fallback(current_version: &str) -> UpdateCheckResu
     }
 }
 
+/// A quiet check masks failures as "no update" so background startup checks stay silent.
+pub fn apply_quiet(result: UpdateCheckResult, quiet: bool) -> UpdateCheckResult {
+    if quiet && result.error.is_some() {
+        UpdateCheckResult {
+            available: false,
+            error: None,
+            ..result
+        }
+    } else {
+        result
+    }
+}
+
 /// Checks for an update using `tauri-plugin-updater` when signed updates are configured,
 /// falling back to the GitHub Releases API on unsigned builds.
 pub async fn check_for_update(app: &AppHandle) -> UpdateCheckResult {
+    check_for_update_with(app, false).await
+}
+
+pub async fn check_for_update_with(app: &AppHandle, quiet: bool) -> UpdateCheckResult {
+    apply_quiet(check_for_update_inner(app).await, quiet)
+}
+
+async fn check_for_update_inner(app: &AppHandle) -> UpdateCheckResult {
     let current_version = app.package_info().version.to_string();
 
     if has_configured_pubkey(app) {
@@ -345,5 +366,32 @@ mod tests {
         assert_eq!(v["latestVersion"], "1.3.0");
         assert_eq!(v["canAutoInstall"], false);
         assert!(v.get("error").is_none());
+    }
+
+    #[test]
+    fn quiet_check_masks_errors_but_keeps_available_results() {
+        let failed = UpdateCheckResult {
+            available: true,
+            current_version: "1.2.1".to_string(),
+            latest_version: None,
+            notes: None,
+            release_url: None,
+            can_auto_install: false,
+            error: Some("network down".to_string()),
+        };
+        let quiet = apply_quiet(failed, true);
+        assert!(!quiet.available);
+        assert!(quiet.error.is_none());
+
+        let ok = UpdateCheckResult {
+            available: true,
+            current_version: "1.2.1".to_string(),
+            latest_version: Some("1.3.0".to_string()),
+            notes: None,
+            release_url: None,
+            can_auto_install: true,
+            error: None,
+        };
+        assert_eq!(apply_quiet(ok.clone(), true), ok);
     }
 }

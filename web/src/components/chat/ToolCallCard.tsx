@@ -1,11 +1,12 @@
 import { memo, useEffect, useState, type ReactNode } from 'react';
 import { Collapse } from './Collapse.js';
 import { useStore, type ToolCallView } from '../../state/store.js';
-import { workspaceRelative } from '../../util/workspacePath.js';
+import { workspaceAbsolute, workspaceRelative } from '../../util/workspacePath.js';
 import { usePreferences } from '../../state/preferences.js';
-import { highlightToHtml } from '../../util/highlighter.js';
-import { lineDiff, type DiffLine } from '../../util/diff.js';
+import { highlightLinesToHtml, highlightToHtml } from '../../util/highlighter.js';
+import { lineDiff, numberDiffLines } from '../../util/diff.js';
 import { lazyImageProps } from '../../util/lazyImage.js';
+import { detectEditors, isDesktop, openInEditor } from '../../util/desktop.js';
 import {
   classifyTool,
   firstDiff,
@@ -18,8 +19,9 @@ import {
   toolPhrase,
   runSummary,
 } from '../../util/toolRender.js';
-import { ChevronIcon, WarningIcon } from '../common/icons.js';
+import { ChevronIcon, CodeIcon, FilesIcon, WarningIcon } from '../common/icons.js';
 import { MarkdownRenderer } from './MarkdownRenderer.js';
+import { DiffViewer } from './DiffViewer.js';
 import { prettyWidgetTitle, widgetCallOf } from '../../util/widgetCall.js';
 import { choiceCallOf } from '../../util/choiceCall.js';
 import { isSubagentCall } from '../../util/subagentCall.js';
@@ -421,25 +423,58 @@ function FileHeading({ path }: { path: string }) {
   const activeId = useStore((s) => (readOnly ? null : s.activeId));
   const cwd = useStore((s) => s.chats.find((x) => x.chatId === s.activeId)?.cwd ?? '');
   const openFilePreview = useStore((s) => s.openFilePreview);
+  const revealInFileTree = useStore((s) => s.revealInFileTree);
   const relative = activeId ? workspaceRelative(cwd, path) : null;
   const shown = relative ?? path;
+  const absolute = workspaceAbsolute(cwd, path);
+  const desktop = isDesktop();
 
-  if (!relative) {
-    return (
-      <div className="toolcall-file" title={path}>
-        <span className="toolcall-file-name is-plain">{shown}</span>
-      </div>
-    );
-  }
+  const openEditor = () => {
+    if (!absolute) return;
+    void (async () => {
+      const editors = await detectEditors();
+      const editor = editors.find((e) => e.installed) ?? editors[0];
+      await openInEditor(absolute, editor?.id ?? 'vscode');
+    })();
+  };
+
   return (
     <div className="toolcall-file">
-      <button
-        className="toolcall-file-name"
-        onClick={() => openFilePreview(relative)}
-        title={`Preview ${path}`}
-      >
-        {shown}
-      </button>
+      {relative ? (
+        <button
+          className="toolcall-file-name"
+          onClick={() => openFilePreview(relative)}
+          title={`Preview ${path}`}
+        >
+          {shown}
+        </button>
+      ) : (
+        <span className="toolcall-file-name is-plain" title={path}>
+          {shown}
+        </span>
+      )}
+      {relative && (
+        <button
+          type="button"
+          className="toolcall-file-action"
+          onClick={() => revealInFileTree(relative)}
+          title="Reveal in file tree"
+          aria-label="Reveal in file tree"
+        >
+          <FilesIcon size={13} />
+        </button>
+      )}
+      {desktop && absolute && (
+        <button
+          type="button"
+          className="toolcall-file-action"
+          onClick={openEditor}
+          title="Open in editor"
+          aria-label="Open in editor"
+        >
+          <CodeIcon size={13} />
+        </button>
+      )}
     </div>
   );
 }
@@ -463,11 +498,16 @@ function renderWrite(tool: ToolCallView): ReactNode {
   }
   const oldStr = str(inp?.oldStr);
   const newStr = str(inp?.newStr);
+  const lang = langFromPath(path);
   if (oldStr !== undefined && newStr !== undefined) {
-    return withPath(<DiffView diff={lineDiff(oldStr, newStr)} />);
+    return withPath(<DiffViewer rows={numberDiffLines(lineDiff(oldStr, newStr))} lang={lang} />);
   }
   const d = firstDiff(tool.content);
-  if (d) return withPath(<DiffView diff={lineDiff(d.oldText, d.newText)} />);
+  if (d) {
+    return withPath(
+      <DiffViewer rows={numberDiffLines(lineDiff(d.oldText, d.newText))} lang={lang} />,
+    );
+  }
   // kiro V3 writes a whole file from `text`; only a live call carries its diff.
   const text = str(inp?.text);
   if (text !== undefined) return withPath(<Code code={text} lang={langFromPath(path)} />);
@@ -478,6 +518,17 @@ function renderWrite(tool: ToolCallView): ReactNode {
 function unwrapFile(text: string): string {
   const m = /^\s*<file\b[^>]*>\s*<content>\n?([\s\S]*?)\n?<\/content>\s*<\/file>\s*$/.exec(text);
   return m ? m[1]! : text;
+}
+
+function firstReadLine(...values: unknown[]): number {
+  for (const value of values) {
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 1) return value;
+    if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+      const n = Number(value.trim());
+      if (n >= 1) return n;
+    }
+  }
+  return 1;
 }
 
 function renderRead(tool: ToolCallView): ReactNode {
@@ -495,11 +546,51 @@ function renderRead(tool: ToolCallView): ReactNode {
   const filePath = textOp ? undefined : str(inp?.path);
   const path = filePath ?? (textOp && typeof textOp.path === 'string' ? textOp.path : '');
   const lang = textOp?.mode === 'Line' || filePath ? langFromPath(path) : 'text';
+  const startLine = firstReadLine(
+    textOp?.start_line,
+    textOp?.startLine,
+    textOp?.offset,
+    inp?.start_line,
+    inp?.startLine,
+    inp?.offset,
+  );
   return (
     <>
       {path && <FileHeading path={path} />}
-      <Code code={filePath ? unwrapFile(text) : text} lang={lang} />
+      <Code
+        code={filePath ? unwrapFile(text) : text}
+        lang={lang}
+        lineNumbers
+        startLine={startLine}
+      />
     </>
+  );
+}
+
+function firstMatchLine(matches: string[]): number | undefined {
+  for (const match of matches) {
+    const m = /^\s*(\d+)\s*[:\-|]/.exec(match);
+    if (m) return Number(m[1]);
+  }
+  return undefined;
+}
+
+function GrepFileName({ file, line }: { file: string; line?: number }) {
+  const readOnly = useReadOnlyTranscript();
+  const activeId = useStore((s) => (readOnly ? null : s.activeId));
+  const cwd = useStore((s) => s.chats.find((x) => x.chatId === s.activeId)?.cwd ?? '');
+  const openFilePreview = useStore((s) => s.openFilePreview);
+  const relative = activeId ? workspaceRelative(cwd, file) : null;
+  if (!relative) return <div className="grep-fname">{file}</div>;
+  return (
+    <button
+      type="button"
+      className="grep-fname grep-fname-btn"
+      onClick={() => openFilePreview(relative, line)}
+      title={`Open ${file}`}
+    >
+      {file}
+    </button>
   );
 }
 
@@ -522,7 +613,7 @@ function renderGrep(tool: ToolCallView): ReactNode {
           const matches = o && Array.isArray(o.matches) ? o.matches.map(String) : [];
           return (
             <div key={i} className="grep-file">
-              <div className="grep-fname">{file}</div>
+              <GrepFileName file={file} line={firstMatchLine(matches)} />
               <pre className="grep-matches">{matches.join('\n')}</pre>
             </div>
           );
@@ -720,7 +811,22 @@ function renderGeneric(tool: ToolCallView): ReactNode {
   );
 }
 
-function Code({ code, lang }: { code: string; lang: string }) {
+function Code({
+  code,
+  lang,
+  lineNumbers = false,
+  startLine = 1,
+}: {
+  code: string;
+  lang: string;
+  lineNumbers?: boolean;
+  startLine?: number;
+}) {
+  if (lineNumbers) return <NumberedCode code={code} lang={lang} startLine={startLine} />;
+  return <HighlightedCode code={code} lang={lang} />;
+}
+
+function HighlightedCode({ code, lang }: { code: string; lang: string }) {
   const [html, setHtml] = useState<string | null>(null);
   const resolved = usePreferences((s) => s.resolved);
   useEffect(() => {
@@ -739,15 +845,48 @@ function Code({ code, lang }: { code: string; lang: string }) {
   );
 }
 
-function DiffView({ diff }: { diff: DiffLine[] }) {
+function splitCodeLines(code: string): string[] {
+  const lines = code.split('\n');
+  if (lines.length > 1 && lines.at(-1) === '') lines.pop();
+  return lines;
+}
+
+function NumberedCode({
+  code,
+  lang,
+  startLine,
+}: {
+  code: string;
+  lang: string;
+  startLine: number;
+}) {
+  const [lines, setLines] = useState<string[] | null>(null);
+  const resolved = usePreferences((s) => s.resolved);
+  useEffect(() => {
+    let cancelled = false;
+    highlightLinesToHtml(code, lang, resolved)
+      .then((out) => !cancelled && setLines(out))
+      .catch(() => !cancelled && setLines(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [code, lang, resolved]);
+  const text = splitCodeLines(code);
   return (
-    <div className="diff-body">
-      {diff.map((l, i) => (
-        <div key={i} className={`diff-line diff-${l.type}`}>
-          <span className="diff-sign" aria-hidden>
-            {l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}
+    <div className="toolcode toolcode-numbered linecode">
+      {text.map((line, i) => (
+        <div key={i} className="linecode-row" data-line={startLine + i}>
+          <span className="linecode-no" aria-hidden>
+            {startLine + i}
           </span>
-          <span className="diff-code">{l.text || '\u00a0'}</span>
+          {lines && lines[i] != null ? (
+            <span
+              className="linecode-text"
+              dangerouslySetInnerHTML={{ __html: lines[i] || '\u00a0' }}
+            />
+          ) : (
+            <span className="linecode-text">{line || '\u00a0'}</span>
+          )}
         </div>
       ))}
     </div>

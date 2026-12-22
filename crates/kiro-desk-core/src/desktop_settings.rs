@@ -10,12 +10,22 @@ use crate::paths::atomic_write_private;
 
 pub const DEFAULT_LAN_PORT: u16 = 4319;
 
+fn default_close_to_tray() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopSettings {
     pub lan_access: bool,
     pub lan_port: u16,
     pub open_at_login: bool,
+    /// Ask before quitting even when no task is running. Running tasks always ask.
+    #[serde(default)]
+    pub confirm_on_quit: bool,
+    /// Keep running in the tray when the window's close button is pressed.
+    #[serde(default = "default_close_to_tray")]
+    pub close_to_tray: bool,
 }
 
 impl Default for DesktopSettings {
@@ -24,6 +34,8 @@ impl Default for DesktopSettings {
             lan_access: false,
             lan_port: DEFAULT_LAN_PORT,
             open_at_login: false,
+            confirm_on_quit: false,
+            close_to_tray: true,
         }
     }
 }
@@ -58,6 +70,8 @@ fn normalize_settings(settings: &DesktopSettings) -> DesktopSettings {
             DEFAULT_LAN_PORT
         },
         open_at_login: settings.open_at_login,
+        confirm_on_quit: settings.confirm_on_quit,
+        close_to_tray: settings.close_to_tray,
     }
 }
 
@@ -79,6 +93,8 @@ pub fn load_desktop_settings(file_path: &Path) -> DesktopSettings {
         lan_access: obj.get("lanAccess") == Some(&Value::Bool(true)),
         lan_port: normalize_port_value(obj.get("lanPort")),
         open_at_login: obj.get("openAtLogin") == Some(&Value::Bool(true)),
+        confirm_on_quit: obj.get("confirmOnQuit") == Some(&Value::Bool(true)),
+        close_to_tray: obj.get("closeToTray") != Some(&Value::Bool(false)),
     }
 }
 
@@ -169,11 +185,29 @@ mod tests {
                 lan_access: true,
                 lan_port: 4319,
                 open_at_login: false,
+                confirm_on_quit: false,
+                close_to_tray: true,
             }
         );
 
         std::fs::write(&invalid, r#"{"lanAccess": false, "lanPort": 0}"#).unwrap();
         assert_eq!(load_desktop_settings(&invalid).lan_port, 4319);
+    }
+
+    #[test]
+    fn loads_quit_preferences_with_backward_compatible_defaults() {
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("desktop-settings.json");
+
+        std::fs::write(&file, r#"{"lanAccess": false, "lanPort": 4319}"#).unwrap();
+        let legacy = load_desktop_settings(&file);
+        assert!(!legacy.confirm_on_quit);
+        assert!(legacy.close_to_tray);
+
+        std::fs::write(&file, r#"{"confirmOnQuit": true, "closeToTray": false}"#).unwrap();
+        let updated = load_desktop_settings(&file);
+        assert!(updated.confirm_on_quit);
+        assert!(!updated.close_to_tray);
     }
 
     #[test]
@@ -184,6 +218,8 @@ mod tests {
             lan_access: true,
             lan_port: 8443,
             open_at_login: true,
+            confirm_on_quit: true,
+            close_to_tray: false,
         };
         save_desktop_settings(&settings_file, &input).unwrap();
         assert_eq!(load_desktop_settings(&settings_file), input);

@@ -26,10 +26,11 @@ import { removeProject, sortProjects, upsertProject } from './projects.js';
 import { classifyTurnFailure } from '../util/turnFailure.js';
 import { uuid } from '../util/uuid.js';
 import type { ConnStatus } from '../api/SessionSocket.js';
+import type { UpdateCheckResult } from '../util/desktop.js';
 
 export type ToolCallView = TranscriptToolCall;
 
-export type WorkspaceTab = 'files' | 'changes' | 'artifacts' | 'workflow';
+export type WorkspaceTab = 'files' | 'changes' | 'artifacts' | 'workflow' | 'config';
 
 interface PendingMessage {
   id: string;
@@ -100,10 +101,20 @@ export interface KiroDeskState {
   createError: string | null;
   reloadingId: string | null;
   previewPath: string | null;
+  /** Optional 1-based line the preview should scroll to and highlight. */
+  previewLine: number | null;
+  /** Set by "Reveal in file tree": FileTree expands ancestors and selects this path. */
+  revealTarget: { path: string; nonce: number } | null;
   /** Text queued for the composer (e.g. from "Ask Kiro"); the composer clears it once inserted. */
   composerInsert: { id: number; text: string } | null;
   workspacePanelOpen: boolean;
   workspacePanelTab: WorkspaceTab;
+  /** Whether the integrated terminal drawer is open (wired by the terminal task). */
+  terminalOpen: boolean;
+  /** Bumps when a command asks the Changes tab to refetch git status. */
+  gitRefreshKey: number;
+  /** Latest background desktop update check, for the sidebar badge and Settings card. */
+  desktopUpdate: UpdateCheckResult | null;
   /** Follow-up prompts queued while a turn runs, dispatched FIFO once turns finish. */
   promptQueue: QueuedPrompt[];
 
@@ -132,13 +143,18 @@ export interface KiroDeskState {
   setConnStatus: (status: ConnStatus) => void;
   setCreateError: (message: string | null) => void;
   setReloadingId: (id: string | null) => void;
-  openFilePreview: (path: string) => void;
+  openFilePreview: (path: string, line?: number | null) => void;
   insertIntoComposer: (text: string) => void;
   clearComposerInsert: () => void;
   setWorkspacePanelOpen: (open: boolean) => void;
   setWorkspacePanelTab: (tab: WorkspaceTab) => void;
+  setTerminalOpen: (open: boolean) => void;
+  toggleTerminal: () => void;
+  refreshGit: () => void;
+  setDesktopUpdate: (update: UpdateCheckResult | null) => void;
   openWorkspaceTab: (tab: WorkspaceTab) => void;
   toggleWorkspacePanel: () => void;
+  revealInFileTree: (path: string) => void;
   enqueuePrompt: (text: string) => void;
   updateQueuedPrompt: (id: string, text: string) => void;
   removeQueuedPrompt: (id: string) => void;
@@ -155,6 +171,8 @@ export interface KiroDeskState {
   markPendingSending: (id: string) => void;
   renameChatRow: (id: string, title: string) => void;
   pinChatRow: (id: string, pinned: boolean) => void;
+  setChatArchived: (id: string, archived: boolean) => void;
+  setChatIconRow: (id: string, icon: string | null) => void;
   setChatPermissionMode: (chatId: string, mode: PermissionMode) => void;
 }
 
@@ -189,23 +207,39 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   createError: null,
   reloadingId: null,
   previewPath: null,
+  previewLine: null,
+  revealTarget: null,
   composerInsert: null,
   workspacePanelOpen: false,
   workspacePanelTab: 'files',
+  terminalOpen: false,
+  gitRefreshKey: 0,
+  desktopUpdate: null,
   promptQueue: [],
 
   setConnStatus: (connStatus) => set({ connStatus }),
   setCreateError: (createError) => set({ createError }),
   setReloadingId: (reloadingId) => set({ reloadingId }),
 
-  openFilePreview: (previewPath) => set({ previewPath }),
-  closeFilePreview: () => set({ previewPath: null }),
+  openFilePreview: (previewPath, previewLine = null) =>
+    set({ previewPath, previewLine: previewPath ? previewLine : null }),
+  closeFilePreview: () => set({ previewPath: null, previewLine: null }),
   insertIntoComposer: (text) => set((s) => ({ composerInsert: { id: (s.composerInsert?.id ?? 0) + 1, text } })),
   clearComposerInsert: () => set({ composerInsert: null }),
   setWorkspacePanelOpen: (workspacePanelOpen) => set({ workspacePanelOpen }),
   setWorkspacePanelTab: (workspacePanelTab) => set({ workspacePanelTab }),
+  setTerminalOpen: (terminalOpen) => set({ terminalOpen }),
+  toggleTerminal: () => set((s) => ({ terminalOpen: !s.terminalOpen })),
+  refreshGit: () => set((s) => ({ gitRefreshKey: s.gitRefreshKey + 1 })),
+  setDesktopUpdate: (desktopUpdate) => set({ desktopUpdate }),
   openWorkspaceTab: (workspacePanelTab) => set({ workspacePanelOpen: true, workspacePanelTab }),
   toggleWorkspacePanel: () => set((s) => ({ workspacePanelOpen: !s.workspacePanelOpen })),
+  revealInFileTree: (path) =>
+    set((s) => ({
+      workspacePanelOpen: true,
+      workspacePanelTab: 'files',
+      revealTarget: { path, nonce: (s.revealTarget?.nonce ?? 0) + 1 },
+    })),
   enqueuePrompt: (text) => {
     const clean = text.trim();
     if (!clean) return;
@@ -276,6 +310,20 @@ export const useStore = create<KiroDeskState>((set, get) => ({
   pinChatRow: (id, pinned) =>
     set((s) => ({
       chats: s.chats.map((sess) => (sess.chatId === id ? { ...sess, pinned } : sess)),
+    })),
+
+  setChatArchived: (id, archived) =>
+    set((s) => ({
+      chats: s.chats.map((sess) =>
+        sess.chatId === id ? { ...sess, archived } : sess,
+      ),
+    })),
+
+  setChatIconRow: (id, icon) =>
+    set((s) => ({
+      chats: s.chats.map((sess) =>
+        sess.chatId === id ? { ...sess, icon } : sess,
+      ),
     })),
 
   setChatPermissionMode: (chatId, mode) =>
@@ -361,6 +409,8 @@ export const useStore = create<KiroDeskState>((set, get) => ({
       currentModelId: undefined,
       currentEffort: undefined,
       previewPath: null,
+      previewLine: null,
+      revealTarget: null,
       workspacePanelTab: 'files',
       subagents: [],
       officeAgents: [],

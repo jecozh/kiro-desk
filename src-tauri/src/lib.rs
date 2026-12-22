@@ -11,13 +11,14 @@ pub mod updater;
 pub mod window_state;
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, RwLock};
 
 use kiro_desk_core::config::{Config, read_settings};
-use kiro_desk_core::db::Database;
+use kiro_desk_core::db::{Database, backup_and_reset_data_dir, needs_recovery};
 use kiro_desk_core::desktop_settings::{
     DesktopSettings, discover_lan_urls, load_desktop_settings, save_desktop_settings,
     supports_open_at_login,
@@ -26,6 +27,8 @@ use kiro_desk_core::paths::{config_file_path_with, data_dir_path_with, home_dir}
 use kiro_desk_mcp::agent_file::install_agent_file;
 use kiro_desk_server::AppState;
 use rand::RngCore;
+#[cfg(target_os = "macos")]
+use tauri::LogicalPosition;
 use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
@@ -92,6 +95,11 @@ pub struct DesktopRuntime {
     allowed_origin: RwLock<String>,
     inner: AsyncMutex<RuntimeInner>,
     pre_maximize_bounds: StdMutex<Option<SavedPhysicalBounds>>,
+    #[cfg(target_os = "macos")]
+    pre_maximize_cocoa_frame: StdMutex<Option<CocoaFrame>>,
+    bounds_transitioning: AtomicBool,
+    confirm_on_quit: AtomicBool,
+    close_to_tray: AtomicBool,
     quitting: AtomicBool,
     quit_in_progress: AtomicBool,
 }
@@ -103,6 +111,8 @@ impl DesktopRuntime {
         settings: DesktopSettings,
         app_version: String,
     ) -> Self {
+        let confirm_on_quit = settings.confirm_on_quit;
+        let close_to_tray = settings.close_to_tray;
         Self {
             paths,
             shell_env,
@@ -117,6 +127,11 @@ impl DesktopRuntime {
                 last_notification_route: None,
             }),
             pre_maximize_bounds: StdMutex::new(None),
+            #[cfg(target_os = "macos")]
+            pre_maximize_cocoa_frame: StdMutex::new(None),
+            bounds_transitioning: AtomicBool::new(false),
+            confirm_on_quit: AtomicBool::new(confirm_on_quit),
+            close_to_tray: AtomicBool::new(close_to_tray),
             quitting: AtomicBool::new(false),
             quit_in_progress: AtomicBool::new(false),
         }
@@ -124,6 +139,30 @@ impl DesktopRuntime {
 
     pub fn is_quitting(&self) -> bool {
         self.quitting.load(Ordering::SeqCst)
+    }
+
+    pub fn close_to_tray(&self) -> bool {
+        self.close_to_tray.load(Ordering::SeqCst)
+    }
+
+    pub fn confirm_on_quit(&self) -> bool {
+        self.confirm_on_quit.load(Ordering::SeqCst)
+    }
+
+    pub fn path_env(&self) -> Option<OsString> {
+        self.shell_env
+            .get("PATH")
+            .map(OsString::from)
+            .or_else(|| std::env::var_os("PATH"))
+    }
+
+    pub fn file_root(&self) -> PathBuf {
+        Config::load_with(
+            |name| self.shell_env.get(name).cloned(),
+            &self.paths.home,
+            &self.paths.home,
+        )
+        .file_root
     }
 
     fn set_allowed_origin(&self, base_url: &str) {
@@ -189,7 +228,7 @@ impl DesktopRuntime {
         config.config_file = self.paths.config_file.clone();
 
         let db = Arc::new(
-            Database::open(&config.kiro_desk_data_dir)
+            Database::open_with_integrity_check(&config.kiro_desk_data_dir)
                 .map_err(|e| format!("Failed to open database: {e}"))?,
         );
         let state = Arc::new(AppState::new(config.clone(), db));
@@ -251,6 +290,8 @@ impl DesktopRuntime {
             open_at_login: inner.settings.open_at_login,
             can_set_open_at_login: supports_open_at_login(),
             app_version: app_version.to_string(),
+            confirm_on_quit: inner.settings.confirm_on_quit,
+            close_to_tray: inner.settings.close_to_tray,
         }
     }
 
@@ -324,6 +365,26 @@ impl DesktopRuntime {
     pub async fn set_last_notification_route(&self, route: String) {
         let mut guard = self.inner.lock().await;
         guard.last_notification_route = Some(route);
+    }
+
+    pub async fn update_quit_preferences(
+        &self,
+        confirm_on_quit: Option<bool>,
+        close_to_tray: Option<bool>,
+    ) -> DesktopSettingsSnapshot {
+        let mut guard = self.inner.lock().await;
+        if let Some(value) = confirm_on_quit {
+            guard.settings.confirm_on_quit = value;
+        }
+        if let Some(value) = close_to_tray {
+            guard.settings.close_to_tray = value;
+        }
+        let _ = save_desktop_settings(&self.paths.desktop_settings_path, &guard.settings);
+        self.confirm_on_quit
+            .store(guard.settings.confirm_on_quit, Ordering::SeqCst);
+        self.close_to_tray
+            .store(guard.settings.close_to_tray, Ordering::SeqCst);
+        Self::snapshot_from(&guard, &self.app_version)
     }
 
     pub async fn update_open_at_login(
@@ -589,9 +650,22 @@ pub fn build_initialization_script() -> String {
       getDesktopSettings: function () {{ return invoke('get_desktop_settings'); }},
       setOpenAtLogin: function (enabled) {{ return invoke('set_open_at_login', {{ enabled: Boolean(enabled) }}); }},
       setLanAccess: function (enabled) {{ return invoke('set_lan_access', {{ enabled: Boolean(enabled) }}); }},
+      setQuitPreferences: function (confirmOnQuit, closeToTray) {{
+        return invoke('set_quit_preferences', {{
+          confirmOnQuit: Boolean(confirmOnQuit),
+          closeToTray: Boolean(closeToTray),
+        }});
+      }},
       copyLanToken: function () {{ return invoke('copy_lan_token'); }},
-      checkForUpdate: function () {{ return invoke('check_for_update'); }},
+      checkForUpdate: function (opts) {{
+        return invoke('check_for_update', {{ silent: Boolean(opts && opts.silent) }});
+      }},
       installUpdate: function () {{ return invoke('install_update'); }},
+      detectEditors: function () {{ return invoke('detect_editors'); }},
+      openInEditor: function (targetPath, editorId) {{
+        return invoke('open_in_editor', {{ targetPath: String(targetPath), editorId: String(editorId) }});
+      }},
+      startDragging: function () {{ return invoke('plugin:window|start_dragging'); }},
       toggleMaximize: function () {{
         return invoke('toggle_maximize').then(function (max) {{
           try {{ window.dispatchEvent(new CustomEvent('kiro-desktop:maximize-changed', {{ detail: Boolean(max) }})); }} catch (_e) {{}}
@@ -603,7 +677,8 @@ pub fn build_initialization_script() -> String {
   }});
 
   var DRAG_SEL = '.sidebar-head, .chat-head, .chats-head, .wsp-tabs';
-  var NO_DRAG_SEL = 'button, a, input, select, textarea, [role="button"], [role="menu"], [role="tab"], .pane-resizer';
+  var NO_DRAG_SEL = 'button, a, input, select, textarea, [role="button"], [role="menu"], [role="tab"], .pane-resizer, [data-no-drag]';
+  var DRAG_THRESHOLD = 3;
   var isDragTarget = function (raw) {{
     var el = raw && raw.nodeType === 1 ? raw : raw && raw.parentElement;
     if (!el || typeof el.closest !== 'function') return false;
@@ -619,50 +694,32 @@ pub fn build_initialization_script() -> String {
       .catch(function () {{}});
   }};
 
-  if ('{platform}' === 'darwin') {{
-    var pendingDbl = null;
-    var lastDown = null;
-    document.addEventListener('mousedown', function (e) {{
-      if (e.button !== 0) return;
-      if (!isDragTarget(e.target)) {{
-        pendingDbl = null;
-        lastDown = null;
-        return;
-      }}
-      var now = Date.now();
-      var sameSpot = lastDown
-        && (now - lastDown.t) <= 400
-        && Math.abs(e.screenX - lastDown.sx) <= 6
-        && Math.abs(e.screenY - lastDown.sy) <= 6;
-      if (e.detail === 2 || sameSpot) {{
-        pendingDbl = {{ x: e.clientX, y: e.clientY }};
-        lastDown = null;
-        e.preventDefault();
-        return;
-      }}
-      pendingDbl = null;
-      if (e.detail === 1) {{
-        lastDown = {{ t: now, sx: e.screenX, sy: e.screenY }};
-        invoke('plugin:window|start_dragging').catch(function () {{}});
-      }}
-    }});
-    document.addEventListener('mouseup', function (e) {{
-      if (e.button !== 0 || !pendingDbl) return;
-      var origin = pendingDbl;
-      pendingDbl = null;
-      if (Math.abs(e.clientX - origin.x) > 6 || Math.abs(e.clientY - origin.y) > 6) return;
-      if (!isDragTarget(e.target)) return;
-      e.preventDefault();
-      triggerToggleMaximize();
-    }});
-  }} else {{
-    document.addEventListener('dblclick', function (e) {{
-      if (e.button !== 0) return;
-      if (!isDragTarget(e.target)) return;
-      e.preventDefault();
-      triggerToggleMaximize();
-    }});
-  }}
+  var dragPending = null;
+  var stopDragTracking = function () {{
+    window.removeEventListener('mousemove', onDragMove);
+    window.removeEventListener('mouseup', stopDragTracking);
+    dragPending = null;
+  }};
+  var onDragMove = function (e) {{
+    if (!dragPending || dragPending.started) return;
+    if (Math.hypot(e.screenX - dragPending.x, e.screenY - dragPending.y) < DRAG_THRESHOLD) return;
+    dragPending.started = true;
+    invoke('plugin:window|start_dragging').catch(function () {{}});
+  }};
+  document.addEventListener('mousedown', function (e) {{
+    if (e.button !== 0 || e.detail > 1) return;
+    if (!isDragTarget(e.target)) return;
+    stopDragTracking();
+    dragPending = {{ x: e.screenX, y: e.screenY, started: false }};
+    window.addEventListener('mousemove', onDragMove);
+    window.addEventListener('mouseup', stopDragTracking);
+  }});
+  document.addEventListener('dblclick', function (e) {{
+    if (e.button !== 0) return;
+    if (!isDragTarget(e.target)) return;
+    e.preventDefault();
+    triggerToggleMaximize();
+  }});
 }})();"#
     )
 }
@@ -731,25 +788,110 @@ fn rect_fills_work_area(window: SavedPhysicalBounds, work_area: SavedPhysicalBou
             <= WORK_AREA_TOLERANCE_PX
 }
 
+/// A window frame in Cocoa points (origin bottom-left, size in points).
 #[cfg(any(target_os = "macos", test))]
-fn default_restore_physical_bounds(
-    wa_pos: PhysicalPosition<i32>,
-    wa_size: PhysicalSize<u32>,
-    scale: f64,
-) -> SavedPhysicalBounds {
-    let scale = scale.max(0.5);
-    let desired_w = (f64::from(DEFAULT_WINDOW_WIDTH) * scale).round().max(1.0) as u32;
-    let desired_h = (f64::from(DEFAULT_WINDOW_HEIGHT) * scale).round().max(1.0) as u32;
-    let width = desired_w.min(wa_size.width.max(1));
-    let height = desired_h.min(wa_size.height.max(1));
-    let dx = wa_size.width.saturating_sub(width) / 2;
-    let dy = wa_size.height.saturating_sub(height) / 2;
-    SavedPhysicalBounds {
-        position: PhysicalPosition::new(
-            wa_pos.x.saturating_add(dx as i32),
-            wa_pos.y.saturating_add(dy as i32),
-        ),
-        size: PhysicalSize::new(width, height),
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CocoaFrame {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn default_restore_cocoa_frame(visible: CocoaFrame) -> CocoaFrame {
+    let width = f64::from(DEFAULT_WINDOW_WIDTH).min(visible.width).max(1.0);
+    let height = f64::from(DEFAULT_WINDOW_HEIGHT)
+        .min(visible.height)
+        .max(1.0);
+    CocoaFrame {
+        x: visible.x + (visible.width - width) / 2.0,
+        y: visible.y + (visible.height - height) / 2.0,
+        width,
+        height,
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod mac_window {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use objc2_app_kit::NSWindow;
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    use tauri::WebviewWindow;
+
+    use super::CocoaFrame;
+
+    impl CocoaFrame {
+        fn to_nsrect(self) -> NSRect {
+            NSRect::new(
+                NSPoint::new(self.x, self.y),
+                NSSize::new(self.width, self.height),
+            )
+        }
+    }
+
+    fn from_nsrect(rect: NSRect) -> CocoaFrame {
+        CocoaFrame {
+            x: rect.origin.x,
+            y: rect.origin.y,
+            width: rect.size.width,
+            height: rect.size.height,
+        }
+    }
+
+    fn run_with_window<T: Send + 'static>(
+        win: &WebviewWindow,
+        f: impl FnOnce(*mut NSWindow) -> T + Send + 'static,
+    ) -> Option<T> {
+        let addr = win.ns_window().ok()? as usize;
+        let (tx, rx) = mpsc::channel();
+        win.run_on_main_thread(move || {
+            let value = f(addr as *mut NSWindow);
+            let _ = tx.send(value);
+        })
+        .ok()?;
+        rx.recv_timeout(Duration::from_secs(2)).ok()
+    }
+
+    pub fn current_frame(win: &WebviewWindow) -> Option<CocoaFrame> {
+        run_with_window(win, |ptr| {
+            let window = unsafe { &*ptr };
+            from_nsrect(window.frame())
+        })
+    }
+
+    pub fn visible_frame(win: &WebviewWindow) -> Option<CocoaFrame> {
+        run_with_window(win, |ptr| {
+            let window = unsafe { &*ptr };
+            let screen = window.screen()?;
+            Some(from_nsrect(screen.visibleFrame()))
+        })
+        .flatten()
+    }
+
+    pub fn set_frame(win: &WebviewWindow, frame: CocoaFrame) -> Result<(), String> {
+        run_with_window(win, move |ptr| {
+            let window = unsafe { &*ptr };
+            window.setFrame_display_animate(frame.to_nsrect(), true, false);
+        })
+        .ok_or_else(|| "Could not apply the window frame on the main thread".to_string())
+    }
+}
+
+struct BoundsTransition<'a>(&'a AtomicBool);
+
+impl<'a> BoundsTransition<'a> {
+    fn begin(flag: &'a AtomicBool) -> Self {
+        flag.store(true, Ordering::SeqCst);
+        Self(flag)
+    }
+}
+
+impl Drop for BoundsTransition<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
     }
 }
 
@@ -802,8 +944,10 @@ impl DesktopRuntime {
     pub fn maximize_window(&self, win: &WebviewWindow) -> Result<bool, String> {
         #[cfg(target_os = "macos")]
         {
-            if !is_window_maximized(win)
-                && let (Ok(pos), Ok(size)) = (win.outer_position(), win.inner_size())
+            if is_window_maximized(win) {
+                return Ok(true);
+            }
+            if let (Ok(pos), Ok(size)) = (win.outer_position(), win.inner_size())
                 && let Ok(mut guard) = self.pre_maximize_bounds.lock()
             {
                 *guard = Some(SavedPhysicalBounds {
@@ -811,21 +955,16 @@ impl DesktopRuntime {
                     size,
                 });
             }
-            if let Some(mon) = window_monitor(win) {
-                let wa = mon.work_area();
-                let (chrome_w, chrome_h) = match (win.outer_size(), win.inner_size()) {
-                    (Ok(outer), Ok(inner)) => (
-                        outer.width.saturating_sub(inner.width),
-                        outer.height.saturating_sub(inner.height),
-                    ),
-                    _ => (0, 0),
-                };
-                let target_size = PhysicalSize::new(
-                    wa.size.width.saturating_sub(chrome_w).max(1),
-                    wa.size.height.saturating_sub(chrome_h).max(1),
-                );
-                win.set_position(wa.position).map_err(|e| e.to_string())?;
-                win.set_size(target_size).map_err(|e| e.to_string())?;
+            let frame = mac_window::current_frame(win);
+            if let Ok(mut guard) = self.pre_maximize_cocoa_frame.lock() {
+                *guard = frame;
+            }
+            if let Some(target) = mac_window::visible_frame(win) {
+                {
+                    let _transition = BoundsTransition::begin(&self.bounds_transitioning);
+                    mac_window::set_frame(win, target)?;
+                }
+                persist_window_bounds(win, self);
                 return Ok(true);
             }
             win.maximize().map_err(|e| e.to_string())?;
@@ -833,7 +972,10 @@ impl DesktopRuntime {
         }
         #[cfg(not(target_os = "macos"))]
         {
+            let _transition = BoundsTransition::begin(&self.bounds_transitioning);
             win.maximize().map_err(|e| e.to_string())?;
+            drop(_transition);
+            persist_window_bounds(win, self);
             Ok(true)
         }
     }
@@ -849,21 +991,24 @@ impl DesktopRuntime {
                 if win.is_maximized().unwrap_or(false) {
                     let _ = win.unmaximize();
                 }
-                let saved = self
+                let saved_cocoa = self
+                    .pre_maximize_cocoa_frame
+                    .lock()
+                    .ok()
+                    .and_then(|mut g| g.take());
+                let _saved_physical = self
                     .pre_maximize_bounds
                     .lock()
                     .ok()
                     .and_then(|mut g| g.take());
-                let restore = saved.or_else(|| {
-                    let mon = window_monitor(win)?;
-                    let wa = mon.work_area();
-                    let scale = win.scale_factor().unwrap_or_else(|_| mon.scale_factor());
-                    Some(default_restore_physical_bounds(wa.position, wa.size, scale))
-                });
-                if let Some(target) = restore {
-                    win.set_position(target.position)
-                        .map_err(|e| e.to_string())?;
-                    win.set_size(target.size).map_err(|e| e.to_string())?;
+                let target = saved_cocoa
+                    .or_else(|| mac_window::visible_frame(win).map(default_restore_cocoa_frame));
+                if let Some(frame) = target {
+                    {
+                        let _transition = BoundsTransition::begin(&self.bounds_transitioning);
+                        mac_window::set_frame(win, frame)?;
+                    }
+                    persist_window_bounds(win, self);
                 }
                 Ok(false)
             } else {
@@ -873,18 +1018,24 @@ impl DesktopRuntime {
         #[cfg(not(target_os = "macos"))]
         {
             let maximized = win.is_maximized().map_err(|e| e.to_string())?;
-            if maximized {
-                win.unmaximize().map_err(|e| e.to_string())?;
-                Ok(false)
-            } else {
-                win.maximize().map_err(|e| e.to_string())?;
-                Ok(true)
+            {
+                let _transition = BoundsTransition::begin(&self.bounds_transitioning);
+                if maximized {
+                    win.unmaximize().map_err(|e| e.to_string())?;
+                } else {
+                    win.maximize().map_err(|e| e.to_string())?;
+                }
             }
+            persist_window_bounds(win, self);
+            Ok(!maximized)
         }
     }
 }
 
 fn persist_window_bounds(win: &WebviewWindow, runtime: &DesktopRuntime) {
+    if runtime.bounds_transitioning.load(Ordering::SeqCst) {
+        return;
+    }
     let maximized = is_window_maximized(win);
     let scale = win.scale_factor().unwrap_or(1.0).max(0.5);
     let saved_normal = if maximized {
@@ -930,6 +1081,16 @@ fn collect_display_areas(app: &AppHandle) -> Vec<DisplayArea> {
             }
         })
         .collect()
+}
+
+fn js_safe_json(value: &serde_json::Value) -> String {
+    serde_json::to_string(value)
+        .unwrap_or_else(|_| "[]".to_string())
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e")
+        .replace('&', "\\u0026")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
 }
 
 fn create_main_window(
@@ -978,7 +1139,8 @@ fn create_main_window(
     {
         builder = builder
             .title_bar_style(tauri::TitleBarStyle::Overlay)
-            .hidden_title(true);
+            .hidden_title(true)
+            .traffic_light_position(LogicalPosition::new(14.0, 19.0));
     }
 
     let win = builder.build()?;
@@ -996,13 +1158,45 @@ fn create_main_window(
             persist_window_bounds(&win_ref, &rt_events);
             if !rt_events.is_quitting() {
                 api.prevent_close();
-                let _ = win_ref.hide();
+                if rt_events.close_to_tray() {
+                    let _ = win_ref.hide();
+                } else {
+                    let app_h = win_ref.app_handle().clone();
+                    let rt = Arc::clone(&rt_events);
+                    tauri::async_runtime::spawn(async move {
+                        confirm_and_quit(app_h, rt).await;
+                    });
+                }
             }
+        }
+        WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
+            let files: Vec<String> = paths
+                .iter()
+                .map(|path| {
+                    let mut raw = path.to_string_lossy().into_owned();
+                    if path.is_dir()
+                        && !raw.ends_with('/')
+                        && !raw.ends_with(std::path::MAIN_SEPARATOR)
+                    {
+                        raw.push(std::path::MAIN_SEPARATOR);
+                    }
+                    raw
+                })
+                .collect();
+            let payload = js_safe_json(&serde_json::json!(files));
+            let script = format!(
+                "window.dispatchEvent(new CustomEvent('kiro-desktop:files-dropped', {{ detail: {payload} }}));"
+            );
+            let _ = win_ref.eval(&script);
         }
         _ => {}
     });
 
     Ok(win)
+}
+
+fn should_confirm_quit(confirm_on_quit: bool, running: usize) -> bool {
+    running > 0 || confirm_on_quit
 }
 
 pub async fn confirm_and_quit(app: AppHandle, runtime: Arc<DesktopRuntime>) {
@@ -1015,14 +1209,22 @@ pub async fn confirm_and_quit(app: AppHandle, runtime: Arc<DesktopRuntime>) {
     }
 
     let running = runtime.running_count().await;
-    if running > 0 {
-        let message = if running == 1 {
-            "1 Kiro task is still running in the background.\n\nQuitting stops the local Kiro Desk server and interrupts active turns."
-                .to_string()
-        } else {
-            format!(
-                "{running} Kiro tasks are still running in the background.\n\nQuitting stops the local Kiro Desk server and interrupts active turns."
+    if should_confirm_quit(runtime.confirm_on_quit(), running) {
+        let (message, confirm_label) = if running == 1 {
+            (
+                "1 Kiro task is still running in the background.\n\nQuitting stops the local Kiro Desk server and interrupts active turns."
+                    .to_string(),
+                "Quit Anyway".to_string(),
             )
+        } else if running > 1 {
+            (
+                format!(
+                    "{running} Kiro tasks are still running in the background.\n\nQuitting stops the local Kiro Desk server and interrupts active turns."
+                ),
+                "Quit Anyway".to_string(),
+            )
+        } else {
+            ("Quit Kiro Desk?".to_string(), "Quit".to_string())
         };
 
         let (tx, rx) = oneshot::channel();
@@ -1031,7 +1233,7 @@ pub async fn confirm_and_quit(app: AppHandle, runtime: Arc<DesktopRuntime>) {
             .title("Quit Kiro Desk?")
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::OkCancelCustom(
-                "Quit Anyway".to_string(),
+                confirm_label,
                 "Cancel".to_string(),
             ))
             .show(move |confirmed| {
@@ -1048,6 +1250,37 @@ pub async fn confirm_and_quit(app: AppHandle, runtime: Arc<DesktopRuntime>) {
     runtime.quitting.store(true, Ordering::SeqCst);
     runtime.shutdown().await;
     app.exit(0);
+}
+
+async fn finish_startup(
+    app: &AppHandle,
+    runtime: Arc<DesktopRuntime>,
+    settings: &DesktopSettings,
+) -> Result<(), String> {
+    let started = runtime.start_server_instance(app, settings).await?;
+    let bootstrap_url = issue_bootstrap_url(&started, Some("/"));
+    runtime.set_allowed_origin(&started.base_url);
+    let tray_view = {
+        let mut guard = runtime.inner.lock().await;
+        guard.server = Some(started);
+        DesktopRuntime::tray_view_from(&guard)
+    };
+    update_tray(app, &tray_view);
+    create_main_window(app, runtime, &bootstrap_url).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn show_blocking_error(app: &AppHandle, title: &str, message: String) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .message(message)
+        .title(title)
+        .kind(MessageDialogKind::Error)
+        .buttons(MessageDialogButtons::Ok)
+        .show(move |_| {
+            let _ = tx.send(());
+        });
+    let _ = rx.recv_timeout(std::time::Duration::from_secs(30));
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1075,9 +1308,12 @@ pub fn run() {
             commands::get_desktop_settings,
             commands::set_open_at_login,
             commands::set_lan_access,
+            commands::set_quit_preferences,
             commands::copy_lan_token,
             commands::check_for_update,
             commands::install_update,
+            commands::detect_editors,
+            commands::open_in_editor,
             commands::toggle_maximize,
             commands::is_maximized,
         ])
@@ -1100,25 +1336,61 @@ pub fn run() {
                 version,
             ));
 
-            let (bootstrap_url, tray_view) = tauri::async_runtime::block_on(async {
-                let started = runtime
-                    .start_server_instance(handle, &settings)
-                    .await
-                    .map_err(std::io::Error::other)?;
-                let bootstrap_url = issue_bootstrap_url(&started, Some("/"));
-                runtime.set_allowed_origin(&started.base_url);
-
-                let tray_view = {
-                    let mut guard = runtime.inner.lock().await;
-                    guard.server = Some(started);
-                    DesktopRuntime::tray_view_from(&guard)
-                };
-                Ok::<(String, TrayViewState), std::io::Error>((bootstrap_url, tray_view))
-            })?;
-
             app.manage(Arc::clone(&runtime));
-            setup_tray(handle, Arc::clone(&runtime), &tray_view)?;
-            let _ = create_main_window(handle, Arc::clone(&runtime), &bootstrap_url)?;
+            let initial_tray = TrayViewState {
+                running_count: 0,
+                waiting_count: 0,
+                open_at_login: settings.open_at_login,
+                lan_urls: Vec::new(),
+            };
+            setup_tray(handle, Arc::clone(&runtime), &initial_tray)?;
+
+            if needs_recovery(&runtime.paths.data_dir) {
+                let app_h = handle.clone();
+                let rt = Arc::clone(&runtime);
+                let recovery_settings = settings.clone();
+                tauri::async_runtime::spawn(async move {
+                    let (tx, rx) = oneshot::channel();
+                    app_h
+                        .dialog()
+                        .message(
+                            "Kiro Desk found a corrupted local database or settings file.\n\nBack up the damaged files and start with a clean database?",
+                        )
+                        .title("Crash Recovery")
+                        .kind(MessageDialogKind::Warning)
+                        .buttons(MessageDialogButtons::OkCancelCustom(
+                            "Backup & Reset".to_string(),
+                            "Quit".to_string(),
+                        ))
+                        .show(move |reset| {
+                            let _ = tx.send(reset);
+                        });
+                    if !rx.await.unwrap_or(false) {
+                        app_h.exit(0);
+                        return;
+                    }
+                    if let Err(err) = backup_and_reset_data_dir(&rt.paths.data_dir) {
+                        show_blocking_error(
+                            &app_h,
+                            "Crash Recovery",
+                            format!("Kiro Desk could not back up the damaged data: {err}"),
+                        );
+                        app_h.exit(1);
+                        return;
+                    }
+                    if let Err(err) = finish_startup(&app_h, rt, &recovery_settings).await {
+                        show_blocking_error(&app_h, "Startup Failed", err);
+                        app_h.exit(1);
+                    }
+                });
+            } else {
+                tauri::async_runtime::block_on(finish_startup(
+                    handle,
+                    Arc::clone(&runtime),
+                    &settings,
+                ))
+                .map_err(std::io::Error::other)?;
+            }
 
             Ok(())
         })
@@ -1127,13 +1399,15 @@ pub fn run() {
 
     app.run(|app_handle, event| match event {
         RunEvent::ExitRequested { api, .. } => {
-            let runtime = app_handle.state::<Arc<DesktopRuntime>>().inner().clone();
-            if !runtime.is_quitting() {
-                api.prevent_exit();
-                let app_h = app_handle.clone();
-                tauri::async_runtime::spawn(async move {
-                    confirm_and_quit(app_h, runtime).await;
-                });
+            if let Some(runtime) = app_handle.try_state::<Arc<DesktopRuntime>>() {
+                let runtime = runtime.inner().clone();
+                if !runtime.is_quitting() {
+                    api.prevent_exit();
+                    let app_h = app_handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        confirm_and_quit(app_h, runtime).await;
+                    });
+                }
             }
         }
         #[cfg(target_os = "macos")]
@@ -1164,25 +1438,53 @@ mod tests {
             "get_desktop_settings",
             "set_open_at_login",
             "set_lan_access",
+            "set_quit_preferences",
             "copy_lan_token",
             "check_for_update",
             "install_update",
+            "detect_editors",
+            "open_in_editor",
             "toggle_maximize",
             "is_maximized",
+            "start_dragging",
         ] {
             assert!(
                 script.contains(cmd),
                 "init script missing Tauri command {cmd}"
             );
         }
+        assert!(script.contains("setQuitPreferences"));
+        assert!(script.contains("detectEditors"));
+        assert!(script.contains("openInEditor"));
         assert!(script.contains("toggleMaximize"));
         assert!(script.contains("isMaximized"));
         assert!(script.contains("mouseup"));
         assert!(script.contains("dblclick"));
+        assert!(script.contains("DRAG_THRESHOLD = 3"));
+        assert!(script.contains("onDragMove"));
+        assert!(script.contains("Math.hypot"));
         assert!(script.contains("kiro-desktop:maximize-changed"));
         assert!(script.contains(".wsp-tabs"));
         // Never embeds any server token in the injected script.
         assert!(!script.contains("KIRO_DESK_TOKEN"));
+    }
+
+    #[test]
+    fn quit_confirmation_always_prompts_for_running_tasks() {
+        assert!(!should_confirm_quit(false, 0));
+        assert!(should_confirm_quit(true, 0));
+        assert!(should_confirm_quit(false, 1));
+        assert!(should_confirm_quit(true, 3));
+    }
+
+    #[test]
+    fn js_safe_json_escapes_markup_and_line_separators() {
+        let payload = serde_json::json!(["/tmp/</script>&\u{2028}x"]);
+        let encoded = js_safe_json(&payload);
+        assert!(!encoded.contains('<'));
+        assert!(!encoded.contains('>'));
+        assert!(!encoded.contains('&'));
+        assert!(!encoded.contains('\u{2028}'));
     }
 
     #[test]
@@ -1216,21 +1518,27 @@ mod tests {
     }
 
     #[test]
-    fn default_restore_physical_bounds_centers_and_clamps_to_work_area() {
-        let restored = default_restore_physical_bounds(
-            PhysicalPosition::new(0, 74),
-            PhysicalSize::new(3024, 1890),
-            2.0,
-        );
-        assert_eq!(restored.size, PhysicalSize::new(2560, 1680));
-        assert_eq!(restored.position, PhysicalPosition::new(232, 179));
+    fn default_restore_cocoa_frame_centers_and_clamps_to_visible_frame() {
+        let restored = default_restore_cocoa_frame(CocoaFrame {
+            x: 0.0,
+            y: 37.0,
+            width: 1512.0,
+            height: 945.0,
+        });
+        assert_eq!(restored.width, 1280.0);
+        assert_eq!(restored.height, 840.0);
+        assert_eq!(restored.x, 116.0);
+        assert_eq!(restored.y, 89.5);
 
-        let clamped = default_restore_physical_bounds(
-            PhysicalPosition::new(10, 20),
-            PhysicalSize::new(1000, 700),
-            1.0,
-        );
-        assert_eq!(clamped.size, PhysicalSize::new(1000, 700));
-        assert_eq!(clamped.position, PhysicalPosition::new(10, 20));
+        let clamped = default_restore_cocoa_frame(CocoaFrame {
+            x: 10.0,
+            y: 20.0,
+            width: 1000.0,
+            height: 700.0,
+        });
+        assert_eq!(clamped.width, 1000.0);
+        assert_eq!(clamped.height, 700.0);
+        assert_eq!(clamped.x, 10.0);
+        assert_eq!(clamped.y, 20.0);
     }
 }
