@@ -46,6 +46,7 @@ export function ChatsPage({ chats, navOpen, onToggleNav, onNew }: Props) {
   const [filterAnchor, setFilterAnchor] = useState<HTMLElement | null>(null);
   const [projectFilter, setProjectFilter] = useState(ALL_PROJECTS);
   const [projectAnchor, setProjectAnchor] = useState<HTMLElement | null>(null);
+  const [scope, setScope] = useState<'active' | 'archived'>('active');
   const projects = useStore((s) => s.projects);
   const { scrolled, onScroll } = useFadingScrollbar();
 
@@ -60,6 +61,7 @@ export function ChatsPage({ chats, navOpen, onToggleNav, onNew }: Props) {
     const before = Date.now() - Number(minAge) * DAY;
     return [...chats]
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .filter((c) => (scope === 'archived' ? Boolean(c.archived) : !c.archived))
       .filter((c) => Date.parse(c.updatedAt) <= before)
       .filter((c) => {
         const project = c.projectId ? projectNames.get(c.projectId) : undefined;
@@ -71,7 +73,7 @@ export function ChatsPage({ chats, navOpen, onToggleNav, onNew }: Props) {
         const text = `${c.title} ${c.cwd} ${(c.projectId && projectNames.get(c.projectId)) ?? ''}`.toLowerCase();
         return words.every((w) => text.includes(w));
       });
-  }, [chats, query, minAge, projectNames, projectChoice]);
+  }, [chats, query, minAge, projectNames, projectChoice, scope]);
 
   // Only chats still listed count, so a filter change cannot delete something unseen.
   const picked = shown.filter((c) => selected.has(c.chatId));
@@ -199,6 +201,26 @@ export function ChatsPage({ chats, navOpen, onToggleNav, onNew }: Props) {
               </>
             )}
           </div>
+          <div className="chats-tabs" role="tablist" aria-label="Chat status">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={scope === 'active'}
+              className={`chats-tab${scope === 'active' ? ' is-active' : ''}`}
+              onClick={() => setScope('active')}
+            >
+              Active
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={scope === 'archived'}
+              className={`chats-tab${scope === 'archived' ? ' is-active' : ''}`}
+              onClick={() => setScope('archived')}
+            >
+              Archived
+            </button>
+          </div>
           {error && (
             <p className="chats-error" role="alert">
               {error}
@@ -250,7 +272,13 @@ export function ChatsPage({ chats, navOpen, onToggleNav, onNew }: Props) {
           })}
         </ul>
         {shown.length === 0 && (
-          <p className="chats-empty">{chats.length === 0 ? 'No chats yet.' : 'No chats match.'}</p>
+          <p className="chats-empty">
+            {scope === 'archived'
+              ? 'No archived chats.'
+              : chats.length === 0
+                ? 'No chats yet.'
+                : 'No chats match.'}
+          </p>
         )}
         </div>
       </div>

@@ -220,6 +220,13 @@ export function Shell({ onLock }: { onLock: () => void }) {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
+  // Command Palette panel toggle for the sidebar, which is local state here.
+  useEffect(() => {
+    const onToggleSidebar = () => setNavOpen((o) => !o);
+    window.addEventListener('kiro-desk:toggle-sidebar', onToggleSidebar);
+    return () => window.removeEventListener('kiro-desk:toggle-sidebar', onToggleSidebar);
+  }, []);
+
   // Global keyboard shortcuts (Cmd/Ctrl+K, Cmd/Ctrl+Shift+O, Cmd/Ctrl+B, Cmd/Ctrl+Shift+F, ?).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -291,6 +298,8 @@ export function Shell({ onLock }: { onLock: () => void }) {
         onDelete={(id) => void sessionController.deleteChat(id)}
         onRename={(id, title) => void sessionController.renameChat(id, title)}
         onPin={(id, pinned) => void sessionController.pinChat(id, pinned)}
+        onArchive={(id, archived) => void sessionController.archiveChat(id, archived)}
+        onSetIcon={(id, icon) => void sessionController.setChatIcon(id, icon)}
         onLock={lock}
         projects={projects}
         onNewInProject={(id) => {

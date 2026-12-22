@@ -27,6 +27,8 @@ export interface SessionApi {
   deleteChat(id: string): Promise<unknown>;
   renameChat(id: string, title: string): Promise<unknown>;
   pinChat(id: string, pinned: boolean): Promise<unknown>;
+  archiveChat?(id: string, archived: boolean): Promise<unknown>;
+  setChatIcon?(id: string, icon: string | null): Promise<unknown>;
   reloadChat(id: string): Promise<ChatDetail>;
   branchChat(id: string, messageId: string): Promise<ChatDetail>;
   rewindChat(id: string, messageId: string): Promise<ChatDetail>;
@@ -237,7 +239,17 @@ export class SessionController {
     if (this.openTarget !== id) return;
     this.state.loadDetail(detail, { keepPending: Boolean(adopted) });
 
-    this.socket = this.createSocket(id, this.socketHandlers(id), detail.head);
+    // Archived chats are read-only: never open a socket or spawn a kiro process.
+    if (detail.summary.archived) {
+      this.socket = null;
+      this.state.setConnStatus('closed');
+      return;
+    }
+    this.connectSocket(id, detail.head);
+  }
+
+  private connectSocket(id: string, head: number): void {
+    this.socket = this.createSocket(id, this.socketHandlers(id), head);
     this.socket.connect();
   }
 
@@ -341,6 +353,10 @@ export class SessionController {
   }
 
   async createChat(opts: CreateOpts): Promise<boolean> {
+    return (await this.createChatDetail(opts)) !== null;
+  }
+
+  private async createChatDetail(opts: CreateOpts): Promise<ChatDetail | null> {
     this.closeSocket();
     this.state.setConnStatus('connecting');
     this.state.setCreateError(null);
@@ -366,14 +382,28 @@ export class SessionController {
       this.isDraft = false;
       this.host?.navigate(pathForChat(id));
       void this.openChat(id, detail);
-      return true;
+      return detail;
     } catch (err) {
       this.state.setConnStatus('closed');
       this.state.setCreateError(
         err instanceof Error ? err.message : 'Failed to create session',
       );
-      return false;
+      return null;
     }
+  }
+
+  /** Creates the draft's session so files can be uploaded before the prompt is sent. */
+  async ensureDraftChat(): Promise<string | null> {
+    if (!this.isDraft) return this.state.chatId;
+    const { currentModeId, currentModelId, currentEffort, draftEphemeral } = this.state;
+    const detail = await this.createChatDetail({
+      agentId: currentModeId,
+      modelId: currentModelId,
+      effortLevel: currentEffort,
+      projectId: this.state.draftProjectId ?? undefined,
+      ...(draftEphemeral ? { ephemeral: true } : {}),
+    });
+    return detail ? detail.summary.chatId : null;
   }
 
   /** Makes a chat of a session another program made and opens it. A session some chat already
@@ -450,7 +480,11 @@ export class SessionController {
     this.refreshSessions();
   }
 
-  send(content: PromptContentBlock[], attachments?: MessageAttachment[], opts: { retry?: boolean } = {}): void {
+  send(
+    content: PromptContentBlock[],
+    attachments?: MessageAttachment[],
+    opts: { retry?: boolean; queue?: boolean } = {},
+  ): void {
     const id = `pending-${this.msgSeq++}`;
     const text = stripAttachmentsLine(
       content
@@ -472,6 +506,10 @@ export class SessionController {
         if (created) this.firstPrompt = { id, content, attachments };
         else this.state.markPendingFailed(id, 'Could not start the session.');
       });
+      return;
+    }
+    if (opts.queue && (!this.socket || this.state.connStatus !== 'connected')) {
+      this.firstPrompt = { id, content, attachments };
       return;
     }
     this.deliver(id, content, attachments, opts.retry);
@@ -654,6 +692,18 @@ export class SessionController {
     setTimeout(() => this.state.setCompacting(false), this.compactTimeoutMs);
   }
 
+  /** Compacts the conversation, switches to the implement mode and seeds the composer with
+   *  the handoff prompt so the plan text is not lost to kiro's internal compaction. */
+  handoffPlan(prompt: string, modeId = 'vibe'): void {
+    this.compact();
+    this.changeAgent(modeId);
+    this.state.insertIntoComposer(prompt);
+  }
+
+  navigateTo(path: string): void {
+    this.host?.navigate(path);
+  }
+
   async reloadChat(): Promise<void> {
     const id = this.state.activeId;
     if (!id || this.state.reloadingId === id) return;
@@ -724,6 +774,52 @@ export class SessionController {
     await this.api.pinChat(id, pinned).catch(() => {
       console.error('pin session failed');
     });
+    this.refreshSessions();
+  }
+
+  async archiveChat(id: string, archived: boolean): Promise<void> {
+    this.dropPrefetch(id);
+    this.state.setChatArchived(id, archived);
+    try {
+      await this.api.archiveChat?.(id, archived);
+    } catch (err) {
+      this.state.setChatArchived(id, !archived);
+      console.error('archive session failed:', err);
+      this.refreshSessions();
+      return;
+    }
+    if (this.state.activeId === id) {
+      if (archived) {
+        this.closeSocket();
+        this.state.setConnStatus('closed');
+      } else {
+        // Unarchiving restores prompting, so reopen the session socket.
+        this.closeSocket();
+        try {
+          const detail = await this.api.getChat(id);
+          if (this.state.activeId === id) {
+            this.state.loadDetail(detail, { keepPending: true });
+            if (!detail.summary.archived) this.connectSocket(id, detail.head);
+          }
+        } catch {
+          /* The list refresh below still clears the archived row. */
+        }
+      }
+    }
+    this.refreshSessions();
+  }
+
+  async setChatIcon(id: string, icon: string | null): Promise<void> {
+    this.dropPrefetch(id);
+    const previous = this.state.chats.find((c) => c.chatId === id)?.icon ?? null;
+    this.state.setChatIconRow(id, icon);
+    try {
+      await this.api.setChatIcon?.(id, icon);
+    } catch (err) {
+      this.state.setChatIconRow(id, previous);
+      console.error('set session icon failed:', err);
+      return;
+    }
     this.refreshSessions();
   }
 

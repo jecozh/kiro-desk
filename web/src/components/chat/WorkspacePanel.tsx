@@ -4,12 +4,14 @@ import { FileTree } from './FileTree.js';
 import { GitChangesPanel } from './GitChangesPanel.js';
 import { ArtifactsPanel } from './ArtifactsPanel.js';
 import { WorkflowPanel } from './WorkflowPanel.js';
+import { KiroConfigPanel } from './KiroConfigPanel.js';
 
 const TABS: { id: WorkspaceTab; label: string }[] = [
   { id: 'files', label: 'Files' },
   { id: 'changes', label: 'Changes' },
   { id: 'artifacts', label: 'Artifacts' },
   { id: 'workflow', label: 'Workflow' },
+  { id: 'config', label: 'Config' },
 ];
 
 export function WorkspacePanel({ chatId }: { chatId: string }) {
@@ -49,6 +51,7 @@ export function WorkspacePanel({ chatId }: { chatId: string }) {
         {tab === 'changes' && <GitChangesPanel chatId={chatId} />}
         {tab === 'artifacts' && <ArtifactsPanel />}
         {tab === 'workflow' && <WorkflowPanel chatId={chatId} />}
+        {tab === 'config' && <KiroConfigPanel chatId={chatId} />}
       </div>
     </div>
   );

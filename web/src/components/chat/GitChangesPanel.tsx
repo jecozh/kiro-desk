@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { GitFileStatus, GitStatusResponse } from '@kiro-desk/shared';
 import { api } from '../../api/rest.js';
+import { useStore } from '../../state/store.js';
 import { parseUnifiedDiff } from '../../util/diff.js';
 import { langFromPath } from '../../util/fileKind.js';
 import { ChevronIcon, RefreshIcon } from '../common/icons.js';
@@ -119,6 +120,7 @@ export function GitChangesPanel({ chatId }: { chatId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [discarding, setDiscarding] = useState<GitFileStatus | null>(null);
+  const gitRefreshKey = useStore((s) => s.gitRefreshKey);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -134,7 +136,7 @@ export function GitChangesPanel({ chatId }: { chatId: string }) {
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, gitRefreshKey]);
 
   const run = async (action: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true);

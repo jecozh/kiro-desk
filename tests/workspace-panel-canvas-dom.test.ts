@@ -148,7 +148,7 @@ describe('WorkspacePanel', () => {
     });
 
     const tabs = [...host.querySelectorAll('[role="tab"]')] as HTMLButtonElement[];
-    assert.deepEqual(tabs.map((t) => t.textContent), ['Files', 'Changes', 'Artifacts', 'Workflow']);
+    assert.deepEqual(tabs.map((t) => t.textContent), ['Files', 'Changes', 'Artifacts', 'Workflow', 'Config']);
     assert.equal(tabs[0]!.getAttribute('aria-selected'), 'true');
     await waitFor('file tree entry', () => host.textContent!.includes('index.ts'));
 

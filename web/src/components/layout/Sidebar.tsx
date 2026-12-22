@@ -10,6 +10,7 @@ import {
 } from '../../util/route.js';
 import { usePreferences } from '../../state/preferences.js';
 import { useStore } from '../../state/store.js';
+import { sessionController } from '../../state/sessionController.js';
 import { groupByDate } from '../../util/chatGroups.js';
 import { EXTERNAL_BADGE, externalDeleteWording } from '../../util/continueSession.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -36,6 +37,7 @@ import { SettingsModal } from '../sessions/SettingsModal.js';
 import { ConfirmDialog } from '../common/ConfirmDialog.js';
 import { useFadingScrollbar } from '../common/useFadingScrollbar.js';
 import { ActivityStrip } from './ActivityStrip.js';
+import { ThreadIconPicker, renderThreadIcon } from '../chat/ThreadIconPicker.js';
 
 interface Props {
   sessions: ChatSummary[];
@@ -55,6 +57,8 @@ interface Props {
   onDelete: (id: string) => void;
   onRename: (id: string, title: string) => void;
   onPin: (id: string, pinned: boolean) => void;
+  onArchive?: (id: string, archived: boolean) => void;
+  onSetIcon?: (id: string, icon: string | null) => void;
   onLock: () => void;
   /** Folders remembered as projects, most recently used first. */
   projects?: ProjectSummary[];
@@ -112,6 +116,8 @@ export function Sidebar({
   onDelete,
   onRename,
   onPin,
+  onArchive,
+  onSetIcon,
   onLock,
   projects = [],
   onNewInProject,
@@ -137,6 +143,7 @@ export function Sidebar({
   const [menuId, setMenuId] = useState<string | null>(null);
   /** The row's ⋮ button, which the portaled menu measures itself against. */
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  const [iconPickerChat, setIconPickerChat] = useState<{ chatId: string; title: string } | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -182,8 +189,10 @@ export function Sidebar({
     setRenamingId(null);
   };
 
-  // Temporary chats stay out of persistent sidebar history.
-  const persistent = sessions.filter((s) => !s.ephemeral);
+  // Temporary chats stay out of persistent sidebar history; archived ones get their own list.
+  const nonEphemeral = sessions.filter((s) => !s.ephemeral);
+  const persistent = nonEphemeral.filter((s) => !s.archived);
+  const archived = nonEphemeral.filter((s) => s.archived);
   // A chat whose project is gone (or not loaded yet) is listed with Scratch, like the server does.
   const known = new Set(projects.map((p) => p.projectId));
   const inProject = (s: ChatSummary) => !!s.projectId && known.has(s.projectId);
@@ -207,7 +216,7 @@ export function Sidebar({
       return next;
     });
   }, [activeId, activeKey]);
-  const viewAll = persistent.length > 0 && (
+  const viewAll = nonEphemeral.length > 0 && (
     <Link className="sidebar-viewall" to={CHATS_PAGE} onClick={onViewAll}>
       View all
     </Link>
@@ -461,17 +470,19 @@ export function Sidebar({
             onOpen(s.chatId);
           }}
         >
-          {s.source === 'external' && loadingId !== s.chatId ? (
+          {loadingId === s.chatId ? (
+            <span className="sb-icon">
+              <Spinner size={12} className="srow-spinner" />
+            </span>
+          ) : s.icon ? (
+            <span className="sb-icon srow-custom-icon">{renderThreadIcon(s.icon, { size: 15 })}</span>
+          ) : s.source === 'external' ? (
             <span className="sb-icon srow-ext" role="img" aria-label={EXTERNAL_BADGE} title={EXTERNAL_BADGE}>
               <InboxIcon size={14} />
             </span>
           ) : (
             <span className="sb-icon">
-              {loadingId === s.chatId ? (
-                <Spinner size={12} className="srow-spinner" />
-              ) : (
-                <span className="srow-dot" />
-              )}
+              <span className="srow-dot" />
             </span>
           )}
           <span className="srow-title" title={s.title}>
@@ -506,6 +517,27 @@ export function Sidebar({
               }}
             >
               {s.pinned ? 'Unpin' : 'Pin'}
+            </button>
+            <button
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                closeRowMenu();
+                setIconPickerChat({ chatId: s.chatId, title: s.title });
+              }}
+            >
+              Icon…
+            </button>
+            <button
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                closeRowMenu();
+                if (onArchive) onArchive(s.chatId, !s.archived);
+                else void sessionController.archiveChat(s.chatId, !s.archived);
+              }}
+            >
+              {s.archived ? 'Unarchive' : 'Archive'}
             </button>
             <button
               role="menuitem"
@@ -637,6 +669,7 @@ export function Sidebar({
         {projects.map(projectSection)}
 
         {scratchSection()}
+        {archived.length > 0 && section('Archived', archived)}
         {viewAll}
       </div>
 
@@ -662,6 +695,18 @@ export function Sidebar({
         </button>
         <ThemeToggleButton />
       </div>
+
+      {iconPickerChat && (
+        <ThreadIconPicker
+          icon={sessions.find((c) => c.chatId === iconPickerChat.chatId)?.icon ?? null}
+          title={iconPickerChat.title}
+          onSelect={(icon) => {
+            if (onSetIcon) onSetIcon(iconPickerChat.chatId, icon);
+            else void sessionController.setChatIcon(iconPickerChat.chatId, icon);
+          }}
+          onClose={() => setIconPickerChat(null)}
+        />
+      )}
 
       {searchOpen && (
         <SearchModal

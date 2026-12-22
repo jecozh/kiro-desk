@@ -55,12 +55,13 @@ export const Transcript = memo(function Transcript() {
     ids: new Set(),
   });
   if (hydrated.current.session !== activeId) {
-    hydrated.current = {
-      session: activeId,
-        ids: new Set(
-        items.filter((it) => it.type === 'tool_call').map((it) => it.tool.id),
-      ),
-    };
+    const seen = new Set<string>();
+    for (const it of items) {
+      if (it.type === 'tool_call') seen.add(it.tool.id);
+      else if (it.type === 'message') seen.add(it.message.id);
+      else seen.add(it.id);
+    }
+    hydrated.current = { session: activeId, ids: seen };
   }
   // Stable, so TranscriptEntries can skip re-rendering. It reads the ref when called.
   const arrivedLive = useCallback((id: string) => !hydrated.current.ids.has(id), []);

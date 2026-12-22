@@ -6,12 +6,20 @@ import { sessionController } from '../../state/sessionController.js';
 import { api } from '../../api/rest.js';
 import type { ConnStatus } from '../../api/SessionSocket.js';
 import { fuzzyScore } from '../../util/fuzzy.js';
+import { onFileDrop } from '../../util/desktop.js';
+import {
+  WORKSPACE_PATH_MIME,
+  parseWorkspacePathPayload,
+  workspaceRelative,
+  type WorkspacePathDragPayload,
+} from '../../util/workspacePath.js';
 import {
   PlusIcon,
   ArrowUpIcon,
   StopIcon,
   Spinner,
   FileIcon,
+  FolderIcon,
   CloseIcon,
   PencilIcon,
   CheckIcon,
@@ -28,6 +36,7 @@ import {
   type ComposerPopoverItem,
 } from './ComposerPopover.js';
 import { PermissionPanel } from './PermissionPanel.js';
+import { PlanHandoffBanner } from './PlanHandoffBanner.js';
 
 /** Image MIME types that can be inlined as ACP image content blocks. */
 const IMAGE_TYPES = new Set([
@@ -45,6 +54,22 @@ interface Attachment {
   previewUrl?: string;
 }
 
+interface ContextPill {
+  id: string;
+  path: string;
+  name: string;
+  kind: 'file' | 'directory';
+}
+
+function pillMention(pill: Pick<ContextPill, 'path' | 'kind'>): string {
+  const path = pill.path.replace(/[\\/]+$/, '');
+  return pill.kind === 'directory' ? `@${path}/` : `@${path}`;
+}
+
+function basenameOf(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
 interface Props {
   chatId: string | null;
   connStatus: ConnStatus;
@@ -59,6 +84,8 @@ export function Composer({
   const [text, setText] = useState('');
   const [cursor, setCursor] = useState(0);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [contextPills, setContextPills] = useState<ContextPill[]>([]);
+  const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -451,10 +478,57 @@ export function Composer({
     setAttachments((prev) => [...prev, ...next]);
   }, []);
 
+  const addContextPills = useCallback(
+    (incoming: WorkspacePathDragPayload[]) => {
+      if (incoming.length === 0) return;
+      setContextPills((prev) => {
+        const next = [...prev];
+        for (const item of incoming) {
+          const path = item.path.replace(/[\\/]+$/, '') || item.path;
+          if (next.some((p) => p.path === path && p.kind === item.kind)) continue;
+          next.push({
+            id: `ctx-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            path,
+            name: item.name || basenameOf(path),
+            kind: item.kind,
+          });
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
+  const addNativeDropPaths = useCallback(
+    (rawPaths: string[]) => {
+      if (rawPaths.length === 0) return;
+      const state = useStore.getState();
+      const cwd = state.chats.find((c) => c.chatId === state.activeId)?.cwd ?? '';
+      const pills: WorkspacePathDragPayload[] = [];
+      for (const raw of rawPaths) {
+        if (typeof raw !== 'string' || !raw.trim()) continue;
+        const isDir = /[\\/]$/.test(raw);
+        const clean = raw.replace(/[\\/]+$/, '');
+        const relative = cwd ? workspaceRelative(cwd, clean) : null;
+        const path = relative ?? clean;
+        pills.push({
+          path,
+          name: basenameOf(path),
+          kind: isDir ? 'directory' : 'file',
+        });
+      }
+      addContextPills(pills);
+    },
+    [addContextPills],
+  );
+
+  useEffect(() => onFileDrop((paths) => addNativeDropPaths(paths)), [addNativeDropPaths]);
+
   const buildContent = async (
     uploaded: UploadedFile[],
     atts: Attachment[],
     typed: string,
+    pills: ContextPill[],
   ): Promise<PromptContentBlock[]> => {
     const content: PromptContentBlock[] = [];
 
@@ -482,12 +556,20 @@ export function Composer({
       }
     }
 
-    if (typed) content.push({ type: 'text', text: typed });
+    const mentions = pills.map(pillMention).join(' ');
+    const promptText = [mentions, typed].filter(Boolean).join('\n');
+    if (promptText) content.push({ type: 'text', text: promptText });
     return content;
   };
 
   // While a turn runs, a typed message goes into that turn. Files wait for the next prompt.
-  const canSteer = running && live && !compacting && !!text.trim() && attachments.length === 0;
+  const canSteer =
+    running &&
+    live &&
+    !compacting &&
+    !!text.trim() &&
+    attachments.length === 0 &&
+    contextPills.length === 0;
   const canQueue = running && live && !compacting && Boolean(text.trim());
 
   const enqueueCurrent = () => {
@@ -505,6 +587,7 @@ export function Composer({
 
   const submit = async () => {
     const trimmed = text.trim();
+    const pills = contextPills;
     if (canSteer) {
       sessionController.steer(trimmed);
       setText('');
@@ -515,7 +598,7 @@ export function Composer({
       return;
     }
     if (
-      (!trimmed && attachments.length === 0) ||
+      (!trimmed && attachments.length === 0 && pills.length === 0) ||
       running ||
       cancelling ||
       compacting ||
@@ -526,16 +609,27 @@ export function Composer({
 
     let uploaded: UploadedFile[] = [];
     const atts = attachments;
+    const wasDraft = Boolean(draft);
+    let targetChatId = chatId;
 
     if (atts.length > 0) {
-      if (!chatId) {
+      // A draft has no server chat yet: create it so uploads have a real owner.
+      if (wasDraft) {
+        const createdId = await sessionController.ensureDraftChat();
+        if (!createdId) {
+          setError('Could not start the session.');
+          return;
+        }
+        targetChatId = createdId;
+      }
+      if (!targetChatId) {
         setError('No chat to upload to.');
         return;
       }
       setUploading(true);
       setError(null);
       try {
-        const res = await api.uploadFiles(chatId, atts.map((a) => a.file));
+        const res = await api.uploadFiles(targetChatId, atts.map((a) => a.file));
         uploaded = res.files;
       } catch (err) {
         setError((err as Error).message);
@@ -545,17 +639,19 @@ export function Composer({
       setUploading(false);
     }
 
-    const content = await buildContent(uploaded, atts, trimmed);
+    const content = await buildContent(uploaded, atts, trimmed, pills);
     if (content.length === 0) return;
 
     sessionController.send(
       content,
       uploaded.map((u) => ({ path: u.path, name: u.name, size: u.size, kind: u.kind })),
+      wasDraft ? { queue: true } : {},
     );
     setText('');
     setHistoryIndex(null);
     atts.forEach((a) => a.previewUrl && URL.revokeObjectURL(a.previewUrl));
     setAttachments([]);
+    setContextPills([]);
     requestAnimationFrame(() => {
       if (textareaRef.current) textareaRef.current.style.height = 'auto';
     });
@@ -680,6 +776,42 @@ export function Composer({
     });
   };
 
+  const removeContextPill = (id: string) => {
+    setContextPills((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  const onDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!live) return;
+    const types = Array.from(e.dataTransfer?.types ?? []);
+    if (!types.includes(WORKSPACE_PATH_MIME) && !types.includes('Files')) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    if (!dragOver) setDragOver(true);
+  };
+
+  const onDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    const related = e.relatedTarget as Node | null;
+    if (related && e.currentTarget.contains(related)) return;
+    setDragOver(false);
+  };
+
+  const onDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!live) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOver(false);
+    const raw = e.dataTransfer?.getData?.(WORKSPACE_PATH_MIME) ?? '';
+    if (raw) {
+      const payload = parseWorkspacePathPayload(raw);
+      if (payload) {
+        addContextPills([payload]);
+        return;
+      }
+    }
+    const dropped = e.dataTransfer?.files ? Array.from(e.dataTransfer.files) : [];
+    if (dropped.length > 0) addFiles(dropped);
+  };
+
   useEffect(() => {
     return () => {
       setAttachments((prev) => {
@@ -690,7 +822,7 @@ export function Composer({
   }, []);
 
   const canSend =
-    (text.trim() || attachments.length > 0) &&
+    (text.trim() || attachments.length > 0 || contextPills.length > 0) &&
     !running &&
     !cancelling &&
     !compacting &&
@@ -698,10 +830,20 @@ export function Composer({
     live;
 
   return (
-    <div className="composer">
+    <div
+      className={`composer${dragOver ? ' is-drop-target' : ''}`}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
       <PermissionPanel />
       <ChoicePanel />
-      {error && <div className="composer-error">{error}</div>}
+      {!draft && chatId && <PlanHandoffBanner chatId={chatId} />}
+      {error && (
+        <div className="composer-error is-shaking" role="alert" key={error}>
+          {error}
+        </div>
+      )}
       {promptQueue.length > 0 && (
         <div className="composer-queue" aria-label="Queued prompts">
           <div className="composer-queue-head">
@@ -799,6 +941,33 @@ export function Composer({
             onHover={setActiveIndex}
             onSelect={selectPopoverItem}
           />
+        )}
+        {contextPills.length > 0 && (
+          <div className="composer-context" aria-label="Context pills">
+            {contextPills.map((pill) => {
+              const mention = pillMention(pill);
+              return (
+                <div
+                  key={pill.id}
+                  className={`composer-pill${pill.kind === 'directory' ? ' is-dir' : ''}`}
+                  title={mention}
+                >
+                  <span className="composer-pill-icon" aria-hidden>
+                    {pill.kind === 'directory' ? <FolderIcon size={13} /> : <FileIcon size={13} />}
+                  </span>
+                  <span className="composer-pill-text">{mention}</span>
+                  <button
+                    type="button"
+                    className="composer-pill-x"
+                    aria-label={`Remove ${mention}`}
+                    onClick={() => removeContextPill(pill.id)}
+                  >
+                    <CloseIcon size={11} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         )}
         {attachments.length > 0 && (
           <div className="composer-attachments">

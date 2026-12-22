@@ -30,10 +30,12 @@ import { PopoverMenu } from '../common/PopoverMenu.js';
 import { ResizeHandle } from '../common/ResizeHandle.js';
 import {
   BranchIcon,
+  ChatBubbleIcon,
   Spinner,
   CheckIcon,
   DownloadIcon,
   FilesIcon,
+  LockIcon,
   MenuIcon,
   OfficeIcon,
   RefreshIcon,
@@ -41,6 +43,7 @@ import {
   WarningIcon,
   CloseIcon,
 } from '../common/icons.js';
+import { ThreadIconPicker, renderThreadIcon } from '../chat/ThreadIconPicker.js';
 
 interface Props {
   isDraft: boolean;
@@ -73,6 +76,7 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
   const inRouter = useInRouterContext();
   const [branchAnchor, setBranchAnchor] = useState<HTMLElement | null>(null);
   const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null);
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [copiedMd, setCopiedMd] = useState(false);
   const [workspaceWidth, setWorkspaceWidth] = useState<number>(() => loadWorkspaceWidth());
@@ -131,6 +135,7 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
     useStore.getState().setWorkspacePanelTab('files');
     setBranchAnchor(null);
     setExportAnchor(null);
+    setIconPickerOpen(false);
     setCopiedMd(false);
     clearTimeout(copiedTimer.current);
   }, [activeId]);
@@ -246,16 +251,41 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
     </div>
   );
 
-  const composer = (
-    <div className="composer-wrap">
-      {notice}
-      <Composer
-        chatId={chatId}
-        connStatus={connStatus}
-        draft={isDraft}
-      />
-    </div>
-  );
+  const archived = !isDraft && Boolean(activeSummary?.archived);
+
+  const composer =
+    archived && activeId ? (
+      <div className="composer-wrap">
+        {notice}
+        <div className="archived-banner" role="status" aria-label="Archived chat">
+          <span className="archived-banner-icon" aria-hidden>
+            <LockIcon size={16} />
+          </span>
+          <div className="archived-banner-text">
+            <p className="archived-banner-title">This chat is archived</p>
+            <p className="archived-banner-sub">
+              The transcript is read-only. Unarchive to keep prompting in this chat.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn-primary archived-unarchive"
+            onClick={() => void sessionController.archiveChat(activeId, false)}
+          >
+            Unarchive
+          </button>
+        </div>
+      </div>
+    ) : (
+      <div className="composer-wrap">
+        {notice}
+        <Composer
+          chatId={chatId}
+          connStatus={connStatus}
+          draft={isDraft}
+        />
+      </div>
+    );
 
   const draftBody = (
     <div className="chat-draft">
@@ -318,6 +348,23 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
             <span className="chat-title" title={title}>
               {title ?? 'Session'}
             </span>
+          )}
+          {!isDraft && activeId && (
+            <button
+              type="button"
+              className="chat-head-btn chat-icon-btn"
+              aria-label="Choose chat icon"
+              title="Choose chat icon"
+              aria-haspopup="dialog"
+              aria-expanded={iconPickerOpen}
+              onClick={() => setIconPickerOpen((v) => !v)}
+            >
+              {activeSummary?.icon ? (
+                renderThreadIcon(activeSummary.icon, { size: 16 })
+              ) : (
+                <ChatBubbleIcon size={16} />
+              )}
+            </button>
           )}
           {!isDraft && activeId && hasLineage && (
             <>
@@ -391,10 +438,10 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
               </button>
             </span>
           )}
-          {!isDraft && <ConnDot status={connStatus} />}
+          {!isDraft && !archived && <ConnDot status={connStatus} />}
           <WidthToggleButton />
           <WindowMaximizeButton />
-          {!isDraft && (
+          {!isDraft && !archived && (
             <button
               className="chat-head-btn chat-reload"
               onClick={() => void sessionController.reloadChat()}
@@ -498,6 +545,14 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
           className="ftree-backdrop"
           onClick={() => setShowTree(false)}
           aria-hidden
+        />
+      )}
+      {iconPickerOpen && activeId && (
+        <ThreadIconPicker
+          icon={activeSummary?.icon ?? null}
+          title={activeSummary?.title}
+          onSelect={(icon) => void sessionController.setChatIcon(activeId, icon)}
+          onClose={() => setIconPickerOpen(false)}
         />
       )}
     </main>

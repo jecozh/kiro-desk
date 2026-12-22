@@ -1172,7 +1172,16 @@ fn create_main_window(
         WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
             let files: Vec<String> = paths
                 .iter()
-                .map(|path| path.to_string_lossy().into_owned())
+                .map(|path| {
+                    let mut raw = path.to_string_lossy().into_owned();
+                    if path.is_dir()
+                        && !raw.ends_with('/')
+                        && !raw.ends_with(std::path::MAIN_SEPARATOR)
+                    {
+                        raw.push(std::path::MAIN_SEPARATOR);
+                    }
+                    raw
+                })
                 .collect();
             let payload = js_safe_json(&serde_json::json!(files));
             let script = format!(

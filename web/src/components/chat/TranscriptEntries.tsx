@@ -181,7 +181,13 @@ export const TranscriptEntries = memo(function TranscriptEntries({
         ) : item.type === 'tool_call' ? (
           <ToolCallCard key={item.tool.id} tool={item.tool} arriving={arrivedLive(item.tool.id)} />
         ) : item.type === 'turn_error' ? (
-          <TurnEndCard key={item.id} id={item.id} message={item.message} readOnly={readOnly} />
+          <TurnEndCard
+            key={item.id}
+            id={item.id}
+            message={item.message}
+            readOnly={readOnly}
+            shake={arrivedLive(item.id)}
+          />
         ) : item.type === 'turn_interrupted' ? (
           <TurnEndCard key={item.id} id={item.id} readOnly={readOnly} />
         ) : item.type === 'turn_stats' ? (
@@ -549,13 +555,17 @@ function TurnEndCard({
   id,
   message,
   readOnly = false,
+  shake = false,
 }: {
   id: string;
   /** Present for a failed turn, absent for an interrupted one. */
   message?: string;
   readOnly?: boolean;
+  /** The failure arrived live, so shake it once on mount. */
+  shake?: boolean;
 }) {
   const failed = message !== undefined;
+  const [shaking, setShaking] = useState(failed && shake);
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const failure = failed ? classifyTurnFailure(message) : null;
@@ -583,7 +593,15 @@ function TurnEndCard({
   const canRetry = Boolean(lastPrompt) && !readOnly && !settled;
 
   return (
-    <div className={`turn-end${failed ? ' is-failed' : ''}${settled ? ' is-settled' : ''}`} role="status">
+    <div
+      className={`turn-end${failed ? ' is-failed' : ''}${settled ? ' is-settled' : ''}${
+        failed && shaking ? ' is-shaking' : ''
+      }`}
+      role="status"
+      onAnimationEnd={(e) => {
+        if (e.target === e.currentTarget) setShaking(false);
+      }}
+    >
       <div className="turn-end-row">
         <span className="turn-end-icon">
           {failed ? <WarningIcon size={16} /> : <InterruptedIcon size={16} />}
