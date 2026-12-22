@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-copy-lan-token"
+description = "Enables the copy_lan_token command without any pre-configured scope."
+commands.allow = ["copy_lan_token"]
+
+[[permission]]
+identifier = "deny-copy-lan-token"
+description = "Denies the copy_lan_token command without any pre-configured scope."
+commands.deny = ["copy_lan_token"]

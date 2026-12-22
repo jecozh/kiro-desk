@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-quit-preferences"
+description = "Enables the set_quit_preferences command without any pre-configured scope."
+commands.allow = ["set_quit_preferences"]
+
+[[permission]]
+identifier = "deny-set-quit-preferences"
+description = "Denies the set_quit_preferences command without any pre-configured scope."
+commands.deny = ["set_quit_preferences"]
