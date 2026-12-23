@@ -311,7 +311,7 @@ describe('empty states and the draft splash', () => {
     assert.ok(host.querySelector('.git-body svg.empty-vignette'));
 
     mount(createElement(FileTree, { chatId: 'c1' }));
-    await waitFor('empty file tree', () => host.textContent!.includes('No files'));
+    await waitFor('empty file tree', () => host.textContent!.includes('Folder is empty'));
     assert.ok(host.querySelector('.ftree-empty svg.empty-vignette'));
 
     mount(createElement(WorkflowPanel, { chatId: 'c1' }));

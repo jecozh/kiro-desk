@@ -15,7 +15,7 @@ type Row = { kind: 'project'; id: string } | { kind: 'add' } | { kind: 'scratch'
 
 /**
  * Chip on the draft composer that says where the first message will work: a project's folder
- * or Scratch, an empty workspace. Choosing one moves the URL but keeps the draft's chat id.
+ * or Scratch, no folder. Choosing one moves the URL but keeps the draft's chat id.
  */
 export function ProjectPicker() {
   const projects = useStore((s) => s.projects);
@@ -155,7 +155,7 @@ export function ProjectPicker() {
       return (
         <button key="scratch" role="menuitemradio" aria-checked={selected} {...common}>
           <span className="dd-check">{selected && <CheckIcon size={15} />}</span>
-          <span className="dd-option-label">Scratch (empty workspace)</span>
+          <span className="dd-option-label">Scratch (no folder)</span>
         </button>
       );
     }
@@ -183,7 +183,7 @@ export function ProjectPicker() {
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         aria-label={`Project: ${label}`}
-        title={current ? current.cwd : 'Scratch: an empty workspace'}
+        title={current ? current.cwd : 'Scratch: no folder'}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={onKeyDown}
         // Tabbing away leaves a floating panel behind otherwise. A click inside the panel

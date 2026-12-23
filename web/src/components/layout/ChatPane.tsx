@@ -359,7 +359,7 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
           className={`draft-project-path${draftProject ? '' : ' is-scratch'}`}
           title={draftProject?.cwd}
         >
-          {draftProject ? draftProject.cwd : 'Empty workspace'}
+          {draftProject ? draftProject.cwd : 'No folder'}
         </span>
         <button
           type="button"

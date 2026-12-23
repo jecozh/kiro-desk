@@ -94,7 +94,7 @@ export function WorkspaceRail({
   };
 
   const cwdText = cwd ? basenameOf(cwd) : null;
-  const cwdLabel = cwd ? `Workspace ${cwd} — open Files` : 'No workspace — open Files';
+  const cwdLabel = cwd ? `Workspace ${cwd} — open Files` : 'No folder — open Files';
 
   const toggle = (key: RailSegment) => {
     const next = { ...prefs, [key]: !prefs[key] };
@@ -111,10 +111,10 @@ export function WorkspaceRail({
           onClick={() => open('files')}
           disabled={!canOpen}
           aria-label={cwdLabel}
-          title={cwd ?? 'No workspace'}
+          title={cwd || 'No folder'}
         >
           <FolderIcon size={13} className="rail-icon" />
-          <span className="chat-rail-value">{cwdText ?? 'No workspace'}</span>
+          <span className="chat-rail-value">{cwdText ?? 'No folder'}</span>
         </button>
       )}
 

@@ -190,13 +190,14 @@ describe('workspace status rail', () => {
     assert.equal(seg('branch')?.disabled, true);
   });
 
-  it('a chat with no cwd shows an Empty workspace placeholder without collapsing', () => {
+  it('a chat with no cwd shows a No folder placeholder without collapsing', () => {
     useStore.setState({ chats: [{ ...activeChat(), cwd: '' }] });
     mount(createElement(WorkspaceRail, { isDraft: false }));
     const cwd = seg('cwd')!;
     assert.ok(cwd.classList.contains('is-placeholder'));
-    assert.equal(cwd.querySelector('.chat-rail-value')?.textContent, 'No workspace');
-    assert.match(cwd.getAttribute('aria-label') ?? '', /No workspace/);
+    assert.equal(cwd.querySelector('.chat-rail-value')?.textContent, 'No folder');
+    assert.equal(cwd.getAttribute('title'), 'No folder');
+    assert.match(cwd.getAttribute('aria-label') ?? '', /No folder/);
   });
 });
 
