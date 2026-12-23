@@ -19,6 +19,7 @@ server/LICENSE
 
 # local agent workflows & scratch directories
 .agents/
+.opencode/
 .kiro/
 .worktrees/
 app_docs/
