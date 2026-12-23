@@ -1,7 +1,7 @@
 class KiroDesk < Formula
   desc "Native Rust web workspace and ACP server for kiro-cli"
   homepage "https://github.com/luandnh/kiro-desk"
-  version "1.5.1"
+  version "1.5.2"
   license "MIT"
 
   on_macos do

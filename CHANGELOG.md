@@ -5,6 +5,15 @@ All notable changes to Kiro Desk will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.2] - 2026-12-24
+
+### Fixed
+- **Empty Workspace UX**: Typing `@` in a Scratch draft, project draft, or empty folder now opens the composer file popover with clear guidance (`No folder — choose a folder to mention files.`, `Send the first message to mention files.`, or `Folder is empty — open the Files tab to add files.`) instead of doing nothing. Split view is only offered when a second chat exists, reports `aria-pressed` from the rendered state, and never renders a resizer without a right pane.
+- **Folder Labels**: Unified `No folder` (nothing selected) and `Folder is empty` (bound folder with no files) across the workspace rail, draft path line, project picker, file tree, and mention picker.
+
+### Changed
+- **Analytics Figures**: Analytics and project-home KPI counts, credits, and durations now use the mono family at display size (22px, 600), matching the mono typography contract recorded in `DESIGN.md`.
+
 ## [1.5.1] - 2026-12-23
 
 ### Changed
