@@ -11,7 +11,7 @@
 <a href="https://github.com/luandnh/kiro-desk/blob/main/README.vi.md">Đọc bằng tiếng Việt</a>
 </p>
 
-A native desktop workspace for [`kiro-cli`](https://kiro.dev) over its Agent Client Protocol (ACP), with a web/PWA companion. Start a long Kiro task and it keeps running server-side; on reconnect, the client replays exactly what it missed.
+A native desktop workspace for [`kiro-cli`](https://kiro.dev) over its Agent Client Protocol (ACP), with a web/PWA companion. Start a long Kiro task and it keeps running server-side; on reconnect, the client replays exactly what it missed. Kiro Desk is an Operator's Console: the transcript is a work log, the workspace is the frame, and mono is the voice of the machine.
 
 <p align="center">
 <img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/demo.gif" alt="Kiro Desk demo" width="100%"/>
@@ -19,50 +19,56 @@ A native desktop workspace for [`kiro-cli`](https://kiro.dev) over its Agent Cli
 
 ## Why Kiro Desk
 
-- **Desktop app first.** The native Tauri v2 app for macOS, Linux, and Windows is the primary build: the Rust backend runs in-process (no Node.js runtime), a tray keeps tasks alive when the window closes, and notifications, preview windows, folder picking, and updates are native.
+- **Desktop app first.** The native Tauri v2 app for macOS, Linux, and Windows is the primary build: the Rust backend runs in-process (no Node.js runtime), a tray keeps tasks alive when the window closes, and notifications, file preview windows, folder picking, and updates are native.
 - **Never lose a long task.** Close the window or tab, lose Wi-Fi, switch devices. The task keeps running on the server and the client replays what it missed.
 - **Use Kiro from anywhere.** The same server and web/PWA client are the companion for a phone, tablet, or another laptop over your network.
-- **See what the agent is doing.** Tool calls, subagents, diagrams, and files render live.
+- **A workspace, not just a chat.** A 52px status rail states the working directory, Git branch, agent, model, and context usage; split view keeps two chats side by side; file previews dock beside the chat or open in their own window.
+- **See what the agent is doing.** Tool-call groups, subagent transcripts, the live Agent Office, and an integrated terminal show the work as it happens.
 
 ## Feature tour
 
 ### Long tasks survive disconnects
-Start a prompt, close the tab mid-turn, reopen: the transcript catches up exactly where it left off.
+Start a prompt, close the window or tab mid-turn, reopen: the transcript catches up exactly where it left off. In the desktop app the tray keeps Kiro Desk running while the window is closed.
 
 <p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/reconnect.gif" alt="Disconnect and replay" width="85%"/></p>
 
-### Chats, projects, and external sessions
-Search, rename, pin, and group by date. Branch from any turn, edit a message, or export as Markdown. Group chats by project folder, and continue sessions started in the terminal or Kiro IDE.
+### Chats, projects, and the icon rail
+Search, rename, pin, archive, and group by date; give each chat its own icon. Branch from any turn, edit a message, or export as Markdown. Group chats by project folder, and continue sessions started in the terminal or Kiro IDE in External sessions. The 48px sidebar icon rail opens Chats, Search, Activity, Analytics, Office, and External sessions, with Settings and the theme toggle at the bottom; it stays visible when the chat list is collapsed, and on phones the sidebar remains a drawer. Live status glyphs mark chats that are running, waiting for a choice or permission, or stopped/failed. Select prose in the transcript to copy it or quote it straight into the composer, and turn headers read like a work log (`you · HH:MM`, `kiro · <model> · HH:MM`) while user messages stay right-aligned bubbles.
 
-<p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/chats.gif" alt="Chat management and branching" width="85%"/></p>
+<p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/chats.gif" alt="Chats, projects, the icon rail, and status glyphs" width="85%"/></p>
 
-### Workspace panel, Git review, and Ask Kiro
-Browse workspace files, inspect and stage/unstage/discard/commit Git diffs, and view session artifacts (`show_widget`, Mermaid diagrams, touched files) in one tabbed aside. Highlight code in file preview to insert `@path#Lstart-Lend` and the snippet straight into the composer, and switch between branched chats or spot mid-chat model changes at a glance.
+### Workspace status rail, tabs, preview dock, and @ mentions
+The 52px chat header is a workspace status rail: cwd, Git branch, agent, model, and a context ring. Segments deep-link to their tabs (Files, Changes, Config), each segment can be shown or hidden per browser, and on phones the rail collapses to the cwd and the context ring. The aside holds Files, Changes, Artifacts, Workflow, and Config tabs: Git review stages, unstages, discards, and commits diffs, and Artifacts gathers widgets, Mermaid diagrams, and touched files. File preview docks beside the chat with a remembered resizable width, or pops out into its own window: a native child window in the desktop app, a sized browser popup on web. Highlight code in a preview to insert `@path#Lstart-Lend` into the composer (Ask Kiro), drag files or folders in as context pills, and mention workspace folders as well as files with `@` and hints.
 
-<p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/workspace.gif" alt="Workspace panel, Git diff, artifacts, and Ask Kiro selection" width="85%"/></p>
+<p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/workspace.gif" alt="Workspace status rail, tabs, docked preview, and @ mentions" width="85%"/></p>
 
-### Project home, centralized approvals, prompt queue, and shortcuts
-Open a project's overview page to see its chats, 30-day usage stats, and edit `AGENTS.md` or `.kiro/steering/*.md` inline. Approve tool permissions and answer `show_choice` prompts directly on Activity, queue follow-up prompts while a turn runs (`Cmd/Ctrl+Enter`), start temporary chats kept out of sidebar history, recall prompt history with `↑`/`↓`, and navigate via global shortcuts (`Cmd/Ctrl+K`, `?`).
+### Terminal
+An integrated terminal runs a PTY inside a chat panel, toggled with `` Ctrl+` ``. Output is coalesced server-side and batched into one write per animation frame, rendered with `@xterm/addon-webgl` and an automatic DOM fallback.
 
-<p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/workflow.gif" alt="Project home, centralized approvals, prompt queue, and keyboard shortcuts" width="85%"/></p>
+### Split view, approvals, and shortcuts
+Split view puts two chats side by side on desktop (1024px and wider): toggle it with `Cmd/Ctrl+\` or choose **Split right** from a sidebar row's ⋮ menu. The second pane is a read-only snapshot, because Kiro Desk drives one live session at a time; its pane menu can replace it with a new chat or remove it from the split. Approve tool permissions and answer `show_choice` prompts directly on Activity, queue follow-up prompts while a turn runs (`Cmd/Ctrl+Enter`), start temporary chats kept out of sidebar history, recall prompt history with `↑`/`↓`, and navigate via the command palette (`Cmd/Ctrl+K`) and shortcuts (`?`). Open a project's home page to see its chats, 30-day usage stats, and edit `AGENTS.md` or `.kiro/steering/*.md` inline.
 
-### Rich rendering
-Markdown, LaTeX, Mermaid diagrams, syntax-highlighted code, tool-call summaries, subagent transcripts, inline interactive widgets (`show_widget`), and option prompts (`show_choice`).
+<p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/workflow.gif" alt="Split view, centralized approvals, prompt queue, and shortcuts" width="85%"/></p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/rendering.gif" alt="Rich rendering and widgets" width="85%"/></p>
+### Rich rendering and the work log
+Markdown, LaTeX, Mermaid diagrams, syntax-highlighted code, grouped tool calls, subagent transcripts, inline interactive widgets (`show_widget`), and option prompts (`show_choice`). The transcript is a work log: mono turn headers with a hairline rule, right-aligned user bubbles, log-styled compaction, turn-ending, and interrupted rows, and a running activity ticker above the composer in a fixed slot.
+
+<p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/rendering.gif" alt="Rich rendering, tool calls, and the work-log transcript" width="85%"/></p>
 
 ### Agent Office
-Turn live agent work into a pixel office. Open **Agent office** from a chat header to watch its main agent and subagents read, search, edit, run commands, and wait for you at their stations, or open **Office** in the sidebar to see every live session at once. Each view has its own switch in **Settings → General → Agent office**.
+Watch live agent work in a hand-drawn pixel-art office: a warm diorama room with a panelled wall, window, plants, shelves, and station furniture (desks, whiteboard, server rack, coffee bar, lounge) and a curated cast of 16×24 sprites built from layered legs, torso, head, and accessories. The main agent is visually distinct (headset and lead desk) and subagents get their own archetype accessories; a waiting agent turns toward you with a frost mark, and idle, typing, reading, and walking cycles use 2–4 hand-drawn frames that move only position and opacity. The stage draws at crisp integer pixel scale and remembers its width per browser. Open **Agent office** from a chat header to see one session, or **Office** in the sidebar rail to see every live session in mini rooms. Each view has its own switch in **Settings → General → Agent office**.
+
+<p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/office.gif" alt="Agent Office" width="85%"/></p>
 
 ### Model, effort, and agent per chat
-Pick them per chat and watch live context usage and credits.
+Pick model, effort, and agent per chat, and watch live context usage and credits, including the context ring in the status rail.
 
 <p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/model-picker.gif" alt="Model, effort and agent picker" width="85%"/></p>
 
-### Settings, themes, and PWA
-Manage kiro defaults, MCP servers, skills, and signed-in devices (web; hidden in the desktop app, which is single-user). Light, dark, or system theme, standard or wide column, and a Font preference: **System** uses the macOS San Francisco system font by default, with **Rounded**, **Serif**, and **Mono** local stacks; no fonts are downloaded. Installable on desktop and home screen.
+### Settings, typography, and themes
+Search settings across every tab, with scope labels (`all devices`, `this browser`, `this device`). Manage kiro defaults, MCP servers, skills, and signed-in devices (web; hidden in the desktop app, which is single-user). Light, dark, or system theme, standard or wide column, and a Font preference: **System** uses the macOS San Francisco stack by default, with **Rounded**, **Serif**, and **Mono** local stacks; no fonts are downloaded. On desktop, **Settings → Desktop** covers launch at login, confirm before quitting, close to tray, LAN access, native notifications (toggle, permission, and **Send test**) and app updates. The web/PWA client is the companion and installs on desktop and home screen.
 
-<p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/settings.gif" alt="Settings and themes" width="85%"/></p>
+<p align="center"><img src="https://raw.githubusercontent.com/luandnh/kiro-desk/main/assets/gifs/settings.gif" alt="Settings, typography, and themes" width="85%"/></p>
 
 ## Quick start
 
@@ -119,7 +125,7 @@ kiro-cli mcp add --name kiro-desk --agent <agent> --command kiro-desk --args mcp
 
 ## Desktop App
 
-Download a standalone native Tauri v2 installer for macOS (`.dmg`), Linux (`.AppImage` / `.deb`), or Windows (`.msi` / `.exe`) from [GitHub Releases](https://github.com/luandnh/kiro-desk/releases/latest). The desktop app is the complete shell: it embeds the Rust backend in-process (no Node.js runtime required), auto-signs in locally, keeps tasks running in the system tray when the window is closed, sends native notifications (toggle them and **Send test** in **Settings → Desktop**; the browser push card is hidden on desktop), opens a popped-out file preview in a native child window (the web client falls back to a browser popup), picks folders natively, can allow LAN access so phones and tablets on the same Wi-Fi connect with the access token, hides the signed-in devices list since it is a single-user local app, and checks for updates from GitHub Releases (**Settings → Desktop → App updates** or **Tray → Check for Updates…**).
+Download a standalone native Tauri v2 installer for macOS (`.dmg`), Linux (`.AppImage` / `.deb`), or Windows (`.msi` / `.exe`) from [GitHub Releases](https://github.com/luandnh/kiro-desk/releases/latest). The desktop app is the complete shell: it embeds the Rust backend in-process (no Node.js runtime required), auto-signs in locally, keeps tasks running in the system tray when the window is closed, sends native notifications (**Settings → Desktop → Notifications**: enable toggle, permission status, and **Send test**; the browser push card is hidden on desktop), opens a popped-out file preview in a native child window (the web client falls back to a sized browser popup), picks folders natively, can allow LAN access so phones and tablets on the same Wi-Fi connect with the access token, hides the signed-in devices list since it is a single-user local app, and checks for updates from GitHub Releases (**Settings → Desktop → App updates** or **Tray → Check for Updates…**). Desktop settings also include launch at login, confirm before quitting, and close to tray. Maximize is consolidated on the chat title, with the titlebar double-click and the window-maximize button removed. The PWA service worker leaves the desktop bootstrap and preview routes alone, so popping out a preview opens the preview window instead of landing back in the app shell.
 
 On macOS, unsigned builds downloaded manually may be quarantined by Gatekeeper (`install.sh --app` clears this automatically). Clear the quarantine flag once after copying to `/Applications`:
 
@@ -139,7 +145,7 @@ npm run dev:tauri         # cargo tauri dev: build web UI and launch the Tauri v
 npm run build:tauri       # cargo tauri build: build native installers into target/release/bundle/
 ```
 
-Tauri v2 app commands are declared in the app manifest and capability permissions (`src-tauri/build.rs` and `src-tauri/capabilities/`); this is build plumbing, so no action is needed by users.
+Tauri v2 app commands are declared in the app manifest and capability permissions (`src-tauri/build.rs` and `src-tauri/capabilities/`), which covers remote-origin bridge calls such as maximize and Desktop settings; this is build plumbing, so no action is needed by users.
 
 On Linux, install the WebKitGTK / Tauri v2 system libraries first:
 
