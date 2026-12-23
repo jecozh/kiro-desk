@@ -306,7 +306,8 @@ Mono is the voice of the machine; sans is the voice of prose and controls. The c
 - timestamps and durations, context-usage figures, counts in a status rail;
 - paths, file names, branch names, agent ids and model ids;
 - tool rows and tool-call metadata (13px, matching Code, height unchanged at 28px);
-- status words: `running`, `stopped`, `failed`, `queued`.
+- status words: `running`, `stopped`, `failed`, `queued`;
+- summary KPI figures (counts, credits and durations on Analytics and project home) use the mono family at display size (22px, 600).
 
 **Sans** — the system UI stack — for everything a person reads as language or operates:
 - agent replies and user messages, descriptions and helper text (Body, UI, Label);

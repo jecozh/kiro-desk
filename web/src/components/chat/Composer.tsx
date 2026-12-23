@@ -208,9 +208,7 @@ export function Composer({
 
   const rawTrigger = detectComposerTrigger(text, cursor);
   const trigger =
-    rawTrigger && (rawTrigger.kind === 'slash' || (!draft && Boolean(chatId)))
-      ? rawTrigger
-      : null;
+    rawTrigger && (rawTrigger.kind === 'slash' || Boolean(chatId)) ? rawTrigger : null;
   const triggerKey = trigger ? `${trigger.kind}:${trigger.start}:${trigger.end}:${text}` : null;
   const popoverOpen = Boolean(trigger && triggerKey !== dismissedKey);
 
@@ -377,6 +375,25 @@ export function Composer({
       .slice(0, 12)
       .map((entry) => entry.item);
   }, [popoverOpen, trigger, chatId, draft, skills, filesVersion, workflowsVersion]);
+
+  const fileEmptyMessage = useMemo(() => {
+    if (draft) {
+      return draftProjectId
+        ? 'Send the first message to mention files.'
+        : 'No folder — choose a folder to mention files.';
+    }
+    if (!chatId || !filesCacheRef.current.has(chatId)) return undefined;
+    const files = filesCacheRef.current.get(chatId) ?? [];
+    const directories = dirsCacheRef.current.get(chatId) ?? [];
+    return files.length === 0 && directories.length === 0
+      ? 'Folder is empty — open the Files tab to add files.'
+      : undefined;
+  }, [draft, draftProjectId, chatId, filesVersion]);
+
+  const fileLoading =
+    trigger?.kind === 'file' && !draft && chatId
+      ? loadingFiles || !filesCacheRef.current.has(chatId)
+      : false;
 
   const promptHistory = useMemo(() => {
     const out: string[] = [];
@@ -976,7 +993,8 @@ export function Composer({
             kind={trigger.kind}
             items={popoverItems}
             activeIndex={clampedActiveIndex}
-            loading={trigger.kind === 'file' ? loadingFiles : loadingWorkflows || loadingSkills}
+            loading={trigger.kind === 'file' ? fileLoading : loadingWorkflows || loadingSkills}
+            emptyMessage={trigger.kind === 'file' ? fileEmptyMessage : undefined}
             onHover={setActiveIndex}
             onSelect={selectPopoverItem}
           />

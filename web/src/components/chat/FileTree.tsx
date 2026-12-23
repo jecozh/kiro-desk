@@ -390,7 +390,7 @@ function TreeEntry({
             ))}
           {visibleChildren && visibleChildren.length === 0 && !creatingHere && (
             <div className="ftree-empty" style={{ paddingLeft: `${indent + 24}px` }}>
-              Empty
+              Folder is empty
             </div>
           )}
         </div>
@@ -932,7 +932,7 @@ export function FileTree({ chatId, onClose }: FileTreeProps) {
           </div>
         )}
         {!rootLoading && !rootError && rootEntries.length === 0 && !creatingAtRoot && (
-          <EmptyState className="ftree-empty" kind="files" title="No files" />
+          <EmptyState className="ftree-empty" kind="files" title="Folder is empty" />
         )}
         {!rootError &&
           creatingAtRoot &&

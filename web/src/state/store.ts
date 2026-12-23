@@ -24,7 +24,13 @@ import {
 
 import { bumpChatToTop, clearProject, upsertChat } from './chats.js';
 import { removeProject, sortProjects, upsertProject } from './projects.js';
-import { loadSplitView, saveSplitView, type SplitPaneId } from './splitView.js';
+import {
+  loadSplitView,
+  pickSplitChat,
+  resolveSplitSecondary,
+  saveSplitView,
+  type SplitPaneId,
+} from './splitView.js';
 import { classifyTurnFailure } from '../util/turnFailure.js';
 import { uuid } from '../util/uuid.js';
 import type { ConnStatus } from '../api/SessionSocket.js';
@@ -400,19 +406,32 @@ export const useStore = create<KiroDeskState>((set, get) => ({
     })),
 
   openSplit: (chatId) => {
-    if (!chatId) return;
+    const s = get();
+    if (resolveSplitSecondary(s.chats, s.activeId, { open: true, chatId }) === null) return;
     set({ splitOpen: true, splitChatId: chatId });
     saveSplitView({ open: true, chatId });
   },
 
   toggleSplit: (fallbackChatId = null) => {
     const s = get();
-    if (s.splitOpen) {
+    const current = resolveSplitSecondary(s.chats, s.activeId, {
+      open: s.splitOpen,
+      chatId: s.splitChatId,
+    });
+    if (current !== null) {
       set({ splitOpen: false, splitFocused: 'primary' });
       saveSplitView({ open: false, chatId: s.splitChatId });
       return;
     }
-    const chatId = s.splitChatId ?? fallbackChatId ?? null;
+    const candidates: Array<string | null> = [
+      fallbackChatId,
+      s.splitChatId,
+      pickSplitChat(s.chats, s.activeId),
+    ];
+    const chatId =
+      candidates.find(
+        (id) => resolveSplitSecondary(s.chats, s.activeId, { open: true, chatId: id }) !== null,
+      ) ?? null;
     if (!chatId) return;
     set({ splitOpen: true, splitChatId: chatId, splitFocused: 'primary' });
     saveSplitView({ open: true, chatId });

@@ -3,7 +3,7 @@
 import { describe, it, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TranscriptItem } from '@kiro-desk/shared';
-import { installDomGlobals } from './helpers.js';
+import { installDomGlobals, waitFor } from './helpers.js';
 
 type Any = any;
 
@@ -120,6 +120,7 @@ describe('Composer @file popover', () => {
 
   beforeEach(() => {
     workspaceCalls.length = 0;
+    useStore.setState({ draftProjectId: null });
   });
 
   it('fetches workspace files, filters them, and inserts @path on Enter', async () => {
@@ -227,6 +228,78 @@ describe('Composer @file popover', () => {
       host.querySelector('.composer-popover-empty')?.textContent,
       'No matching files or folders',
     );
+  });
+
+  it('shows scratch draft guidance for @ without fetching workspace files', async () => {
+    useStore.setState({ draftProjectId: null });
+    render(createElement(Composer, { chatId: 'draft-1', connStatus: 'connected', draft: true }));
+    const input = host.querySelector('textarea.composer-input') as HTMLTextAreaElement;
+
+    await setTextarea(input, '@');
+    assert.ok(host.querySelector('[role="listbox"][aria-label="Workspace files"]'));
+    assert.equal(
+      host.querySelector('.composer-popover-empty')?.textContent,
+      'No folder — choose a folder to mention files.',
+    );
+    assert.equal(workspaceCalls.length, 0);
+  });
+
+  it('shows project draft guidance for @ without fetching workspace files', async () => {
+    useStore.setState({ draftProjectId: 'p1' });
+    render(createElement(Composer, { chatId: 'draft-2', connStatus: 'connected', draft: true }));
+    const input = host.querySelector('textarea.composer-input') as HTMLTextAreaElement;
+
+    await setTextarea(input, '@');
+    assert.equal(
+      host.querySelector('.composer-popover-empty')?.textContent,
+      'Send the first message to mention files.',
+    );
+    assert.equal(workspaceCalls.length, 0);
+  });
+
+  it('explains an empty bound folder instead of saying no matches', async () => {
+    const orig = api.workspaceFiles;
+    api.workspaceFiles = async (...args: unknown[]) => {
+      workspaceCalls.push(args);
+      return { files: [], directories: [], truncated: false };
+    };
+    try {
+      render(createElement(Composer, { chatId: 'chat-empty', connStatus: 'connected' }));
+      const input = host.querySelector('textarea.composer-input') as HTMLTextAreaElement;
+
+      await setTextarea(input, '@');
+      await waitFor('empty folder message', () =>
+        host.querySelector('.composer-popover-empty')?.textContent ===
+        'Folder is empty — open the Files tab to add files.',
+      );
+    } finally {
+      api.workspaceFiles = orig;
+    }
+  });
+
+  it('shows Loading… while a workspace fetch is in flight', async () => {
+    const orig = api.workspaceFiles;
+    let resolveFiles: Any;
+    const pending = new Promise((resolve) => {
+      resolveFiles = resolve;
+    });
+    api.workspaceFiles = (...args: unknown[]) => {
+      workspaceCalls.push(args);
+      return pending;
+    };
+    try {
+      render(createElement(Composer, { chatId: 'chat-loading', connStatus: 'connected' }));
+      const input = host.querySelector('textarea.composer-input') as HTMLTextAreaElement;
+
+      await setTextarea(input, '@');
+      assert.equal(host.querySelector('.composer-popover-empty')?.textContent, 'Loading…');
+      await act(async () => {
+        resolveFiles({ files: [], directories: [], truncated: false });
+        await pending;
+      });
+    } finally {
+      api.workspaceFiles = orig;
+    }
   });
 });
 

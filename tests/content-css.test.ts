@@ -199,6 +199,14 @@ describe('phase-2 fixes', () => {
     assert.doesNotMatch(css('.pp-trigger'), /dashed/);
     assert.equal(decl('.dd-trigger', 'border'), '1px solid transparent');
   });
+
+  it('sets analytics KPI figures in mono at display size and records the choice', () => {
+    assert.equal(decl('.analytics-kpi-value', 'font-family'), 'var(--font-mono)');
+    assert.equal(decl('.analytics-kpi-value', 'font-size'), '22px');
+    assert.equal(decl('.analytics-kpi-value', 'line-height'), '1.25');
+    const design = fs.readFileSync(path.resolve(import.meta.dirname, '../DESIGN.md'), 'utf8');
+    assert.match(design, /KPI figures[^\n]*mono/i);
+  });
 });
 
 /* ---------- contrast, computed from the token tables ---------- */

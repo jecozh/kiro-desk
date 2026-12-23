@@ -122,7 +122,7 @@ describe('the project chip', () => {
     setProjects(many(3));
     mount(createElement(ProjectPicker));
     click(trigger());
-    assert.deepEqual(labels(), ['repo-0', 'repo-1', 'repo-2', 'Add folder…', 'Scratch (empty workspace)']);
+    assert.deepEqual(labels(), ['repo-0', 'repo-1', 'repo-2', 'Add folder…', 'Scratch (no folder)']);
     assert.equal(options()[0]!.title, '/work/repo-0');
     assert.equal(options()[0]!.querySelector('.pp-option-path')?.textContent, '/work/repo-0');
   });
@@ -151,7 +151,7 @@ describe('the project chip', () => {
     assert.equal(options().length, 8 + 1 + 2);
     assert.equal(labels()[8], 'repo-10');
     assert.equal(options()[8]!.getAttribute('aria-checked'), 'true');
-    assert.deepEqual(labels().slice(9), ['Add folder…', 'Scratch (empty workspace)']);
+    assert.deepEqual(labels().slice(9), ['Add folder…', 'Scratch (no folder)']);
   });
 
   it('does not repeat the current project when it is already within the cap', () => {
@@ -173,7 +173,7 @@ describe('the project chip', () => {
     press(trigger(), 'Escape');
     act(() => useStore.setState({ draftProjectId: null }));
     click(trigger());
-    assert.deepEqual(checked(), ['Scratch (empty workspace)']);
+    assert.deepEqual(checked(), ['Scratch (no folder)']);
   });
 });
 
@@ -196,7 +196,7 @@ describe('choosing where the draft works', () => {
     const chatId = useStore.getState().newChatId();
     mount(createElement(ProjectPicker));
     click(trigger());
-    click(options().find((o) => optionLabel(o) === 'Scratch (empty workspace)')!);
+    click(options().find((o) => optionLabel(o) === 'Scratch (no folder)')!);
 
     assert.equal(useStore.getState().draftProjectId, null);
     assert.deepEqual(navigated, ['/new']);
@@ -555,12 +555,12 @@ describe('ChatPane draft header', () => {
     mount(createElement(ChatPane, { isDraft, navOpen: true, onToggleNav: () => {} }));
   const pathLine = () => host.querySelector('.draft-project-path') as HTMLElement | null;
 
-  it('a draft shows the picker and an Empty workspace line for Scratch', () => {
+  it('a draft shows the picker and a No folder line for Scratch', () => {
     setProjects(many(2));
     useStore.getState().newChatId();
     pane(true);
     assert.ok(host.querySelector('button.pp-trigger'), 'the picker is there');
-    assert.equal(pathLine()?.textContent, 'Empty workspace');
+    assert.equal(pathLine()?.textContent, 'No folder');
     assert.ok(pathLine()!.classList.contains('is-scratch'));
   });
 

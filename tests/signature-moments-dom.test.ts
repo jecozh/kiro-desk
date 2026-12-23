@@ -311,7 +311,7 @@ describe('empty states and the draft splash', () => {
     assert.ok(host.querySelector('.git-body svg.empty-vignette'));
 
     mount(createElement(FileTree, { chatId: 'c1' }));
-    await waitFor('empty file tree', () => host.textContent!.includes('No files'));
+    await waitFor('empty file tree', () => host.textContent!.includes('Folder is empty'));
     assert.ok(host.querySelector('.ftree-empty svg.empty-vignette'));
 
     mount(createElement(WorkflowPanel, { chatId: 'c1' }));
@@ -339,7 +339,19 @@ describe('empty states and the draft splash', () => {
 
     const hero = host.querySelector('.draft-hero')!;
     assert.ok(hero.querySelector('svg.empty-vignette.draft-vignette'), 'the draft splash has a vignette');
-    assert.match(hero.querySelector('.draft-hint')?.textContent ?? '', /@.*files or folders/);
+    assert.equal(
+      hero.querySelector('.draft-hint')?.textContent,
+      'Choose a folder to mention files',
+      'a Scratch draft tells the user to pick a folder first',
+    );
+    act(() => {
+      useStore.setState({ draftProjectId: 'p1' });
+    });
+    assert.equal(
+      hero.querySelector('.draft-hint')?.textContent,
+      'Type @ to mention files or folders',
+      'a project draft can mention files right away',
+    );
     const rows = [...host.querySelectorAll('.draft-commands .draft-cmd')] as HTMLButtonElement[];
     assert.deepEqual(
       rows.map((r) => r.querySelector('.draft-cmd-label')?.textContent),
