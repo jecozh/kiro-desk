@@ -5,6 +5,30 @@ All notable changes to Kiro Desk will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-23
+
+### Added
+- **Operator's Console Identity**: Work-log transcript with mono turn headers (`you · time` / `kiro · model · time`) and log-styled turn endings while user messages stay right-aligned bubbles; workspace status rail in the 52px chat header (cwd, branch, agent, model, context ring, per-browser segment visibility, phone collapse); mono typography contract for machine metadata; running activity ticker with a reserved slot; empty-state SVG vignettes; clickable draft command splash; console token gate.
+- **Split View**: Two chats side by side (read-only second pane in Phase A, `Cmd/Ctrl+\`, persisted ratio and state, **Split right** from the sidebar).
+- **Transcript Selection Toolbar**: Copy or quote highlighted transcript text into the composer.
+- **Docked File Preview**: Resizable preview width and a pop-out window.
+- **`@` Mentions for Workspace Folders**: Additive `directories` field on the workspace file list.
+- **Sidebar Icon Rail**: 48px icon rail with a persistent rail when collapsed.
+- **Settings Search & Scope Labels**: Filter settings with `all devices` / `this browser` / `this device` labels.
+- **Font Preference**: Configurable System (macOS default), Rounded, Serif, or Mono font.
+- **Desktop-First Extras**: Native desktop notification settings replacing the web Push card, logged-in devices hidden on desktop, and a native preview pop-up window (bootstrap nonce reuse, `preview-*` capability, in-page close) with web popup fallback.
+
+### Changed
+- **Status Glyphs**: Running, waiting (choice/permission), and stopped indicators in sidebar and chat rows.
+- **Agent Office**: Redesigned characters, animation, and crisp integer scaling.
+- **Terminal Performance**: Batched writer, `@xterm/addon-webgl` with DOM fallback, and PTY frame coalescing.
+- **Desktop-First Positioning**: README, PRODUCT, and DESIGN updated for the desktop-first product.
+
+### Fixed
+- **Tauri Remote-Origin ACL**: App manifest, capability grants, and generated permissions fix maximize and "Desktop settings unavailable".
+- **Service Worker Interception**: The PWA service worker no longer intercepts `/__tauri_bootstrap` or `/preview` in the desktop WebView, where preview pop-out was landing on the chat shell.
+- **Maximize Trigger**: Consolidated maximize on the chat title, removing the duplicate titlebar-crumb double-click maximize and the window-maximize button.
+
 ## [1.4.2] - 2026-12-22
 
 ### Fixed
