@@ -5,6 +5,7 @@ import { TerminalIcon } from '../common/icons.js';
 /** Built-in composer commands as quiet mono rows on the new-chat splash. */
 export function DraftCommands() {
   const prefillComposer = useStore((s) => s.prefillComposer);
+  const draftProjectId = useStore((s) => s.draftProjectId);
 
   return (
     <>
@@ -23,7 +24,9 @@ export function DraftCommands() {
           </button>
         ))}
       </div>
-      <p className="draft-hint">Type @ to mention files or folders</p>
+      <p className="draft-hint">
+        {draftProjectId ? 'Type @ to mention files or folders' : 'Choose a folder to mention files'}
+      </p>
     </>
   );
 }

@@ -135,6 +135,7 @@ interface Props {
   items: ComposerPopoverItem[];
   activeIndex: number;
   loading?: boolean;
+  emptyMessage?: string;
   onHover: (index: number) => void;
   onSelect: (item: ComposerPopoverItem) => void;
 }
@@ -144,6 +145,7 @@ export function ComposerPopover({
   items,
   activeIndex,
   loading = false,
+  emptyMessage,
   onHover,
   onSelect,
 }: Props) {
@@ -165,9 +167,8 @@ export function ComposerPopover({
         <div className="composer-popover-empty">
           {loading
             ? 'Loading…'
-            : kind === 'file'
-              ? 'No matching files or folders'
-              : 'No matching commands'}
+            : (emptyMessage ??
+              (kind === 'file' ? 'No matching files or folders' : 'No matching commands'))}
         </div>
       ) : (
         items.map((item, i) => {
