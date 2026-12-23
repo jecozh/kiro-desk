@@ -7659,7 +7659,7 @@ a.btn-secondary {
   color: var(--n4);
 }
 .analytics-kpi-value {
-  font-family: var(--font-display);
+  font-family: var(--font-mono);
   font-size: 22px;
   font-weight: 600;
   line-height: 1.25;
