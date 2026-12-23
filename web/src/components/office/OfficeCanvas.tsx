@@ -801,7 +801,6 @@ function drawStation(
   zone: SceneZone,
   station: OfficeStation,
   mode: OfficeSceneMode,
-  accent: string,
   elapsedMs: number,
 ): void {
   const s = mode === 'shared' ? 0.55 : 1;
@@ -1093,7 +1092,6 @@ export function drawOfficeFrame(
   type Drawable = { y: number; order: number; draw: () => void };
   const drawables: Drawable[] = [];
   for (const zone of zones) {
-    const accent = zoneAccent(palette, activities.get(zone.index));
     for (const station of STATIONS) {
       const p = furniturePoint(zone, station);
       // Props the character stands IN FRONT OF (sofa, shelf, rack, files, crates) sort a
@@ -1104,7 +1102,7 @@ export function drawOfficeFrame(
       drawables.push({
         y: sortY,
         order: 0,
-        draw: () => drawStation(ctx, zone, station, mode, accent, elapsedMs),
+        draw: () => drawStation(ctx, zone, station, mode, elapsedMs),
       });
     }
   }
