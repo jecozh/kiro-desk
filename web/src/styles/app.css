@@ -5750,6 +5750,7 @@ button.composer-branch:hover {
   position: relative;
   flex: 0 1 auto;
   width: 100%;
+  max-width: 100%;
   aspect-ratio: 16 / 9;
   min-width: min(100%, 320px);
   min-height: 180px;

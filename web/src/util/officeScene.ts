@@ -135,18 +135,26 @@ export function selectSharedSessions(sessions: OfficeSessionView[]): {
 /* ---------- Zone geometry and stations ---------- */
 
 const STATION_SPOTS: Record<OfficeStation, { fx: number; fy: number }> = {
-  library: { fx: 0.1, fy: 0.36 },
-  planning: { fx: 0.3, fy: 0.36 },
-  whiteboard: { fx: 0.7, fy: 0.36 },
-  archive: { fx: 0.9, fy: 0.36 },
-  door: { fx: 0.06, fy: 0.62 },
-  lead: { fx: 0.22, fy: 0.64 },
-  desk: { fx: 0.42, fy: 0.64 },
-  workbench: { fx: 0.6, fy: 0.64 },
-  failed: { fx: 0.9, fy: 0.64 },
-  lounge: { fx: 0.32, fy: 0.9 },
-  cabinet: { fx: 0.54, fy: 0.9 },
-  terminal: { fx: 0.78, fy: 0.9 },
+  // Back wall row: the entrance at the door, then the boards the crew gathers at.
+  door: { fx: 0.04, fy: 0.3 },
+  whiteboard: { fx: 0.633, fy: 0.403 },
+  planning: { fx: 0.78, fy: 0.403 },
+  // Desk row: the lead's desk and the shared bench.
+  lead: { fx: 0.213, fy: 0.455 },
+  desk: { fx: 0.44, fy: 0.455 },
+  // Right side: shelves, rack and the archive crates. The shelf and rack stand a couple of
+  // pixels deeper than the character so the two layers read as separate.
+  library: { fx: 0.747, fy: 0.59 },
+  terminal: { fx: 0.84, fy: 0.584 },
+  archive: { fx: 0.947, fy: 0.7 },
+  // Left side: filing cabinet, workbench, warning board. The cabinet's owner stands a step
+  // down and to the right of it, clear of the drawers.
+  cabinet: { fx: 0.1, fy: 0.643 },
+  workbench: { fx: 0.187, fy: 0.753 },
+  failed: { fx: 0.373, fy: 0.753 },
+  // Lounge sofa at the bottom right: the sitter sits low enough that the coffee table (drawn
+  // in the foreground pass) hides their feet.
+  lounge: { fx: 0.807, fy: 0.961 },
 };
 
 function zoneUnit(zone: SceneZone): number {
@@ -491,6 +499,12 @@ export class OfficeScene {
 
   getCharacters(): SceneCharacter[] {
     return [...this.characters];
+  }
+
+  /** True while at least one character is on the floor. Cheap: no array copy. */
+  hasPresent(): boolean {
+    for (const ch of this.characters) if (ch.present) return true;
+    return false;
   }
 
   getZones(): SceneZone[] {
