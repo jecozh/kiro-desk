@@ -1,16 +1,16 @@
-// Deterministic personas and a small geometric sprite model for office characters.
+// Deterministic personas and the pixel-art sprite model for office characters.
 // No DOM, no assets, no Math.random: the renderer supplies the Canvas-like context and the
-// theme palette (read from theme.css custom properties), and every colour is a theme token.
+// sprite colours come from officeArt. Sprites are hand-drawn 16x24 pixel maps (16 characters
+// wide, 24 rows tall) composed from layers — legs, torso, head, head accessory, held arm —
+// so a pose only swaps or nudges layers and can never deform the drawing.
 //
-// Model: a figure is built on one 16x16 pixel grid from fixed-size anatomy blocks (legs,
-// torso, head, arms, props, accessories). Poses are data: an animation table lists 2-4
-// frames of integer offsets only (limb dx/dy and an upper-body bob), so animating can move
-// parts but can never change a block's size. Bodies use neutral --n* roles only; --frost is
-// reserved for live states (the waiting mark). The waiting pose is a symmetric front-facing
-// figure with a small frost chest mark, independent of the walking facing.
+// Every colour is an art-palette colour: the persona picks skin/hair from curated casts and
+// its shirt from the session's team hue, offset a step per archetype so a crew is not one
+// solid colour.
 
 import type { OfficeAgent } from '@kiro-desk/shared';
 import type { OfficePose } from './officeActivity.js';
+import { SPRITE_FIXED, styleForPersona, type PersonaStyleColors } from './officeArt.js';
 
 export type Archetype = 'lead' | 'builder' | 'validator' | 'documenter' | 'member';
 export type Accessory = 'antenna' | 'helmet' | 'glasses' | 'book' | 'tie' | 'none';
@@ -34,18 +34,18 @@ export type PersonaColor =
 export interface Persona {
   id: string;
   archetype: Archetype;
-  /** 0..359 team hue; every member of a session/zone shares it (data only, no colour). */
+  /** 0..359 team hue; every member of a session/zone shares it, and it picks the shirt. */
   hue: number;
-  /** True for the chat's main agent; gets the antenna and the lead station. */
+  /** True for the chat's main agent; gets the headset and the lead desk. */
   isLead: boolean;
   accessory: Accessory;
-  /** 0..2 deterministic silhouette detail (hair/back variation). */
+  /** 0..2 hair silhouette: bob, long, bun. */
   variant: number;
   seed: number;
 }
 
 export const SPRITE_W = 16;
-export const SPRITE_H = 16;
+export const SPRITE_H = 24;
 /** Frames per second for resting poses; walking swaps legs faster. */
 export const CHARACTER_FPS = 2;
 export const WALK_FPS = 8;
@@ -114,7 +114,7 @@ export function archetypeForAgent(
   return 'member';
 }
 
-const MEMBER_ACCESSORIES: readonly Accessory[] = ['none', 'glasses', 'book', 'tie'];
+const MEMBER_ACCESSORIES: readonly Accessory[] = ['none', 'glasses', 'tie'];
 
 function accessoryFor(archetype: Archetype, seed: number, isLead: boolean): Accessory {
   if (isLead) return 'antenna';
@@ -132,7 +132,7 @@ function accessoryFor(archetype: Archetype, seed: number, isLead: boolean): Acce
   }
 }
 
-/** Deterministic persona for an agent. Pass the zone hue so a session's team shares a tone. */
+/** Deterministic persona for an agent. Pass the zone hue so a session's team shares a colour. */
 export function personaForAgent(
   agent: Pick<OfficeAgent, 'id' | 'role' | 'name' | 'stageName'>,
   zoneHue?: number,
@@ -152,25 +152,33 @@ export function personaForAgent(
   };
 }
 
-/** Resolved theme colours for sprites and the office backdrop. */
+/** Each archetype leans a step away from the team hue so a crew is not one solid colour. */
+const ARCHETYPE_SHIRT_OFFSET: Record<Archetype, number> = {
+  lead: 0,
+  builder: 1,
+  validator: 3,
+  documenter: 5,
+  member: 2,
+};
+
+/** The concrete colours a persona wears, picked deterministically from the curated cast. */
+export function characterColors(persona: Persona): PersonaStyleColors {
+  return styleForPersona(persona.seed, persona.hue, ARCHETYPE_SHIRT_OFFSET[persona.archetype]);
+}
+
+/* ---------- Theme palette (bubbles, nameplates, live accents) ---------- */
+
 export interface SpritePalette {
-  /** Neutral body tone (--n4): torso, arms, legs, hair and held objects. */
   body: string;
-  /** Strong neutral (--n5): head and hands, flips light/dark with the theme. */
   head: string;
-  /** Quiet neutral (--n2): belt, book cover and frames over the head. */
   shade: string;
-  /** Strongest neutral (--n6): shoes, antenna, ties and crisp accents. */
   ink: string;
-  /** Canvas-neutral negative space (--n0): eyes and lens fills over the head. */
   cut: string;
-  /** The one accent (--frost), reserved for live/waiting marks. */
   live: string;
   liveDeep: string;
   error: string;
   warn: string;
   ok: string;
-  /** Existing per-role colour map, kept for zone metadata and station accents. */
   colors: Record<PersonaColor, string>;
   backdrop: string;
   surface: string;
@@ -198,9 +206,9 @@ const TOKEN_CHAINS: Record<PersonaColor, readonly string[]> = {
 };
 
 /**
- * Read theme.css custom properties through `getVar` (e.g. getComputedStyle) into sprite
- * colours. Missing or empty tokens fall through to the next token in the chain, then to a
- * CSS system colour, so a half-loaded theme never throws or paints nothing.
+ * Read theme.css custom properties through `getVar` (e.g. getComputedStyle) into the
+ * accent/UI palette. Missing or empty tokens fall through to the next token in the chain,
+ * then to a CSS system colour, so a half-loaded theme never throws or paints nothing.
  */
 export function resolveThemePalette(getVar: (name: string) => string): SpritePalette {
   const read = (name: string): string => {
@@ -245,15 +253,410 @@ export function resolveThemePalette(getVar: (name: string) => string): SpritePal
   };
 }
 
-export type RectColorKey = 'body' | 'head' | 'shade' | 'ink' | 'cut' | 'live' | 'error';
+/* ---------- Pixel maps ---------- */
 
-/** One filled pixel block in 16x16 sprite coordinates (origin top-left, facing right). */
-export interface CharacterRect {
+/** A rectangular block of pixel characters: '.' is transparent, every other key is a colour. */
+type PixelMap = readonly string[];
+
+const HEAD_BOB: PixelMap = [
+  '......oooo......',
+  '....ooHHHHoo....',
+  '...oHHLLHHHHo...',
+  '..oHHHHHHHHHHo..',
+  '..oHHHHHHHHHHo..',
+  '..oHHSSHHSSHHo..',
+  '..oHSWESSWESHo..',
+  '..oHSEESSEESHo..',
+  '..oHSSSssSSSHo..',
+  '...oSSSSSSSSo...',
+  '......onno......',
+];
+
+const HEAD_LONG: PixelMap = [
+  '......oooo......',
+  '....ooHHHHoo....',
+  '...oHHLLHHHHo...',
+  '..oHHHHHHHHHHo..',
+  '..oHHHHHHHHHHo..',
+  '..oHHSSHHSSHHo..',
+  '..oHSWESSWESHo..',
+  '..oHSEESSEESHo..',
+  '..oHSSSssSSSHo..',
+  '..oHSSSSSSSSHo..',
+  '..oHonnnoooHo...',
+];
+
+const HEAD_BUN: PixelMap = [
+  '......oHHo......',
+  '....ooHLLHoo....',
+  '...oHHHHHHHHo...',
+  '..oHHLLHHHHHHo..',
+  '..oHHHHHHHHHHo..',
+  '..oHHSSHHSSHHo..',
+  '..oHSWESSWESHo..',
+  '..oHSEESSEESHo..',
+  '..oHSSSssSSSHo..',
+  '...oSSSSSSSSo...',
+  '......onno......',
+];
+
+const TORSO_IDLE: PixelMap = [
+  '....oCCCCCCo....',
+  '..oCCcCCCCcCCo..',
+  '..oCcCCCCCCcCo..',
+  '..oCcCCCCCCcCo..',
+  '..oSsCCCCCCsSo..',
+  '..oSsCCCCCCsSo..',
+  '...ovvvvvvvvo...',
+];
+
+const TORSO_TYPE_A: PixelMap = [
+  '....oCCCCCCo....',
+  '..oCCcCCCCcCCo..',
+  '..oCcCCCCCCcCo..',
+  '..oCcSSCCCCcCo..',
+  '..oCcCCCCSScCo..',
+  '..oCcCCCCCCcCo..',
+  '...ovvvvvvvvo...',
+];
+
+const TORSO_TYPE_B: PixelMap = [
+  '....oCCCCCCo....',
+  '..oCCcCCCCcCCo..',
+  '..oCcCCCCCCcCo..',
+  '..oCcCCCSScCCo..',
+  '..oCcSSCCCCcCo..',
+  '..oCcCCCCCCcCo..',
+  '...ovvvvvvvvo...',
+];
+
+const TORSO_READ: PixelMap = [
+  '....oCCCCCCo....',
+  '..oCCcCCoNNNKCo.',
+  '..oCcCCCoNnNKCo.',
+  '..oCcCCCoNnNKSo.',
+  '..oSsCSSoNnNKSo.',
+  '..oSsCCCCCCcCo..',
+  '...ovvvvvvvvo...',
+];
+
+const TORSO_WAVE: PixelMap = [
+  '....oCCCCCCo....',
+  '..oCCcCCCCcCCo..',
+  '..oCcCCCCCCcCo..',
+  '..oCcCCCCCCcCo..',
+  '..oSsCCCCCCcCo..',
+  '..oSsCCCCCCcCo..',
+  '...ovvvvvvvvo...',
+];
+
+const TORSO_CARDIGAN: PixelMap = [
+  '....oCCCCCCo....',
+  '..oCCcWWMMcCCo..',
+  '..oCcCWWMmCcCo..',
+  '..oSsCWWMmcSSo..',
+  '..oSsCWWMmcSSo..',
+  '..oSsCWWMmcSSo..',
+  '...ovvvvvvvvo...',
+];
+
+const ARM_WAVE: PixelMap = [
+  '............oSo.',
+  '............oSo.',
+  '...........oCCo.',
+  '...........oCCo.',
+  '...........oCCo.',
+];
+
+const LEGS_STAND: PixelMap = [
+  '...oPPPoPPPo....',
+  '...oPPPoPPPo....',
+  '...opppopPpo....',
+  '..oBBBBoBBBBo...',
+  '.oBBBBBoBBBBBo..',
+  '.oZZZZZoZZZZZo..',
+];
+
+const LEGS_WALK_A: PixelMap = [
+  '...oPPPooPPo....',
+  '...oPPPo.oPPo...',
+  '..oPPPo..oPpo...',
+  '..oBBBo..oBBBo..',
+  '.oBBBoo..oBBBoo.',
+  '.oZZZo....oZZZo.',
+];
+
+const LEGS_WALK_B: PixelMap = [
+  '...ooPPPPoPPo...',
+  '....oPPPoPPPo...',
+  '....oPPpoPPpo...',
+  '...oBBBBoBBBBo..',
+  '..oBBBBooBBBBo..',
+  '..oZZZZooZZZZo..',
+];
+
+const HEADSET: PixelMap = [
+  '......mmmm......',
+  '....mmo..omm....',
+  '...m........m...',
+  '..m..........m..',
+  '.oDD........DDo.',
+  '.oDD........DDo.',
+  '.oDD........DDo.',
+  '.ooo........ooo.',
+];
+
+const HELMET: PixelMap = [
+  '......oooo......',
+  '....ooYYYYoo....',
+  '...oYYyyYYYYo...',
+  '..oYYYYYYYYYYo..',
+  '.oYYyyyyyyyyYYo.',
+  '.ooooooooooooo..',
+];
+
+const GLASSES: PixelMap = [
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '.....MM..MM.....',
+  '....M..MM..M....',
+  '....M..MM..M....',
+  '.....MM..MM.....',
+];
+
+const BADGE: PixelMap = [
+  '.......MM.......',
+  '......M..M......',
+  '......oKKo......',
+  '......oKkKo.....',
+  '......oKKKo.....',
+  '......oooo......',
+  '................',
+];
+
+const TIE: PixelMap = [
+  '.......DD.......',
+  '.......DD.......',
+  '......oDDo......',
+  '......oDDo......',
+  '......oDDo......',
+  '......oDDo......',
+  '.......oo.......',
+];
+
+/* ---------- Pose model ---------- */
+
+type TorsoKind = 'idle' | 'typeA' | 'typeB' | 'read' | 'wave' | 'cardigan';
+type LegsKind = 'stand' | 'walkA' | 'walkB';
+
+interface PoseFrame {
+  torso?: TorsoKind;
+  legs?: LegsKind;
+  /** Head, accessory and raised arm slide down by a pixel. */
+  bob?: number;
+  headDx?: number;
+  headDy?: number;
+  armDy?: number;
+}
+
+interface PoseAnim {
+  fps: number;
+  eyes?: 'closed';
+  /** Draws the raised arm layer (waving, pointing). */
+  arm?: boolean;
+  frames: readonly PoseFrame[];
+}
+
+const IDLE: PoseAnim = { fps: CHARACTER_FPS, frames: [{}, { bob: 1 }] };
+const TYPE: PoseAnim = { fps: 5, frames: [{ torso: 'typeA' }, { torso: 'typeB', bob: 1 }] };
+const READ: PoseAnim = { fps: 2.5, frames: [{ torso: 'read' }, { torso: 'read', headDx: 1 }] };
+const WAVE: PoseAnim = {
+  fps: 3,
+  arm: true,
+  frames: [{ torso: 'wave' }, { torso: 'wave', armDy: -1, bob: 1 }],
+};
+const THINK: PoseAnim = { fps: 1.5, frames: [{}, { headDx: 1 }, {}, { bob: 1 }] };
+
+const POSE_ANIM: Record<OfficePose, PoseAnim> = {
+  idle: IDLE,
+  walk: { fps: WALK_FPS, frames: [{ legs: 'walkA' }, { legs: 'walkB', bob: 1 }] },
+  typing: TYPE,
+  editing: { ...TYPE, fps: 6 },
+  running: { ...TYPE, fps: 8 },
+  compacting: { ...TYPE, fps: 2 },
+  reading: READ,
+  browsing: READ,
+  searching: WAVE,
+  fetching: { ...WAVE, fps: 4 },
+  thinking: THINK,
+  planning: THINK,
+  delegating: { ...WAVE, fps: 2.5 },
+  waiting: { fps: 1.2, frames: [{}, { bob: 1 }, {}, { headDx: -1 }] },
+  sleeping: {
+    fps: 1,
+    eyes: 'closed',
+    frames: [{ torso: 'cardigan', headDy: 1 }, { torso: 'cardigan', headDy: 1, bob: 1 }],
+  },
+  error: { fps: 5, frames: [{}, { headDx: -1 }, {}, { headDx: 1 }] },
+};
+
+function poseAnimFor(pose: OfficePose): PoseAnim {
+  return POSE_ANIM[pose] ?? IDLE;
+}
+
+const HEADS: readonly PixelMap[] = [HEAD_BOB, HEAD_LONG, HEAD_BUN];
+
+const TORSOS: Record<TorsoKind, PixelMap> = {
+  idle: TORSO_IDLE,
+  typeA: TORSO_TYPE_A,
+  typeB: TORSO_TYPE_B,
+  read: TORSO_READ,
+  wave: TORSO_WAVE,
+  cardigan: TORSO_CARDIGAN,
+};
+
+const LEGS: Record<LegsKind, PixelMap> = {
+  stand: LEGS_STAND,
+  walkA: LEGS_WALK_A,
+  walkB: LEGS_WALK_B,
+};
+
+/** Sleeping keeps the character's own hair and closes the eyes instead. */
+function closedEyes(head: PixelMap): PixelMap {
+  return head.map((row, y) => {
+    if (y === 6) return row.replace(/[WE]/g, 'S');
+    if (y === 7) return row.replace(/E/g, 'n');
+    return row;
+  });
+}
+
+function colorOf(ch: string, colors: PersonaStyleColors): string | null {
+  switch (ch) {
+    case 'o':
+      return SPRITE_FIXED.outline;
+    case 'S':
+      return colors.skin;
+    case 's':
+      return colors.skinShade;
+    case 'n':
+      return colors.neck;
+    case 'H':
+      return colors.hair;
+    case 'h':
+      return colors.hairShade;
+    case 'L':
+      return colors.hairHi;
+    case 'C':
+      return colors.shirt;
+    case 'c':
+      return colors.shirtShade;
+    case 'v':
+      return colors.hem;
+    case 'P':
+      return colors.pants;
+    case 'p':
+      return colors.pantsShade;
+    case 'B':
+      return SPRITE_FIXED.shoe;
+    case 'Z':
+      return SPRITE_FIXED.sole;
+    case 'E':
+      return SPRITE_FIXED.eye;
+    case 'W':
+      return SPRITE_FIXED.white;
+    case 'D':
+      return SPRITE_FIXED.dark;
+    case 'M':
+      return SPRITE_FIXED.metal;
+    case 'm':
+      return SPRITE_FIXED.metalDim;
+    case 'Y':
+      return SPRITE_FIXED.hat;
+    case 'y':
+      return SPRITE_FIXED.hatShade;
+    case 'K':
+      return SPRITE_FIXED.paper;
+    case 'k':
+      return SPRITE_FIXED.paperShade;
+    case 'N':
+      return SPRITE_FIXED.notebook;
+    case 'G':
+      return SPRITE_FIXED.notebookShade;
+    default:
+      return null;
+  }
+}
+
+export interface SpritePixel {
   x: number;
   y: number;
-  w: number;
-  h: number;
-  colorKey: RectColorKey;
+  color: string;
+}
+
+interface Layer {
+  rows: PixelMap;
+  y: number;
+}
+
+function blitPixels(
+  pixels: Map<string, SpritePixel>,
+  layer: Layer,
+  colors: PersonaStyleColors,
+): void {
+  for (let row = 0; row < layer.rows.length; row++) {
+    const line = layer.rows[row]!;
+    for (let col = 0; col < line.length; col++) {
+      const ch = line[col]!;
+      if (ch === '.') continue;
+      const x = col;
+      const y = layer.y + row;
+      if (x < 0 || x >= SPRITE_W || y < 0 || y >= SPRITE_H) continue;
+      const color = colorOf(ch, colors);
+      if (color === null) continue;
+      pixels.set(`${x},${y}`, { x, y, color });
+    }
+  }
+}
+
+/** The composed pixel list for a persona in a pose, frame and facing, in draw order. */
+export function characterPixels(
+  persona: Persona,
+  pose: OfficePose,
+  frame = 0,
+  facing: 'left' | 'right' = 'right',
+): SpritePixel[] {
+  const spec = poseAnimFor(pose);
+  const count = spec.frames.length;
+  const rawFrame = Number.isFinite(frame) ? Math.abs(Math.trunc(frame)) : 0;
+  const fr = spec.frames[rawFrame % count] ?? {};
+  const bob = fr.bob ?? 0;
+  const headDx = fr.headDx ?? 0;
+  const headDy = fr.headDy ?? 0;
+
+  const colors = characterColors(persona);
+  const pixels = new Map<string, SpritePixel>();
+  const layers: Layer[] = [{ rows: LEGS[fr.legs ?? 'stand'], y: 18 }];
+  layers.push({ rows: TORSOS[fr.torso ?? 'idle'], y: 11 });
+  if (persona.accessory === 'book') layers.push({ rows: BADGE, y: 11 });
+  if (persona.accessory === 'tie') layers.push({ rows: TIE, y: 11 });
+  const head = HEADS[persona.variant % HEADS.length]!;
+  const headRows = spec.eyes === 'closed' ? closedEyes(head) : head;
+  layers.push({ rows: headRows, y: bob + headDy });
+  if (persona.accessory === 'antenna') layers.push({ rows: HEADSET, y: bob + headDy });
+  if (persona.accessory === 'helmet') layers.push({ rows: HELMET, y: bob + headDy });
+  if (persona.accessory === 'glasses') layers.push({ rows: GLASSES, y: bob + headDy });
+  if (spec.arm) layers.push({ rows: ARM_WAVE, y: 7 + (fr.armDy ?? 0) + bob });
+  for (const layer of layers) blitPixels(pixels, layer, colors);
+
+  const out = [...pixels.values()];
+  const shifted = headDx === 0 ? out : out.map((p) => ({ ...p, x: p.x + headDx }));
+  if (facing === 'left') {
+    return shifted.map((p) => ({ ...p, x: SPRITE_W - 1 - p.x }));
+  }
+  return shifted;
 }
 
 /** A CanvasRenderingContext2D-like sink: fillRect plus a writable fillStyle. */
@@ -273,348 +676,20 @@ export interface DrawCharacterOptions {
   facing?: 'left' | 'right';
 }
 
-/* ---------- Data-driven pose model ---------- */
-
-interface Limb {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-interface ArmBase {
-  sleeve: Limb;
-  hand: Limb;
-}
-
-interface LimbOffset {
-  dx?: number;
-  dy?: number;
-}
-
-interface FrameOffset {
-  /** Upper-body vertical bob (head, torso, arms and props move together). */
-  bob?: number;
-  headDx?: number;
-  headDy?: number;
-  armBack?: LimbOffset;
-  armFront?: LimbOffset;
-  legBack?: LimbOffset;
-  legFront?: LimbOffset;
-}
-
-type AnimKind =
-  | 'idle'
-  | 'walk'
-  | 'type'
-  | 'read'
-  | 'search'
-  | 'think'
-  | 'point'
-  | 'wait'
-  | 'sleep'
-  | 'error';
-
-interface Anim {
-  frames: readonly FrameOffset[];
-  /** Explicit arm geometry for the posture; defaults to arms hanging at the sides. */
-  armBack?: ArmBase;
-  armFront?: ArmBase;
-  /** Symmetric front-facing figure that ignores facing (the waiting signature moment). */
-  front?: boolean;
-  eyes?: 'side' | 'front' | 'closed';
-  /** Fixed props drawn in front of the figure, shifted only by the upper-body bob. */
-  props?: readonly CharacterRect[];
-}
-
-const ARM_BACK: ArmBase = { sleeve: { x: 2, y: 8, w: 2, h: 3 }, hand: { x: 2, y: 11, w: 2, h: 2 } };
-const ARM_FRONT: ArmBase = {
-  sleeve: { x: 12, y: 8, w: 2, h: 3 },
-  hand: { x: 12, y: 11, w: 2, h: 2 },
-};
-
-const ANIMS: Record<AnimKind, Anim> = {
-  idle: {
-    frames: [{}, { bob: 1 }, {}],
-  },
-  walk: {
-    frames: [
-      { legBack: { dx: -1 }, legFront: { dx: 1 }, armBack: { dy: -1 }, armFront: { dy: 1 } },
-      { legBack: { dy: -1 }, bob: 1 },
-      { legBack: { dx: 1 }, legFront: { dx: -1 }, armBack: { dy: 1 }, armFront: { dy: -1 } },
-      { legFront: { dy: -1 }, bob: 1 },
-    ],
-  },
-  type: {
-    armFront: { sleeve: { x: 12, y: 9, w: 2, h: 2 }, hand: { x: 14, y: 9, w: 2, h: 2 } },
-    frames: [{}, { armFront: { dy: 1 }, armBack: { dy: 1 }, bob: 1 }, {}],
-  },
-  read: {
-    props: [
-      { x: 11, y: 8, w: 4, h: 4, colorKey: 'shade' },
-      { x: 12, y: 9, w: 2, h: 1, colorKey: 'head' },
-      { x: 12, y: 10, w: 2, h: 1, colorKey: 'head' },
-    ],
-    frames: [{}, { headDy: 1 }, {}],
-  },
-  search: {
-    armFront: { sleeve: { x: 12, y: 5, w: 2, h: 4 }, hand: { x: 12, y: 3, w: 2, h: 2 } },
-    frames: [{}, { armFront: { dy: -1 }, bob: 1 }],
-  },
-  think: {
-    armFront: { sleeve: { x: 12, y: 8, w: 2, h: 2 }, hand: { x: 10, y: 5, w: 2, h: 4 } },
-    frames: [{}, { headDy: 1 }, {}],
-  },
-  point: {
-    armFront: { sleeve: { x: 12, y: 8, w: 3, h: 2 }, hand: { x: 14, y: 8, w: 2, h: 2 } },
-    frames: [{}, { armFront: { dy: -1 } }],
-  },
-  wait: {
-    front: true,
-    eyes: 'front',
-    frames: [{}, { bob: 1 }, {}],
-  },
-  sleep: {
-    eyes: 'closed',
-    frames: [{ headDy: 1 }, { headDy: 1, bob: 1 }],
-  },
-  error: {
-    frames: [{}, { headDx: -1 }],
-  },
-};
-
-interface PoseAnim {
-  anim: AnimKind;
-  fps: number;
-}
-
-/** Cadence is tied to the pose (and so to the agent's state): calm rest, quick work, fast walk. */
-const POSE_ANIM: Record<OfficePose, PoseAnim> = {
-  idle: { anim: 'idle', fps: CHARACTER_FPS },
-  walk: { anim: 'walk', fps: WALK_FPS },
-  typing: { anim: 'type', fps: 4 },
-  editing: { anim: 'type', fps: 5 },
-  running: { anim: 'type', fps: 6 },
-  compacting: { anim: 'type', fps: 2 },
-  reading: { anim: 'read', fps: 2 },
-  browsing: { anim: 'read', fps: 2 },
-  searching: { anim: 'search', fps: 3 },
-  fetching: { anim: 'search', fps: 4 },
-  thinking: { anim: 'think', fps: 1.5 },
-  planning: { anim: 'think', fps: 1.5 },
-  delegating: { anim: 'point', fps: 2.5 },
-  waiting: { anim: 'wait', fps: 1.2 },
-  sleeping: { anim: 'sleep', fps: 1 },
-  error: { anim: 'error', fps: 2 },
-};
-
-function poseAnimFor(pose: OfficePose): PoseAnim {
-  return POSE_ANIM[pose] ?? POSE_ANIM.idle;
-}
-
-function offsetOf(o: LimbOffset | undefined): { dx: number; dy: number } {
-  return { dx: o?.dx ?? 0, dy: o?.dy ?? 0 };
-}
-
-/** Deterministic integer rects for a character sprite in a pose, frame and facing. */
-export function characterRects(
-  persona: Persona,
-  pose: OfficePose,
-  frame = 0,
-  facing: 'left' | 'right' = 'right',
-): CharacterRect[] {
-  const rects: CharacterRect[] = [];
-  const push = (x: number, y: number, w: number, h: number, colorKey: RectColorKey) => {
-    const rx = Math.max(0, Math.min(SPRITE_W - 1, Math.round(x)));
-    const ry = Math.max(0, Math.min(SPRITE_H - 1, Math.round(y)));
-    const rw = Math.max(1, Math.min(SPRITE_W - rx, Math.round(w)));
-    const rh = Math.max(1, Math.min(SPRITE_H - ry, Math.round(h)));
-    rects.push({ x: rx, y: ry, w: rw, h: rh, colorKey });
-  };
-
-  const spec = poseAnimFor(pose);
-  const anim = ANIMS[spec.anim];
-  const count = anim.frames.length;
-  const rawFrame = Number.isFinite(frame) ? Math.abs(Math.trunc(frame)) : 0;
-  const fr = anim.frames[rawFrame % count] ?? {};
-  const bob = fr.bob ?? 0;
-  const headDx = fr.headDx ?? 0;
-  const headDy = fr.headDy ?? 0;
-
-  if (anim.front) {
-    buildFront(persona, fr, bob, push);
-    return rects;
-  }
-
-  const legBack = offsetOf(fr.legBack);
-  const legFront = offsetOf(fr.legFront);
-  const armBack = offsetOf(fr.armBack);
-  const armFront = offsetOf(fr.armFront);
-
-  // Legs and shoes.
-  push(5 + legBack.dx, 12 + legBack.dy, 2, 3, 'body');
-  push(5 + legBack.dx, 15 + legBack.dy, 2, 1, 'ink');
-  push(9 + legFront.dx, 12 + legFront.dy, 2, 3, 'body');
-  push(9 + legFront.dx, 15 + legFront.dy, 3, 1, 'ink');
-
-  // Torso and belt.
-  push(4, 8 + bob, 8, 4, 'body');
-  push(4, 11 + bob, 8, 1, 'shade');
-
-  // Back arm.
-  const back = anim.armBack ?? ARM_BACK;
-  drawArm(push, back, armBack.dx, bob + armBack.dy);
-
-  // Head, hair and eye.
-  const hx = 5 + headDx;
-  const hy = 2 + bob + headDy;
-  push(hx, hy, 6, 6, 'head');
-  push(hx, hy, 6, 2, 'body');
-  push(hx - 1, hy + 1, 1, persona.variant === 1 ? 5 : 3, 'body');
-  if (persona.variant === 2) push(hx + 4, hy, 2, 1, 'body');
-  if (anim.eyes === 'closed') {
-    push(hx + 3, hy + 3, 2, 1, 'cut');
-  } else {
-    push(hx + 4, hy + 2, 1, 2, 'cut');
-  }
-
-  // Front arm in front of the torso (typing, reading, pointing).
-  const front = anim.armFront ?? ARM_FRONT;
-  drawArm(push, front, armFront.dx, bob + armFront.dy);
-
-  // Accessories follow the head (and the torso for a tie/book).
-  if (!anim.props || persona.accessory !== 'book') {
-    drawAccessory(push, persona, hx, hy, bob, false);
-  }
-
-  // Held props sit in front of the figure.
-  for (const prop of anim.props ?? []) {
-    push(prop.x, prop.y + bob, prop.w, prop.h, prop.colorKey);
-  }
-
-  if (facing === 'left') {
-    return rects.map((r) => ({ ...r, x: SPRITE_W - r.x - r.w }));
-  }
-  return rects;
-}
-
-type Push = (x: number, y: number, w: number, h: number, colorKey: RectColorKey) => void;
-
-function drawArm(push: Push, arm: ArmBase, dx: number, dy: number): void {
-  push(arm.sleeve.x + dx, arm.sleeve.y + dy, arm.sleeve.w, arm.sleeve.h, 'body');
-  push(arm.hand.x + dx, arm.hand.y + dy, arm.hand.w, arm.hand.h, 'head');
-}
-
-function drawAccessory(
-  push: Push,
-  persona: Persona,
-  hx: number,
-  hy: number,
-  bob: number,
-  front: boolean,
-): void {
-  switch (persona.accessory) {
-    case 'antenna':
-      push(hx + 2, hy - 1, 2, 1, 'ink');
-      push(hx + 1, hy - 2, 4, 1, 'ink');
-      break;
-    case 'helmet':
-      push(hx, hy - 1, 6, 2, 'body');
-      push(hx - 1, hy + 1, 8, 1, 'shade');
-      break;
-    case 'glasses':
-      if (front) {
-        push(hx + 1, hy + 2, 2, 2, 'cut');
-        push(hx + 4, hy + 2, 2, 2, 'cut');
-        push(hx + 3, hy + 2, 1, 1, 'shade');
-      } else {
-        push(hx + 2, hy + 2, 3, 2, 'cut');
-        push(hx - 1, hy + 2, 2, 1, 'shade');
-      }
-      break;
-    case 'book':
-      push(11, 9 + bob, 4, 4, 'shade');
-      push(12, 10 + bob, 2, 1, 'head');
-      push(12, 11 + bob, 2, 1, 'head');
-      break;
-    case 'tie':
-      push(7, 8 + bob, 2, 1, 'ink');
-      push(7, 9 + bob, 2, 3, 'shade');
-      break;
-    default:
-      break;
-  }
-}
-
-/** Symmetric, front-facing waiting figure with a subtle frost chest mark. */
-function buildFront(persona: Persona, fr: FrameOffset, bob: number, push: Push): void {
-  // Legs and shoes, symmetrical.
-  push(5, 12, 2, 3, 'body');
-  push(5, 15, 2, 1, 'ink');
-  push(9, 12, 2, 3, 'body');
-  push(9, 15, 2, 1, 'ink');
-
-  // Torso and belt.
-  push(4, 8 + bob, 8, 4, 'body');
-  push(4, 11 + bob, 8, 1, 'shade');
-
-  // Arms hanging symmetrically.
-  push(2, 8 + bob, 2, 3, 'body');
-  push(2, 11 + bob, 2, 2, 'head');
-  push(12, 8 + bob, 2, 3, 'body');
-  push(12, 11 + bob, 2, 2, 'head');
-
-  // Head, hair and two eyes looking at the viewer.
-  const hx = 5 + (fr.headDx ?? 0);
-  const hy = 2 + bob + (fr.headDy ?? 0);
-  push(hx, hy, 6, 6, 'head');
-  push(hx, hy, 6, 2, 'body');
-  push(hx + 1, hy + 2, 1, 2, 'cut');
-  push(hx + 4, hy + 2, 1, 2, 'cut');
-
-  // The signature frost mark: a small square on the chest, reserved for waiting.
-  drawAccessory(push, persona, hx, hy, bob, true);
-  push(7, 9 + bob, 2, 2, 'live');
-}
-
-function colorFor(key: RectColorKey, palette: SpritePalette): string {
-  switch (key) {
-    case 'body':
-      return palette.body;
-    case 'head':
-      return palette.head;
-    case 'shade':
-      return palette.shade;
-    case 'ink':
-      return palette.ink;
-    case 'cut':
-      return palette.cut;
-    case 'live':
-      return palette.live;
-    case 'error':
-      return palette.error;
-  }
-}
-
-/** Draw a character with integer pixel rects, anchored at its feet centre (x, y). */
+/** Draw a character with integer pixels, anchored at its feet centre (x, y). */
 export function drawCharacter(
   ctx: PixelContext,
   opts: DrawCharacterOptions,
-  palette: SpritePalette,
+  _palette?: SpritePalette,
 ): void {
   const rawScale = Number.isFinite(opts.scale) && opts.scale > 0 ? opts.scale : 1;
   const scale = Math.max(1, Math.round(rawScale));
   const originX = Math.round(opts.x - (SPRITE_W / 2) * scale);
   const originY = Math.round(opts.y - SPRITE_H * scale);
-  const rects = characterRects(opts.persona, opts.pose, opts.frame ?? 0, opts.facing ?? 'right');
-  for (const r of rects) {
-    ctx.fillStyle = colorFor(r.colorKey, palette);
-    ctx.fillRect(
-      originX + r.x * scale,
-      originY + r.y * scale,
-      r.w * scale,
-      r.h * scale,
-    );
+  const pixels = characterPixels(opts.persona, opts.pose, opts.frame ?? 0, opts.facing ?? 'right');
+  for (const p of pixels) {
+    ctx.fillStyle = p.color;
+    ctx.fillRect(originX + p.x * scale, originY + p.y * scale, scale, scale);
   }
 }
 
@@ -622,7 +697,7 @@ export function drawCharacter(
 export function animationFrame(pose: OfficePose, elapsedMs: number): number {
   if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) return 0;
   const spec = poseAnimFor(pose);
-  const count = ANIMS[spec.anim].frames.length;
+  const count = spec.frames.length;
   const frame = Math.floor((elapsedMs / 1000) * spec.fps);
   return ((frame % count) + count) % count;
 }

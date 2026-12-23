@@ -35,7 +35,8 @@ import {
   WALK_FPS,
   animationFrame,
   archetypeForAgent,
-  characterRects,
+  characterColors,
+  characterPixels,
   drawCharacter,
   hashSeed,
   hueForSeed,
@@ -43,6 +44,13 @@ import {
   resolveThemePalette,
   type Persona,
 } from '../web/src/util/officeSprites.js';
+import {
+  HAIRS,
+  PANTS,
+  SHIRTS,
+  SKINS,
+  SPRITE_FIXED,
+} from '../web/src/util/officeArt.js';
 import {
   DEFAULT_OFFICE_WIDTH,
   MAX_OFFICE_WIDTH,
@@ -230,7 +238,7 @@ describe('officeSprites: personas and palette', () => {
     assert.equal(hueForSeed('abc'), hueForSeed('abc'));
     assert.ok(hueForSeed('abc') >= 0 && hueForSeed('abc') < 360);
     assert.notEqual(hashSeed('a'), hashSeed('b'));
-    for (const file of ['officeActivity.ts', 'officeScene.ts', 'officeSprites.ts']) {
+    for (const file of ['officeActivity.ts', 'officeScene.ts', 'officeSprites.ts', 'officeArt.ts']) {
       const src = fs.readFileSync(path.join(WEB_UTIL, file), 'utf8');
       // Comments may mention them; only actual calls are forbidden.
       assert.doesNotMatch(src, /\bMath\s*\.\s*random\s*\(/, file);
@@ -297,25 +305,18 @@ describe('officeSprites: geometric characters', () => {
     personaForAgent(subagent('d', 'documenter'), 120),
     personaForAgent(subagent('m', 'researcher'), 120),
   ];
-  const colorKeys = ['body', 'head', 'shade', 'ink', 'cut', 'live', 'error'];
+  const topRow = (pixels: { y: number }[]) => Math.min(...pixels.map((p) => p.y));
 
-  it('returns non-empty integer rects inside 16x16 for every archetype and pose', () => {
+  it('draws every archetype and pose inside the 16x24 sprite box', () => {
     for (const persona of personas) {
       for (const pose of POSES) {
         for (const facing of ['right', 'left'] as const) {
-          const rects = characterRects(persona, pose, 0, facing);
-          assert.ok(rects.length > 0, `${persona.archetype} ${pose}`);
-          for (const r of rects) {
-            assert.ok(
-              Number.isInteger(r.x) &&
-                Number.isInteger(r.y) &&
-                Number.isInteger(r.w) &&
-                Number.isInteger(r.h),
-              `integer rect ${persona.archetype} ${pose}`,
-            );
-            assert.ok(r.x >= 0 && r.y >= 0 && r.w >= 1 && r.h >= 1);
-            assert.ok(r.x + r.w <= SPRITE_W && r.y + r.h <= SPRITE_H);
-            assert.ok(colorKeys.includes(r.colorKey));
+          const pixels = characterPixels(persona, pose, 0, facing);
+          assert.ok(pixels.length > 0, `${persona.archetype} ${pose}`);
+          for (const p of pixels) {
+            assert.ok(Number.isInteger(p.x) && Number.isInteger(p.y));
+            assert.ok(p.x >= 0 && p.y >= 0 && p.x < SPRITE_W && p.y < SPRITE_H);
+            assert.match(p.color, /^#[0-9a-f]{6}$/i, `${persona.archetype} ${pose} colour`);
           }
         }
       }
@@ -325,103 +326,89 @@ describe('officeSprites: geometric characters', () => {
   it('changes for walk frames, facing and each accessory', () => {
     const p = personas[4]!;
     assert.notDeepEqual(
-      characterRects(p, 'walk', 0, 'right'),
-      characterRects(p, 'walk', 1, 'right'),
+      characterPixels(p, 'walk', 0, 'right'),
+      characterPixels(p, 'walk', 1, 'right'),
     );
     assert.notDeepEqual(
-      characterRects(p, 'idle', 0, 'left'),
-      characterRects(p, 'idle', 0, 'right'),
+      characterPixels(p, 'idle', 0, 'left'),
+      characterPixels(p, 'idle', 0, 'right'),
     );
     const base: Persona = { ...p, accessory: 'none' };
     const variants = (['none', 'antenna', 'helmet', 'glasses', 'book', 'tie'] as const).map(
-      (accessory) => JSON.stringify(characterRects({ ...base, accessory }, 'idle', 0, 'right')),
+      (accessory) => JSON.stringify(characterPixels({ ...base, accessory }, 'idle', 0, 'right')),
     );
     assert.equal(new Set(variants).size, variants.length);
   });
 
-  it('uses neutral colours only and keeps frost for the waiting signature moment', () => {
-    const neutral = new Set(['body', 'head', 'shade', 'ink', 'cut']);
+  it('paints each persona from the curated cast and keeps a crew off one solid colour', () => {
     for (const persona of personas) {
-      for (const pose of POSES) {
-        for (let frame = 0; frame < 4; frame++) {
-          const rects = characterRects(persona, pose, frame, 'right');
-          for (const r of rects) {
-            if (pose === 'waiting' && r.colorKey === 'live') continue;
-            assert.ok(neutral.has(r.colorKey), `${pose} frame ${frame}: ${r.colorKey}`);
-          }
-        }
-      }
+      const c = characterColors(persona);
+      assert.deepEqual(c, characterColors(persona), 'colours are stable for a persona');
+      assert.ok(SKINS.some(([base]) => base === c.skin), 'skin from the skin ramps');
+      assert.ok(HAIRS.some(([base]) => base === c.hair), 'hair from the hair ramps');
+      assert.ok(SHIRTS.some(([base]) => base === c.shirt), 'shirt from the shirt ramps');
+      assert.ok(PANTS.some(([base]) => base === c.pants), 'trousers from the trouser tones');
+      // A persona never wears its own hair colour as a shirt, nor a shirt as hair.
+      assert.notEqual(c.shirt, c.hair);
+      assert.notEqual(c.shirt, c.skin);
     }
-    // Waiting turns the figure to the viewer (symmetric, ignores facing) and shows the mark.
-    const waiter = personas[1]!;
-    const front = characterRects(waiter, 'waiting', 0, 'right');
-    assert.deepEqual(front, characterRects(waiter, 'waiting', 0, 'left'));
-    assert.ok(front.some((r) => r.colorKey === 'live'), 'waiting carries the frost mark');
-    for (const pose of POSES) {
-      if (pose === 'waiting') continue;
-      assert.ok(
-        !characterRects(waiter, pose, 0, 'right').some((r) => r.colorKey === 'live'),
-        `${pose} must not use frost`,
-      );
-    }
+    const shirts = new Set(personas.map((persona) => characterColors(persona).shirt));
+    assert.ok(shirts.size >= 3, 'a crew is not all one colour');
   });
 
-  it('gives the main agent a taller antenna silhouette than any subagent', () => {
+  it('dresses the lead in a headset, the builder in a hard hat and everyone else plainly', () => {
     const main = personas[0]!;
     const builder = personas[1]!;
-    const top = (persona: Persona) =>
-      Math.min(...characterRects(persona, 'idle', 0, 'right').map((r) => r.y));
-    assert.equal(top(main), 0, 'antenna reaches the top row');
-    assert.ok(top(builder) >= 1, 'subagents stay below the antenna row');
+    const member = personas[4]!;
+    const colorsOf = (persona: Persona) =>
+      new Set(characterPixels(persona, 'idle', 0, 'right').map((p) => p.color));
+    const mainColors = colorsOf(main);
+    assert.ok(
+      mainColors.has(SPRITE_FIXED.metal) || mainColors.has(SPRITE_FIXED.metalDim),
+      'the lead wears the steel headset band',
+    );
+    assert.ok(colorsOf(builder).has(SPRITE_FIXED.hat), 'the builder wears the yellow hard hat');
+    assert.ok(!colorsOf(member).has(SPRITE_FIXED.hat), 'a plain member wears no hat');
+    // The headgear is the tallest thing on the sprite, and it differs between the two.
+    assert.ok(topRow(characterPixels(main, 'idle', 0, 'right')) <= 1, 'headset reaches the crown');
     assert.notDeepEqual(
-      characterRects(main, 'idle', 0, 'right'),
-      characterRects(builder, 'idle', 0, 'right'),
+      characterPixels(main, 'idle', 0, 'right'),
+      characterPixels(builder, 'idle', 0, 'right'),
     );
   });
 
-  it('animates with 2-4 frame cycles and only moves fixed-size blocks', () => {
+  it('animates with 2-4 frame cycles that nudge whole layers inside the box', () => {
     const p = personas[1]!;
-    const sized = (pose: Parameters<typeof characterRects>[1], frame: number) =>
-      characterRects(p, pose, frame, 'right')
-        .map((r) => `${r.w}x${r.h}`)
-        .sort()
-        .join(',');
     for (const pose of ['idle', 'typing', 'reading', 'walk'] as const) {
-      const frames = [0, 1, 2, 3].map((f) => JSON.stringify(characterRects(p, pose, f, 'right')));
+      const frames = [0, 1, 2, 3].map((f) => JSON.stringify(characterPixels(p, pose, f, 'right')));
       const distinct = new Set(frames).size;
       assert.ok(distinct >= 2 && distinct <= 4, `${pose}: ${distinct} distinct frames`);
       // The 4th slot wraps at the cycle length: 2, 3 or 4 frames.
-      const wrapped = JSON.stringify(characterRects(p, pose, 4, 'right'));
+      const wrapped = JSON.stringify(characterPixels(p, pose, 4, 'right'));
       assert.ok(frames.includes(wrapped), `${pose} wraps within 4 frames`);
-      // Block sizes never change between frames: only positions move.
-      const shapes = [0, 1, 2, 3].map((f) => sized(pose, f));
-      assert.equal(new Set(shapes).size, 1, `${pose} keeps block sizes`);
+      // Every frame stays a valid sprite: no pixel escapes the 16x24 box.
+      for (const f of [0, 1, 2, 3]) {
+        for (const px of characterPixels(p, pose, f, 'right')) {
+          assert.ok(px.x >= 0 && px.x < SPRITE_W && px.y >= 0 && px.y < SPRITE_H);
+        }
+      }
     }
     assert.notDeepEqual(
-      characterRects(p, 'typing', 0, 'right'),
-      characterRects(p, 'typing', 1, 'right'),
+      characterPixels(p, 'typing', 0, 'right'),
+      characterPixels(p, 'typing', 1, 'right'),
     );
     assert.notDeepEqual(
-      characterRects(p, 'reading', 0, 'right'),
-      characterRects(p, 'reading', 1, 'right'),
+      characterPixels(p, 'reading', 0, 'right'),
+      characterPixels(p, 'reading', 1, 'right'),
     );
     assert.notDeepEqual(
-      characterRects(p, 'idle', 0, 'right'),
-      characterRects(p, 'idle', 1, 'right'),
+      characterPixels(p, 'idle', 0, 'right'),
+      characterPixels(p, 'idle', 1, 'right'),
     );
   });
 
   it('draws through a canvas-like context anchored at the feet', () => {
-    const palette = resolveThemePalette((name) => {
-      const values: Record<string, string> = {
-        '--n4': 'rgb(1, 2, 3)',
-        '--n6': 'rgb(9, 9, 9)',
-        '--aurora-red': 'rgb(200, 0, 0)',
-        '--frost': 'rgb(10, 20, 30)',
-        '--aurora-yellow': 'rgb(200, 200, 0)',
-      };
-      return values[name] ?? '';
-    });
+    const palette = resolveThemePalette(() => '');
     const calls: { style: string; x: number; y: number; w: number; h: number }[] = [];
     let style = '';
     const ctx = {
@@ -441,14 +428,16 @@ describe('officeSprites: geometric characters', () => {
       { x: 100, y: 90, scale: 2, persona, pose: 'walk', frame: 1, facing: 'right' },
       palette,
     );
-    const rects = characterRects(persona, 'walk', 1, 'right');
-    assert.equal(calls.length, rects.length);
+    const pixels = characterPixels(persona, 'walk', 1, 'right');
+    assert.equal(calls.length, pixels.length);
     assert.ok(calls.length > 0);
     const originX = Math.round(100 - (SPRITE_W / 2) * 2);
     const originY = Math.round(90 - SPRITE_H * 2);
     for (const c of calls) {
       assert.ok(c.style.length > 0);
       assert.ok(Number.isInteger(c.x) && Number.isInteger(c.y));
+      assert.equal(c.w, 2);
+      assert.equal(c.h, 2);
       assert.ok(c.x >= originX && c.x + c.w <= originX + SPRITE_W * 2);
       assert.ok(c.y >= originY && c.y + c.h <= originY + SPRITE_H * 2);
     }
