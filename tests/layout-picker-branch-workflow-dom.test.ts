@@ -1,4 +1,4 @@
-// Covers resizable panel state + ResizeHandle, desktop maximize button/bridge,
+// Covers resizable panel state + ResizeHandle, desktop maximize bridge,
 // upgraded fuzzy DirectoryPicker (substring/subsequence highlights, clear, git branches),
 // Composer Git branch pill (active chat, turn refresh, click -> Changes, draft project),
 // and WorkflowPanel + WorkspacePanel Workflow tab + Composer `/` workflow popover.
@@ -28,7 +28,6 @@ let root: Any;
 let panelSizes: Any;
 let ResizeHandle: Any;
 let desktop: Any;
-let WindowMaximizeButton: Any;
 let DirectoryPicker: Any;
 let matchDirEntry: Any;
 let Composer: Any;
@@ -99,7 +98,6 @@ before(async () => {
   panelSizes = await import('../web/src/state/panelSizes.js');
   ({ ResizeHandle } = await import('../web/src/components/common/ResizeHandle.js'));
   desktop = await import('../web/src/util/desktop.js');
-  ({ WindowMaximizeButton } = await import('../web/src/components/controls/AppearanceControls.js'));
   ({ DirectoryPicker, matchDirEntry } = await import('../web/src/components/sessions/DirectoryPicker.js'));
   ({ Composer } = await import('../web/src/components/chat/Composer.js'));
   ({ WorkflowPanel, extractLatestTasks } = await import('../web/src/components/chat/WorkflowPanel.js'));
@@ -285,15 +283,10 @@ describe('panelSizes and ResizeHandle', () => {
   });
 });
 
-describe('desktop maximize bridge and WindowMaximizeButton', () => {
-  it('returns null on web and hides WindowMaximizeButton', async () => {
+describe('desktop maximize bridge', () => {
+  it('returns null on web', async () => {
     assert.equal(await desktop.isMaximized(), null);
     assert.equal(await desktop.toggleMaximize(), null);
-
-    act(() => {
-      root.render(createElement(WindowMaximizeButton));
-    });
-    assert.equal(host.querySelector('.window-max-toggle'), null);
   });
 
   it('delegates to __TAURI_INTERNALS__ fallback when kiroDesktop is absent', async () => {
@@ -307,39 +300,6 @@ describe('desktop maximize bridge and WindowMaximizeButton', () => {
     assert.equal(await desktop.isMaximized(), false);
     assert.equal(await desktop.toggleMaximize(), true);
     assert.deepEqual(calls, ['is_maximized', 'toggle_maximize']);
-  });
-
-  it('renders WindowMaximizeButton on desktop, syncs initial state, and toggles maximize', async () => {
-    let maximized = false;
-    w.kiroDesktop = {
-      isDesktop: true,
-      platform: 'darwin',
-      pickDirectory: async () => null,
-      openExternal: async () => true,
-      getServerInfo: async () => ({ url: 'http://127.0.0.1:4173' }),
-      isMaximized: async () => maximized,
-      toggleMaximize: async () => {
-        maximized = !maximized;
-        return maximized;
-      },
-    };
-
-    act(() => {
-      root.render(createElement(WindowMaximizeButton));
-    });
-
-    const btn = host.querySelector('.window-max-toggle') as HTMLButtonElement;
-    assert.ok(btn, 'maximize button renders on desktop');
-    assert.equal(btn.getAttribute('aria-pressed'), 'false');
-    assert.equal(btn.getAttribute('aria-label'), 'Maximize window');
-
-    click(btn);
-    await waitUntil('maximized state', () => btn.getAttribute('aria-pressed') === 'true');
-    assert.equal(btn.getAttribute('aria-label'), 'Restore window size');
-
-    click(btn);
-    await waitUntil('restored state', () => btn.getAttribute('aria-pressed') === 'false');
-    assert.equal(btn.getAttribute('aria-label'), 'Maximize window');
   });
 });
 

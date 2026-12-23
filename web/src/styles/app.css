@@ -34,10 +34,6 @@ html[data-desktop='mac'] .desktop-titlebar {
   width: 28px;
   height: 28px;
 }
-.desktop-titlebar .window-max-toggle {
-  width: 28px;
-  height: 28px;
-}
 .desktop-titlebar-crumb {
   display: flex;
   align-items: center;
@@ -7413,14 +7409,6 @@ a.btn-secondary {
   margin-left: auto;
 }
 .width-toggle[aria-pressed='true'] {
-  background: var(--row-hover);
-  color: var(--n5);
-}
-.window-max-toggle {
-  width: 32px;
-  height: 32px;
-}
-.window-max-toggle[aria-pressed='true'] {
   background: var(--row-hover);
   color: var(--n5);
 }

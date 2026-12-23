@@ -1,14 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef } from 'react';
 import { usePreferences, type FontPref, type ThemePref, type WidthPref } from '../../state/preferences.js';
-import { isDesktop, isMaximized, toggleMaximize } from '../../util/desktop.js';
 import { FilterCard, Highlight } from '../sessions/settingsSearch.js';
 import {
   CompressWidthIcon,
   ExpandWidthIcon,
-  MaximizeWindowIcon,
   MonitorIcon,
   MoonIcon,
-  RestoreWindowIcon,
   SunIcon,
 } from '../common/icons.js';
 
@@ -55,74 +52,6 @@ export function WidthToggleButton() {
       title={wide ? 'Wide width. Switch to standard.' : 'Standard width. Switch to wide.'}
     >
       {wide ? <CompressWidthIcon size={18} /> : <ExpandWidthIcon size={18} />}
-    </button>
-  );
-}
-
-/** Desktop titlebar button: toggles native window maximize/restore. Hidden in web browsers. */
-export function WindowMaximizeButton() {
-  const desktop = isDesktop();
-  const [maximized, setMaximized] = useState(false);
-
-  useEffect(() => {
-    if (!desktop) return;
-    let cancelled = false;
-    let rafId: number | null = null;
-
-    const sync = () => {
-      void isMaximized()
-        .then((val) => {
-          if (!cancelled && typeof val === 'boolean') setMaximized(val);
-        })
-        .catch(() => {});
-    };
-
-    const onResize = () => {
-      if (rafId !== null) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = null;
-        sync();
-      });
-    };
-
-    const onMaximizeEvent = (e: Event) => {
-      const detail = (e as CustomEvent<unknown>).detail;
-      if (!cancelled && typeof detail === 'boolean') setMaximized(detail);
-    };
-
-    sync();
-    window.addEventListener('resize', onResize);
-    window.addEventListener('kiro-desktop:maximize-changed', onMaximizeEvent);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('resize', onResize);
-      window.removeEventListener('kiro-desktop:maximize-changed', onMaximizeEvent);
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
-    };
-  }, [desktop]);
-
-  if (!desktop) return null;
-
-  const handleToggle = async () => {
-    try {
-      const next = await toggleMaximize();
-      if (typeof next === 'boolean') setMaximized(next);
-    } catch (error) {
-      // Ignore transient IPC errors; the next resize or click resyncs.
-      console.warn('Failed to toggle window maximize', error);
-    }
-  };
-
-  return (
-    <button
-      type="button"
-      className="chat-head-btn window-max-toggle"
-      aria-label={maximized ? 'Restore window size' : 'Maximize window'}
-      aria-pressed={maximized}
-      title={maximized ? 'Restore window' : 'Maximize window'}
-      onClick={() => void handleToggle()}
-    >
-      {maximized ? <RestoreWindowIcon size={17} /> : <MaximizeWindowIcon size={17} />}
     </button>
   );
 }

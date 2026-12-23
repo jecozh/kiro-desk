@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useStore } from '../../state/store.js';
-import {
-  isDesktop,
-  isMacDesktop,
-  startWindowDrag,
-  toggleMaximize,
-} from '../../util/desktop.js';
-import { WindowMaximizeButton } from '../controls/AppearanceControls.js';
+import { isDesktop, isMacDesktop, startWindowDrag } from '../../util/desktop.js';
 import {
   ChevronRightIcon,
   FilesIcon,
@@ -84,23 +78,6 @@ export function DesktopTitlebar({ navOpen, onToggleNav, onSearch }: Props) {
     if (!isInteractive(e.target)) e.stopPropagation();
   }, []);
 
-  const handleDoubleClick = useCallback((e: React.MouseEvent) => {
-    if (isInteractive(e.target)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    void toggleMaximize()
-      .then((next) => {
-        if (typeof next === 'boolean' && typeof window !== 'undefined') {
-          window.dispatchEvent(
-            new window.CustomEvent('kiro-desktop:maximize-changed', { detail: next }),
-          );
-        }
-      })
-      .catch((error) => {
-        console.warn('Failed to toggle window maximize', error);
-      });
-  }, []);
-
   if (!desktop) return null;
 
   const activeChat = chats.find((c) => c.chatId === activeId);
@@ -112,10 +89,8 @@ export function DesktopTitlebar({ navOpen, onToggleNav, onSearch }: Props) {
   return (
     <header
       className="desktop-titlebar"
-      data-tauri-drag-region=""
       onMouseDown={handleMouseDown}
       onMouseUp={handleMouseUp}
-      onDoubleClick={handleDoubleClick}
     >
       <button
         type="button"
@@ -170,7 +145,6 @@ export function DesktopTitlebar({ navOpen, onToggleNav, onSearch }: Props) {
       >
         <TerminalIcon size={16} />
       </button>
-      <WindowMaximizeButton />
     </header>
   );
 }

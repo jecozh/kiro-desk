@@ -1194,47 +1194,6 @@ export function SparkIcon({ size = 16, className }: IconProps) {
   );
 }
 
-/** Single window frame - maximize the desktop window. */
-export function MaximizeWindowIcon({ size = 16, className }: IconProps) {
-  return (
-    <svg
-      className={className}
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <rect x="4" y="4" width="16" height="16" rx="2" />
-    </svg>
-  );
-}
-
-/** Overlapping window frames - restore the desktop window from maximized. */
-export function RestoreWindowIcon({ size = 16, className }: IconProps) {
-  return (
-    <svg
-      className={className}
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <rect x="4" y="8" width="12" height="12" rx="1.8" />
-      <path d="M8 8V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" />
-    </svg>
-  );
-}
-
 /** Checkmark inside a circle - completed workflow task. */
 export function CheckCircleIcon({ size = 16, className }: IconProps) {
   return (

@@ -1,4 +1,4 @@
-// Desktop titlebar drag/double-click wiring, sidebar update badge, quit preferences,
+// Desktop titlebar drag wiring, sidebar update badge, quit preferences,
 // ErrorBoundary recovery, and typed desktop bridge wrappers.
 
 import { describe, it, before, beforeEach, after } from 'node:test';
@@ -144,10 +144,10 @@ describe('DesktopTitlebar', () => {
 
     const header = host.querySelector('.desktop-titlebar') as HTMLElement;
     assert.ok(header, 'titlebar renders on desktop');
-    assert.equal(header.hasAttribute('data-tauri-drag-region'), true);
+    assert.equal(header.hasAttribute('data-tauri-drag-region'), false);
     assert.ok(header.textContent?.includes('Alpha'));
     assert.ok(header.textContent?.includes('Fix the titlebar'));
-    assert.equal(host.querySelectorAll('.window-max-toggle').length, 1);
+    assert.equal(host.querySelector('.window-max-toggle'), null);
 
     await click(host.querySelector('button[aria-label="Show sidebar"], button[aria-label="Hide sidebar"]')!);
     assert.equal(toggled, 1);
@@ -159,36 +159,24 @@ describe('DesktopTitlebar', () => {
     assert.equal(useStore.getState().workspacePanelOpen, true);
   });
 
-  it('toggles maximize on double-click of a blank drag region area', async () => {
+  it('does not toggle maximize when the titlebar or a control is double-clicked', async () => {
     let toggles = 0;
-    let maximized = false;
     w.kiroDesktop = baseBridge({
       toggleMaximize: async () => {
         toggles++;
-        maximized = !maximized;
-        return maximized;
+        return true;
       },
-      isMaximized: async () => maximized,
     });
     await act(async () => {
       root.render(createElement(DesktopTitlebar));
     });
     const header = host.querySelector('.desktop-titlebar') as HTMLElement;
-    await act(async () => {
-      header.dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true, button: 0 }));
-    });
-    await waitFor('maximize toggle', () => toggles === 1);
-    assert.equal(maximized, true);
-    await waitFor(
-      'maximize button state',
-      () => host.querySelector('.window-max-toggle')?.getAttribute('aria-pressed') === 'true',
-    );
-
     const search = host.querySelector('button[aria-label="Search"]') as HTMLElement;
     await act(async () => {
+      header.dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true, button: 0 }));
       search.dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true, button: 0 }));
     });
-    assert.equal(toggles, 1, 'double-clicking a control does not toggle maximize');
+    assert.equal(toggles, 0, 'double-clicking the titlebar does not toggle maximize');
   });
 
   it('starts dragging only after the pointer moves past the 3px threshold', async () => {
