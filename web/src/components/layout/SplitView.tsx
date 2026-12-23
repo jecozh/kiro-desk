@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '../../state/store.js';
+import { resolveSplitSecondary } from '../../state/splitView.js';
 import { sessionController } from '../../state/sessionController.js';
 import {
   clampSplitRatio,
@@ -31,6 +32,8 @@ const fallbackWidth = (): number =>
  * beside it with a ResizeHandle between. The ratio is persisted per browser.
  */
 export function SplitView({ isDraft, navOpen, onToggleNav, sidebarWidth, supported }: Props) {
+  const chats = useStore((s) => s.chats);
+  const activeId = useStore((s) => s.activeId);
   const splitOpen = useStore((s) => s.splitOpen);
   const splitChatId = useStore((s) => s.splitChatId);
   const splitFocused = useStore((s) => s.splitFocused);
@@ -47,7 +50,11 @@ export function SplitView({ isDraft, navOpen, onToggleNav, sidebarWidth, support
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  const showSplit = supported && splitOpen && Boolean(splitChatId);
+  const secondaryId = resolveSplitSecondary(chats, activeId, {
+    open: splitOpen,
+    chatId: splitChatId,
+  });
+  const showSplit = supported && secondaryId !== null;
   const available = Math.max(
     1,
     Math.round(containerRef.current?.getBoundingClientRect().width || 0) ||
@@ -76,11 +83,9 @@ export function SplitView({ isDraft, navOpen, onToggleNav, sidebarWidth, support
     saveSplitRatio(DEFAULT_SPLIT_RATIO);
   }, []);
 
-  if (!showSplit) {
+  if (!showSplit || secondaryId === null) {
     return <ChatPane isDraft={isDraft} navOpen={navOpen} onToggleNav={onToggleNav} />;
   }
-
-  const secondaryId = splitChatId!;
 
   return (
     <div className="split-view" ref={containerRef}>

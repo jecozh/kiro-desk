@@ -50,10 +50,27 @@ export function isSplitAvailable(): boolean {
   return window.innerWidth >= SPLIT_MIN_WIDTH;
 }
 
+/** Non-ephemeral chats that can sit beside `primaryChatId`. */
+export function splitCandidates(chats: ChatSummary[], primaryChatId: string | null): ChatSummary[] {
+  return chats.filter((c) => !c.ephemeral && c.chatId !== primaryChatId);
+}
+
 /** The chat to show beside `activeId` when the shortcut/header toggle opens a split. */
 export function pickSplitChat(chats: ChatSummary[], activeId: string | null): string | null {
-  const others = chats.filter((c) => c.chatId !== activeId && !c.ephemeral);
-  const other = others.find((c) => !c.archived) ?? others[0];
-  if (other) return other.chatId;
-  return activeId && chats.some((c) => c.chatId === activeId) ? activeId : null;
+  const candidates = splitCandidates(chats, activeId);
+  const other = candidates.find((c) => !c.archived) ?? candidates[0];
+  return other ? other.chatId : null;
+}
+
+/** The secondary chat that should actually render, or null when the split state is stale. */
+export function resolveSplitSecondary(
+  chats: ChatSummary[],
+  primaryChatId: string | null,
+  state: SplitViewState,
+): string | null {
+  if (!state.open || !state.chatId) return null;
+  if (state.chatId === primaryChatId) return null;
+  const chat = chats.find((c) => c.chatId === state.chatId);
+  if (!chat || chat.ephemeral) return null;
+  return state.chatId;
 }

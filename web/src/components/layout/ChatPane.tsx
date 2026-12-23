@@ -4,7 +4,7 @@ import { useStore } from '../../state/store.js';
 import { usePreferences } from '../../state/preferences.js';
 import { pathForOffice } from '../../util/route.js';
 import { sessionController } from '../../state/sessionController.js';
-import { pickSplitChat } from '../../state/splitView.js';
+import { pickSplitChat, resolveSplitSecondary } from '../../state/splitView.js';
 import { useSplitAvailable } from '../../state/useSplitAvailable.js';
 import {
   clampTerminalHeight,
@@ -389,7 +389,12 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
     </>
   );
 
-  const splitActive = splitAvailable && splitOpen && Boolean(splitChatId);
+  const splitSecondaryId = resolveSplitSecondary(chats, activeId, {
+    open: splitOpen,
+    chatId: splitChatId,
+  });
+  const splitActive = splitAvailable && splitSecondaryId !== null;
+  const splitCanOpen = splitActive || pickSplitChat(chats, activeId) !== null;
   const splitFocusedPrimary = splitActive && splitFocused === 'primary';
   const focusPrimaryPane = () => {
     if (splitActive) useStore.getState().focusSplitPane('primary');
@@ -399,14 +404,14 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
     s.toggleSplit(pickSplitChat(s.chats, s.activeId));
   };
   const removePrimaryFromSplit = () => {
-    const target = splitChatId;
+    const target = splitSecondaryId;
     useStore.getState().closeSplit();
     if (target && target !== activeId) sessionController.goToChat(target);
   };
   // The workspace panel and file preview follow the focused pane; the store's active
   // chat drives the primary pane, and the secondary pane's chat is read from its detail.
   const workspaceChatId =
-    splitActive && splitFocused === 'secondary' && splitChatId ? splitChatId : activeId;
+    splitActive && splitFocused === 'secondary' && splitSecondaryId ? splitSecondaryId : activeId;
 
   const dockOpen = Boolean(workspaceChatId && previewDockOpen);
   const rightShare =
@@ -618,11 +623,18 @@ export function ChatPane({ isDraft, navOpen, onToggleNav }: Props) {
             <>
               <button
                 type="button"
-                className={`chat-head-btn split-toggle${splitOpen ? ' is-active' : ''}`}
+                className={`chat-head-btn split-toggle${splitActive ? ' is-active' : ''}`}
                 onClick={toggleSplitView}
-                title={splitOpen ? 'Close split view (Cmd/Ctrl+\\)' : 'Split view (Cmd/Ctrl+\\)'}
-                aria-label={splitOpen ? 'Close split view' : 'Split view'}
-                aria-pressed={splitOpen}
+                disabled={!splitCanOpen}
+                title={
+                  splitActive
+                    ? 'Close split view (Cmd/Ctrl+\\)'
+                    : splitCanOpen
+                      ? 'Split view (Cmd/Ctrl+\\)'
+                      : 'Open another chat to split'
+                }
+                aria-label={splitActive ? 'Close split view' : 'Split view'}
+                aria-pressed={splitActive}
               >
                 <SplitIcon size={18} />
               </button>

@@ -238,9 +238,50 @@ describe('split state persistence helpers', () => {
 
   it('picks another chat beside the active one for the toggle', () => {
     assert.equal(splitView.pickSplitChat([c1, c2], 'c1'), 'c2');
-    assert.equal(splitView.pickSplitChat([c1], 'c1'), 'c1');
-    assert.equal(splitView.pickSplitChat([c1, { ...c2, ephemeral: true }], 'c1'), 'c1');
+    assert.equal(splitView.pickSplitChat([c1], 'c1'), null);
+    assert.equal(splitView.pickSplitChat([c1, { ...c2, ephemeral: true }], 'c1'), null);
     assert.equal(splitView.pickSplitChat([], null), null);
+  });
+
+  it('lists split candidates without the active or ephemeral chats', () => {
+    const ids = splitView
+      .splitCandidates([c1, c2, { ...c1, chatId: 'e1', ephemeral: true }], 'c1')
+      .map((c: ChatSummary) => c.chatId);
+    assert.deepEqual(ids, ['c2']);
+    assert.deepEqual(splitView.splitCandidates([], null), []);
+  });
+
+  it('resolves the secondary chat only when the stored split state is valid', () => {
+    assert.equal(
+      splitView.resolveSplitSecondary([c1, c2], 'c1', { open: true, chatId: 'c2' }),
+      'c2',
+    );
+    assert.equal(
+      splitView.resolveSplitSecondary([c1, c2], 'c1', { open: false, chatId: 'c2' }),
+      null,
+    );
+    assert.equal(
+      splitView.resolveSplitSecondary([c1, c2], 'c1', { open: true, chatId: 'missing' }),
+      null,
+    );
+    assert.equal(
+      splitView.resolveSplitSecondary([c1, c2], 'c1', { open: true, chatId: 'c1' }),
+      null,
+    );
+    assert.equal(
+      splitView.resolveSplitSecondary([c1, { ...c2, ephemeral: true }], 'c1', {
+        open: true,
+        chatId: 'c2',
+      }),
+      null,
+    );
+    assert.equal(
+      splitView.resolveSplitSecondary([c1, { ...c2, archived: true }], 'c1', {
+        open: true,
+        chatId: 'c2',
+      }),
+      'c2',
+    );
   });
 });
 
@@ -344,6 +385,51 @@ describe('split view layout and divider', () => {
       { open: false, chatId: 'c2' },
     );
   });
+
+  it('openSplit rejects the active, missing, and ephemeral chats', () => {
+    useStore.getState().openSplit('c1');
+    assert.equal(useStore.getState().splitOpen, false);
+    assert.equal(useStore.getState().splitChatId, null);
+    assert.equal(w.localStorage.getItem(splitView.SPLIT_VIEW_KEY), null);
+
+    useStore.getState().openSplit('missing');
+    assert.equal(useStore.getState().splitOpen, false);
+    assert.equal(useStore.getState().splitChatId, null);
+
+    act(() => useStore.setState({ chats: [c1, { ...c2, ephemeral: true }], activeId: 'c1' }));
+    useStore.getState().openSplit('c2');
+    assert.equal(useStore.getState().splitOpen, false);
+
+    act(() => useStore.setState({ chats: [c1, c2], activeId: 'c1' }));
+    useStore.getState().openSplit('c2');
+    assert.equal(useStore.getState().splitOpen, true);
+    assert.equal(useStore.getState().splitChatId, 'c2');
+  });
+
+  it('toggleSplit no-ops without another chat and normalizes stale state', () => {
+    act(() => useStore.setState({ chats: [c1], activeId: 'c1', splitOpen: false, splitChatId: null }));
+    useStore.getState().toggleSplit(splitView.pickSplitChat(useStore.getState().chats, 'c1'));
+    assert.equal(useStore.getState().splitOpen, false);
+    useStore.getState().toggleSplit();
+    assert.equal(useStore.getState().splitOpen, false);
+    assert.equal(useStore.getState().splitChatId, null);
+
+    act(() =>
+      useStore.setState({
+        chats: [c1, c2],
+        activeId: 'c1',
+        splitOpen: true,
+        splitChatId: 'missing',
+      }),
+    );
+    useStore.getState().toggleSplit();
+    assert.equal(useStore.getState().splitOpen, true);
+    assert.equal(useStore.getState().splitChatId, 'c2');
+    assert.deepEqual(
+      JSON.parse(w.localStorage.getItem(splitView.SPLIT_VIEW_KEY)),
+      { open: true, chatId: 'c2' },
+    );
+  });
 });
 
 describe('split entry points and focus', () => {
@@ -371,6 +457,17 @@ describe('split entry points and focus', () => {
       );
 
     await renderSidebar((id: string) => splitCalls.push(id));
+    // The active row cannot be split beside itself.
+    click(host.querySelectorAll('button[aria-label="Session actions"]')[0]);
+    assert.equal(
+      [...w.document.querySelectorAll('.menu-item')].some(
+        (b: Element) => b.textContent?.trim() === 'Split right',
+      ),
+      false,
+      'the active row has no Split right',
+    );
+    act(() => w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' })));
+
     click(host.querySelectorAll('button[aria-label="Session actions"]')[1]);
     const splitItem = [...w.document.querySelectorAll('.menu-item')].find(
       (b: Element) => b.textContent?.trim() === 'Split right',
@@ -393,12 +490,13 @@ describe('split entry points and focus', () => {
 
   it('the header split toggle renders on desktop, toggles and persists', async () => {
     setSplitBreakpoint(true, 1400);
-    await mount(createElement(ChatPane, { isDraft: false, navOpen: true, onToggleNav: () => {} }));
+    await mount(splitLayout());
 
     const toggle = host.querySelector('button.split-toggle') as HTMLButtonElement;
     assert.ok(toggle, 'the split header button renders');
     assert.equal(toggle.getAttribute('aria-label'), 'Split view');
     assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+    assert.equal(toggle.disabled, false);
     click(toggle);
     assert.equal(useStore.getState().splitOpen, true);
     assert.equal(useStore.getState().splitChatId, 'c2');
@@ -410,6 +508,68 @@ describe('split entry points and focus', () => {
       JSON.parse(w.localStorage.getItem(splitView.SPLIT_VIEW_KEY)),
       { open: true, chatId: 'c2' },
     );
+
+    await waitUntil('split rendered', () => host.querySelector('.split-view') !== null);
+    assert.equal(host.querySelectorAll('main.chatpane').length, 2);
+    assert.ok(host.querySelector('[aria-label="Resize split view"]'));
+    const activeToggle = host.querySelector('button.split-toggle') as HTMLButtonElement;
+    assert.equal(activeToggle.getAttribute('aria-pressed'), 'true');
+    assert.equal(activeToggle.getAttribute('aria-label'), 'Close split view');
+
+    click(activeToggle);
+    await waitUntil('split closed', () => host.querySelector('.split-view') === null);
+    assert.equal(useStore.getState().splitOpen, false);
+    assert.equal(useStore.getState().splitChatId, 'c2');
+    assert.equal(host.querySelectorAll('main.chatpane').length, 1);
+    assert.equal(host.querySelector('[aria-label="Resize split view"]'), null);
+    assert.equal(
+      (host.querySelector('button.split-toggle') as HTMLButtonElement).getAttribute('aria-pressed'),
+      'false',
+    );
+  });
+
+  it('disables the split toggle when there is no other chat', async () => {
+    setSplitBreakpoint(true, 1400);
+    act(() => useStore.setState({ chats: [c1], activeId: 'c1', splitOpen: false, splitChatId: null }));
+    await mount(splitLayout());
+
+    const toggle = host.querySelector('button.split-toggle') as HTMLButtonElement;
+    assert.ok(toggle, 'the split header button renders');
+    assert.equal(toggle.disabled, true);
+    assert.equal(toggle.getAttribute('title'), 'Open another chat to split');
+    assert.equal(toggle.getAttribute('aria-label'), 'Split view');
+    assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+    click(toggle);
+    assert.equal(useStore.getState().splitOpen, false);
+    assert.equal(useStore.getState().splitChatId, null);
+    assert.equal(useStore.getState().splitOpen, false);
+    assert.equal(host.querySelector('.split-view'), null);
+    assert.equal(host.querySelector('[aria-label="Resize split view"]'), null);
+    assert.equal(host.querySelectorAll('main.chatpane').length, 1);
+  });
+
+  it('renders no split wrapper or divider for stale persisted split state', async () => {
+    setSplitBreakpoint(true, 1400);
+    for (const splitChatId of ['missing', 'c1']) {
+      act(() =>
+        useStore.setState({
+          chats: [c1, c2],
+          activeId: 'c1',
+          splitOpen: true,
+          splitChatId,
+        }),
+      );
+      await mount(splitLayout());
+      assert.equal(host.querySelector('.split-view'), null, `no wrapper for ${splitChatId}`);
+      assert.equal(
+        host.querySelector('[aria-label="Resize split view"]'),
+        null,
+        `no divider for ${splitChatId}`,
+      );
+      assert.equal(host.querySelectorAll('main.chatpane').length, 1);
+      const toggle = host.querySelector('button.split-toggle') as HTMLButtonElement;
+      assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+    }
   });
 
   it('the split toggle is absent below 1024px', async () => {

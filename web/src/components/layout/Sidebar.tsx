@@ -509,7 +509,7 @@ export function Sidebar({
             >
               {s.pinned ? 'Unpin' : 'Pin'}
             </button>
-            {onSplit && (
+            {onSplit && s.chatId !== activeId && (
               <button
                 role="menuitem"
                 className="menu-item"
