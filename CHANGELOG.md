@@ -5,6 +5,12 @@ All notable changes to Kiro Desk will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-12-23
+
+### Changed
+- **Agent Office Pixel Art**: Rebuilt the live agent office as a hand-drawn pixel-art diorama — curated 16×24 sprite cast with archetype accessories and a distinct lead, 2–4-frame idle/typing/reading/walking cycles, station furniture, depth sorting, and shared-office mini rooms.
+- **README & Demo GIFs**: Rewrote the English and Vietnamese READMEs for the v1.5 feature set and desktop-first positioning, refreshed the banner tagline, and re-recorded all demo GIFs in light mode (new `office.gif`).
+
 ## [1.5.0] - 2026-12-23
 
 ### Added
