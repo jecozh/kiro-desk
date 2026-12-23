@@ -9,6 +9,9 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Register from main.tsx instead: the desktop shell must never register a
+      // service worker, and an injected /registerSW.js would ignore that.
+      injectRegister: false,
       // Not the plugin's default .webmanifest: the server's MIME table already covers .json.
       manifestFilename: 'manifest.json',
       manifest: {
@@ -53,7 +56,17 @@ export default defineConfig({
         // The SPA fallback is for client-side routes only, never for real
         // files (hashed JS/CSS live under /assets) or the API/WS endpoints.
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/assets\//, /^\/api\//, /^\/ws/, /\.[a-zA-Z0-9]+$/],
+        navigateFallbackDenylist: [
+          /^\/assets\//,
+          /^\/api\//,
+          /^\/ws/,
+          /\.[a-zA-Z0-9]+$/,
+          // The desktop shell bootstraps windows through a redirect on this
+          // path, and the pop-out preview is a standalone route: neither may
+          // be answered with the cached shell.
+          /^\/__tauri_bootstrap/,
+          /^\/preview\//,
+        ],
       },
     }),
   ],

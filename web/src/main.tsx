@@ -10,6 +10,7 @@ import './styles/app.css';
 if (applyDesktopDocumentSetup()) {
   // Desktop shell (Electron or Tauri): titlebar dataset applied and service workers skipped.
 } else if ('serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
   // PWA update handling. The service worker uses skipWaiting + clientsClaim, so a new deploy
   // takes control of open tabs - but the tab keeps running the cached bundle until reloaded,
   // which makes shipped fixes look undeployed. Reload once when a new worker takes over a page
